@@ -1,0 +1,18 @@
+# Godot 4+ specific ignores
+.godot/
+
+# Godot-specific ignores
+*.translation
+
+# Imported textures and samples
+.import/
+
+# Exported builds
+export/
+builds/
+*.pck
+*.zip
+
+# OS files
+.DS_Store
+Thumbs.db

@@ -1,0 +1,281 @@
+class_name OpponentBoxer
+extends Node2D
+
+signal opponent_telegraph(attack_type: String)
+signal opponent_strike(attack_type: String, damage: float)
+signal callout_requested(text: String, world_pos: Vector2, color: Color, big: bool)
+
+enum AIState {
+	IDLE,
+	TELEGRAPH,
+	STRIKE,
+	RECOVER,
+	HITSTUN,
+	LIVER_AGONY,
+	STUNNED,
+	KO,
+}
+
+@onready var rig: BishoujoRig = $BishoujoRig
+@onready var physiology: PhysiologyState = $PhysiologyState
+
+var state: AIState = AIState.IDLE
+var state_timer: float = 0.0
+var attack_cooldown: float = 1.6
+var current_attack: String = ""
+var current_guard_pose: String = "idle_balanced"
+var guard_shift_timer: float = 0.0
+
+func _ready() -> void:
+	if rig == null:
+		rig = BishoujoRig.new()
+		rig.name = "BishoujoRig"
+		add_child(rig)
+	if physiology == null:
+		physiology = PhysiologyState.new()
+		physiology.name = "PhysiologyState"
+		add_child(physiology)
+
+	physiology.liver_pain_erupted.connect(_on_liver_pain_erupted)
+	physiology.winded_triggered.connect(_on_winded_triggered)
+	physiology.stagger_triggered.connect(_on_stagger_triggered)
+	physiology.dizzy_triggered.connect(_on_dizzy_triggered)
+	physiology.guard_broken.connect(_on_guard_broken)
+	physiology.knocked_down.connect(_on_knocked_down)
+
+func reset_opponent() -> void:
+	physiology.reset()
+	state = AIState.IDLE
+	state_timer = 0.0
+	attack_cooldown = 1.5
+	current_attack = ""
+	current_guard_pose = "idle_balanced"
+	guard_shift_timer = 0.0
+	rig.set_shiver(0.0)
+	rig.set_pose("idle_balanced", 18.0)
+	rig.set_expression(BishoujoFace.Mood.CONFIDENT)
+
+func is_counter_window() -> bool:
+	return state == AIState.TELEGRAPH or state == AIState.RECOVER
+
+func is_inhaling_attack() -> bool:
+	return state == AIState.TELEGRAPH and current_attack == "uppercut"
+
+func _process(delta: float) -> void:
+	physiology.step(delta)
+	_update_ai(delta)
+	rig.update_rig(
+		delta,
+		physiology.get_breath_expansion(),
+		physiology.winded_timer > 0.0 or physiology.breath < 35.0,
+		physiology.is_ko
+	)
+
+func _update_ai(delta: float) -> void:
+	if state == AIState.KO:
+		return
+
+	if guard_shift_timer > 0.0:
+		guard_shift_timer -= delta
+		if guard_shift_timer <= 0.0 and physiology.guard_broken_timer <= 0.0:
+			current_guard_pose = "idle_balanced"
+
+	match state:
+		AIState.IDLE:
+			var desired_pose := "guard_open" if physiology.guard_broken_timer > 0.0 else current_guard_pose
+			rig.set_pose(desired_pose, 10.0)
+			if physiology.dizzy_timer > 0.0:
+				rig.set_expression(BishoujoFace.Mood.DIZZY)
+			elif physiology.winded_timer > 0.0:
+				rig.set_expression(BishoujoFace.Mood.WINDED)
+			elif physiology.vision_blur_timer > 0.0:
+				rig.set_expression(BishoujoFace.Mood.TEARY)
+			else:
+				rig.set_expression(BishoujoFace.Mood.CONFIDENT if physiology.hp > 50.0 else BishoujoFace.Mood.FOCUSED)
+
+			var speed_mult := 0.55 if (physiology.winded_timer > 0.0 or physiology.stagger_timer > 0.0) else 1.0
+			attack_cooldown -= delta * speed_mult
+			if attack_cooldown <= 0.0 and physiology.guard_broken_timer <= 0.0:
+				_begin_telegraph()
+
+		AIState.TELEGRAPH:
+			state_timer -= delta
+			if state_timer <= 0.0:
+				_execute_strike()
+
+		AIState.STRIKE:
+			state_timer -= delta
+			if state_timer <= 0.0:
+				state = AIState.RECOVER
+				state_timer = 0.42
+				rig.set_pose("idle_balanced", 8.0)
+
+		AIState.RECOVER, AIState.HITSTUN:
+			state_timer -= delta
+			if state_timer <= 0.0:
+				rig.set_shiver(0.0)
+				state = AIState.IDLE
+
+		AIState.LIVER_AGONY, AIState.STUNNED:
+			state_timer -= delta
+			if state_timer <= 0.0:
+				rig.set_shiver(0.0)
+				state = AIState.IDLE
+				attack_cooldown = 1.2
+
+func _begin_telegraph() -> void:
+	var roll := randf()
+	if roll < 0.36:
+		current_attack = "jab"
+		state_timer = 0.54
+		rig.set_pose("telegraph_jab", 16.0)
+		rig.trigger_telegraph_flash(Vector2(68, -110), Color(1.0, 0.90, 0.25))
+	elif roll < 0.70:
+		current_attack = "hook"
+		state_timer = 0.72
+		rig.set_pose("telegraph_hook", 14.0)
+		rig.trigger_telegraph_flash(Vector2(-86, -108), Color(1.0, 0.65, 0.15))
+	else:
+		current_attack = "uppercut"
+		state_timer = 0.84
+		rig.set_pose("telegraph_uppercut", 12.0)
+		rig.trigger_telegraph_flash(Vector2(0, -82), Color(1.0, 0.30, 0.35))
+
+	state = AIState.TELEGRAPH
+	rig.set_expression(BishoujoFace.Mood.FOCUSED)
+	opponent_telegraph.emit(current_attack)
+
+func _execute_strike() -> void:
+	state = AIState.STRIKE
+	state_timer = 0.24
+	var dmg := 12.0
+	match current_attack:
+		"jab":
+			rig.set_pose("strike_jab", 28.0)
+			dmg = 10.0
+		"hook":
+			rig.set_pose("strike_hook", 26.0)
+			dmg = 16.0
+		"uppercut":
+			rig.set_pose("strike_uppercut", 26.0)
+			dmg = 20.0
+
+	# Spleen/left-flank hit weakens her right-side heavy punches!
+	if physiology.right_power_debuff_timer > 0.0 and current_attack in ["hook", "uppercut"]:
+		dmg *= 0.62
+	# Vision blur from nose hit slightly softens strikes
+	if physiology.vision_blur_timer > 0.0:
+		dmg *= 0.82
+
+	attack_cooldown = randf_range(1.35, 2.25)
+	opponent_strike.emit(current_attack, dmg)
+
+func receive_click_hit(global_click_pos: Vector2, is_heavy: bool) -> Dictionary:
+	if state == AIState.KO:
+		return {}
+	var hb := rig.query_hitbox_at(global_click_pos)
+	if hb == null:
+		return {}
+
+	var is_counter: bool = is_counter_window() and not bool(BodyZone.get_info(hb.zone_id)["is_guard"])
+	var res := physiology.apply_hit(hb.zone_id, is_heavy, is_counter, is_inhaling_attack())
+	rig.trigger_zone_impact(hb.zone_id)
+
+	if not res["is_guard"]:
+		# Cancel enemy attack if countered or hit heavily!
+		if state == AIState.TELEGRAPH or is_heavy or res["zone_id"] == BodyZone.ZoneId.UPPER_ABDOMEN:
+			state = AIState.HITSTUN
+			state_timer = 0.48 if is_heavy else 0.30
+			rig.set_pose(res["hit_pose"], 24.0)
+			_apply_hit_expression(res["zone_id"])
+			_apply_reflexive_guard_shift(res["guard_shift"])
+	else:
+		# Guard recoil
+		rig.set_pose(res["hit_pose"], 22.0)
+		if state == AIState.IDLE:
+			state = AIState.HITSTUN
+			state_timer = 0.16
+
+	return res
+
+func _apply_hit_expression(zone_id: int) -> void:
+	match zone_id:
+		BodyZone.ZoneId.UPPER_ABDOMEN:
+			rig.set_expression(BishoujoFace.Mood.WINDED)
+		BodyZone.ZoneId.FACE_CENTER:
+			rig.set_expression(BishoujoFace.Mood.TEARY)
+		BodyZone.ZoneId.CHIN, BodyZone.ZoneId.TEMPLE_LEFT, BodyZone.ZoneId.TEMPLE_RIGHT:
+			rig.set_expression(BishoujoFace.Mood.DIZZY)
+		BodyZone.ZoneId.LIVER_FLANK:
+			rig.set_expression(BishoujoFace.Mood.GRIMACE)
+		_:
+			rig.set_expression(BishoujoFace.Mood.GRIMACE)
+
+func _apply_reflexive_guard_shift(shift: String) -> void:
+	match shift:
+		"hands_to_face":
+			current_guard_pose = "guard_high"
+			guard_shift_timer = 2.0
+		"hands_to_chest":
+			current_guard_pose = "guard_chest"
+			guard_shift_timer = 2.0
+		"clamp_liver":
+			current_guard_pose = "guard_liver"
+			guard_shift_timer = 2.2
+		"expose_liver", "expose_spleen", "drop_right":
+			current_guard_pose = "idle_balanced"
+			guard_shift_timer = 0.0
+
+func _on_liver_pain_erupted(_intensity: float, _hp_dmg: float) -> void:
+	if state == AIState.KO:
+		return
+	state = AIState.LIVER_AGONY
+	state_timer = 1.65
+	rig.set_pose("liver_agony", 18.0)
+	rig.set_expression(BishoujoFace.Mood.LIVER_AGONY)
+	rig.set_shiver(1.0)
+	callout_requested.emit("LIVER SHOT!! 延遲劇痛爆發!", global_position + Vector2(-90, -80), Color(1.0, 0.2, 0.25), true)
+
+func _on_winded_triggered() -> void:
+	if state == AIState.KO:
+		return
+	state = AIState.STUNNED
+	state_timer = 1.4
+	rig.set_pose("solar_plexus", 16.0)
+	rig.set_expression(BishoujoFace.Mood.WINDED)
+	callout_requested.emit("WINDED! 呼吸中斷!", global_position + Vector2(0, -110), Color(1.0, 0.65, 0.15), true)
+
+func _on_stagger_triggered() -> void:
+	if state == AIState.KO:
+		return
+	state = AIState.STUNNED
+	state_timer = 1.35
+	rig.set_pose("lower_gut", 18.0)
+	rig.set_expression(BishoujoFace.Mood.GRIMACE)
+	callout_requested.emit("STAGGER! 膝軟失衡!", global_position + Vector2(0, -40), Color(1.0, 0.85, 0.2), true)
+
+func _on_dizzy_triggered() -> void:
+	if state == AIState.KO:
+		return
+	state = AIState.STUNNED
+	state_timer = 1.8
+	rig.set_pose("chin_whip", 14.0)
+	rig.set_expression(BishoujoFace.Mood.DIZZY)
+	callout_requested.emit("DIZZY!! 腦震盪暈眩!", global_position + Vector2(0, -185), Color(1.0, 0.35, 0.85), true)
+
+func _on_guard_broken() -> void:
+	if state == AIState.KO:
+		return
+	current_guard_pose = "guard_open"
+	state = AIState.STUNNED
+	state_timer = 1.25
+	rig.set_pose("guard_open", 20.0)
+	rig.set_expression(BishoujoFace.Mood.GRIMACE)
+	callout_requested.emit("GUARD BREAK!! 護架崩解!", global_position + Vector2(0, -140), Color(0.35, 0.8, 1.0), true)
+
+func _on_knocked_down(reason: String) -> void:
+	state = AIState.KO
+	rig.set_shiver(0.0)
+	rig.set_pose("ko_down", 8.0)
+	rig.set_expression(BishoujoFace.Mood.KO)
+	callout_requested.emit(reason, global_position + Vector2(0, -160), Color(1.0, 0.90, 0.25), true)

@@ -1,0 +1,217 @@
+class_name PlayerForeground
+extends Node2D
+
+## Punch-Out!! style translucent bishoujo protagonist in the foreground +
+## animated punching gloves arcing to the exact clicked anatomical point + targeting reticle.
+
+const MAX_HP := 100.0
+const MAX_STAMINA := 100.0
+
+var hp: float = MAX_HP
+var stamina: float = MAX_STAMINA
+
+enum DefenseState { NEUTRAL, DODGE_LEFT, DODGE_RIGHT, DUCK, BLOCK }
+var defense_state: DefenseState = DefenseState.NEUTRAL
+var defense_timer: float = 0.0
+
+# Visual punch animation
+var _punch_active: bool = false
+var _punch_is_left: bool = true
+var _punch_is_heavy: bool = false
+var _punch_target: Vector2 = Vector2.ZERO
+var _punch_progress: float = 0.0
+var _punch_duration: float = 0.22
+
+# Foreground silhouette offset
+var _body_offset: Vector2 = Vector2.ZERO
+var _hurt_flash: float = 0.0
+
+# Mouse reticle state
+var mouse_pos: Vector2 = Vector2(640, 360)
+var hovered_zone_name: String = ""
+var hovered_is_guard: bool = false
+var charge_ratio: float = 0.0
+var is_ko: bool = false
+
+func reset_player() -> void:
+	hp = MAX_HP
+	stamina = MAX_STAMINA
+	defense_state = DefenseState.NEUTRAL
+	defense_timer = 0.0
+	_punch_active = false
+	_hurt_flash = 0.0
+	is_ko = false
+	queue_redraw()
+
+func can_punch(is_heavy: bool) -> bool:
+	if is_ko or _punch_active:
+		return false
+	var cost := 22.0 if is_heavy else 11.0
+	return stamina >= cost
+
+func start_punch(target_global: Vector2, is_heavy: bool) -> void:
+	var cost := 22.0 if is_heavy else 11.0
+	stamina = maxf(0.0, stamina - cost)
+	_punch_active = true
+	_punch_is_heavy = is_heavy
+	_punch_target = target_global
+	_punch_is_left = target_global.x < 640.0
+	_punch_progress = 0.0
+	_punch_duration = 0.26 if is_heavy else 0.17
+	queue_redraw()
+
+func trigger_dodge(dir: DefenseState) -> void:
+	if is_ko:
+		return
+	defense_state = dir
+	defense_timer = 0.36
+	stamina = maxf(0.0, stamina - 6.0)
+	queue_redraw()
+
+func set_blocking(blocking: bool) -> void:
+	if is_ko:
+		return
+	if blocking and defense_timer <= 0.0:
+		defense_state = DefenseState.BLOCK
+	elif not blocking and defense_state == DefenseState.BLOCK:
+		defense_state = DefenseState.NEUTRAL
+
+func receive_enemy_strike(attack_type: String, damage: float) -> String:
+	if is_ko:
+		return "ko"
+	# Check dodge success!
+	match attack_type:
+		"jab":
+			if defense_state in [DefenseState.DODGE_LEFT, DefenseState.DODGE_RIGHT, DefenseState.DUCK]:
+				stamina = minf(MAX_STAMINA, stamina + 14.0)
+				return "dodged"
+		"hook":
+			if defense_state in [DefenseState.DUCK, DefenseState.DODGE_LEFT]:
+				stamina = minf(MAX_STAMINA, stamina + 18.0)
+				return "dodged"
+		"uppercut":
+			if defense_state in [DefenseState.DODGE_LEFT, DefenseState.DODGE_RIGHT]:
+				stamina = minf(MAX_STAMINA, stamina + 20.0)
+				return "dodged"
+
+	if defense_state == DefenseState.BLOCK:
+		hp = maxf(0.0, hp - damage * 0.25)
+		stamina = maxf(0.0, stamina - 10.0)
+		_hurt_flash = 0.35
+		return "blocked"
+
+	hp = maxf(0.0, hp - damage)
+	_hurt_flash = 0.85
+	if hp <= 0.0:
+		is_ko = true
+	return "hit"
+
+func _process(delta: float) -> void:
+	# Stamina recovery (slower while blocking)
+	var rec_rate := 12.0 if defense_state == DefenseState.BLOCK else 28.0
+	if not _punch_active:
+		stamina = minf(MAX_STAMINA, stamina + delta * rec_rate)
+
+	if defense_timer > 0.0:
+		defense_timer -= delta
+		if defense_timer <= 0.0 and defense_state != DefenseState.BLOCK:
+			defense_state = DefenseState.NEUTRAL
+
+	if _punch_active:
+		_punch_progress += delta / _punch_duration
+		if _punch_progress >= 1.0:
+			_punch_active = false
+			_punch_progress = 0.0
+
+	if _hurt_flash > 0.0:
+		_hurt_flash = maxf(0.0, _hurt_flash - delta * 3.0)
+
+	# Smoothly move foreground silhouette for dodge / duck
+	var desired_off := Vector2.ZERO
+	match defense_state:
+		DefenseState.DODGE_LEFT:
+			desired_off = Vector2(-135, 18)
+		DefenseState.DODGE_RIGHT:
+			desired_off = Vector2(135, 18)
+		DefenseState.DUCK:
+			desired_off = Vector2(0, 95)
+		DefenseState.BLOCK:
+			desired_off = Vector2(0, 12)
+	_body_offset = _body_offset.lerp(desired_off, clampf(delta * 16.0, 0.0, 1.0))
+	queue_redraw()
+
+func _draw() -> void:
+	var base := Vector2(640, 675) + _body_offset
+	var sil_col := Color(0.18, 0.34, 0.62, 0.42)
+	var edge_col := Color(0.55, 0.82, 1.0, 0.65)
+	if _hurt_flash > 0.0:
+		sil_col = sil_col.lerp(Color(1.0, 0.2, 0.25, 0.65), _hurt_flash)
+
+	# Translucent Bishoujo Protagonist Back Silhouette (Head + Ponytail + Shoulders)
+	var torso := PackedVector2Array([
+		base + Vector2(-98, 60), base + Vector2(-78, -90), base + Vector2(-32, -120),
+		base + Vector2(32, -120), base + Vector2(78, -90), base + Vector2(98, 60)
+	])
+	draw_colored_polygon(torso, sil_col)
+	draw_polyline(torso, edge_col, 2.2, true)
+
+	# Protagonist Head & High Ponytail Silhouette
+	draw_circle(base + Vector2(0, -162), 40.0, sil_col)
+	draw_arc(base + Vector2(0, -162), 40.0, 0.0, TAU, 24, edge_col, 2.2)
+	var ponytail := PackedVector2Array([
+		base + Vector2(0, -196), base + Vector2(26, -228), base + Vector2(56, -182),
+		base + Vector2(34, -140), base + Vector2(12, -172)
+	])
+	draw_colored_polygon(ponytail, sil_col)
+	draw_polyline(ponytail, edge_col, 2.0, true)
+
+	# Protagonist Foreground Gloves (Blue/Cyan Arcade Gloves)
+	var left_rest := base + Vector2(-148, -110)
+	var right_rest := base + Vector2(148, -110)
+	if defense_state == DefenseState.BLOCK:
+		left_rest = base + Vector2(-62, -175)
+		right_rest = base + Vector2(62, -175)
+
+	var left_pos := left_rest
+	var right_pos := right_rest
+	var left_scale := 1.0
+	var right_scale := 1.0
+
+	if _punch_active:
+		# Fast punch out (0..0.38) and crisp retract (0.38..1.0)
+		var ext := sin(minf(_punch_progress / 0.38, 1.0) * PI * 0.5) if _punch_progress < 0.38 else (1.0 - (_punch_progress - 0.38) / 0.62)
+		var sc := lerpf(1.0, 0.62 if _punch_is_heavy else 0.52, ext)
+		if _punch_is_left:
+			left_pos = left_rest.lerp(_punch_target, ext)
+			left_scale = sc
+		else:
+			right_pos = right_rest.lerp(_punch_target, ext)
+			right_scale = sc
+
+	_draw_player_glove(left_pos, left_scale, _punch_active and _punch_is_left and _punch_is_heavy)
+	_draw_player_glove(right_pos, right_scale, _punch_active and not _punch_is_left and _punch_is_heavy)
+
+	# Precision Mouse Targeting Reticle
+	_draw_reticle()
+
+func _draw_player_glove(pos: Vector2, sc: float, glowing: bool) -> void:
+	var r := 42.0 * sc
+	var col := Color(0.18, 0.58, 0.96, 0.88) if not glowing else Color(0.32, 0.82, 1.0, 0.95)
+	draw_circle(pos, r, col)
+	draw_arc(pos, r, 0.0, TAU, 24, Color(0.85, 0.95, 1.0, 0.9), 3.0)
+	draw_circle(pos + Vector2(-r * 0.28, -r * 0.25), r * 0.28, Color(1.0, 1.0, 1.0, 0.35))
+
+func _draw_reticle() -> void:
+	var r := 16.0 if not hovered_zone_name.is_empty() else 12.0
+	var col := Color(0.4, 0.72, 1.0, 0.9) if hovered_is_guard else (
+		Color(1.0, 0.35, 0.45, 0.95) if not hovered_zone_name.is_empty() else Color(1.0, 1.0, 1.0, 0.65)
+	)
+	draw_arc(mouse_pos, r, 0.0, TAU, 24, col, 2.2)
+	draw_line(mouse_pos + Vector2(-r - 6, 0), mouse_pos + Vector2(-r + 4, 0), col, 2.0)
+	draw_line(mouse_pos + Vector2(r - 4, 0), mouse_pos + Vector2(r + 6, 0), col, 2.0)
+	draw_line(mouse_pos + Vector2(0, -r - 6), mouse_pos + Vector2(0, -r + 4), col, 2.0)
+	draw_line(mouse_pos + Vector2(0, r - 4), mouse_pos + Vector2(0, r + 6), col, 2.0)
+
+	# Heavy punch charge ring
+	if charge_ratio > 0.05:
+		draw_arc(mouse_pos, r + 7.0, -PI * 0.5, -PI * 0.5 + TAU * charge_ratio, 24, Color(1.0, 0.85, 0.2), 3.5)
