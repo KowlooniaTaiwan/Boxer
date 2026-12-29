@@ -281,17 +281,43 @@ func set_hitbox_debug(enabled: bool) -> void:
 	for hb in hitboxes:
 		hb.debug_visible = enabled
 
-func trigger_zone_impact(zone_id: int) -> void:
+func clear_all_dents() -> void:
+	for shapes_arr in part_shapes.values():
+		for ps in shapes_arr:
+			if ps is DeformablePart:
+				ps.clear_dents()
+
+func trigger_zone_impact(zone_id: int, global_hit_pos: Vector2 = Vector2.ZERO, is_heavy: bool = false, punch_dir: Vector2 = Vector2.ZERO) -> void:
+	var impact_pos := global_hit_pos
 	for hb in hitboxes:
 		if hb.zone_id == zone_id:
 			hb.trigger_hit_flash()
+			if impact_pos == Vector2.ZERO:
+				impact_pos = hb.global_position
+
 	if part_shapes.has(zone_id):
 		for ps in part_shapes[zone_id]:
-			ps.impact_tint = 1.0
+			if ps is DeformablePart:
+				ps.apply_dent(impact_pos, is_heavy, punch_dir)
+			else:
+				ps.impact_tint = 1.0
+
+	# Sympathetic soft-tissue ripple across adjacent abdominal segments!
+	if zone_id == BodyZone.ZoneId.LIVER_FLANK or zone_id == BodyZone.ZoneId.SPLEEN_FLANK:
+		if part_shapes.has(BodyZone.ZoneId.UPPER_ABDOMEN):
+			for ps in part_shapes[BodyZone.ZoneId.UPPER_ABDOMEN]:
+				if ps is DeformablePart:
+					ps.apply_dent(impact_pos, false, punch_dir)
+	elif zone_id == BodyZone.ZoneId.UPPER_ABDOMEN:
+		if part_shapes.has(BodyZone.ZoneId.LOWER_ABDOMEN):
+			for ps in part_shapes[BodyZone.ZoneId.LOWER_ABDOMEN]:
+				if ps is DeformablePart:
+					ps.apply_dent(impact_pos, false, punch_dir)
+
 	# Whip hair on head/upper impacts
 	if zone_id in [BodyZone.ZoneId.CHIN, BodyZone.ZoneId.TEMPLE_LEFT, BodyZone.ZoneId.TEMPLE_RIGHT, BodyZone.ZoneId.FACE_CENTER]:
-		_hair_vel_r += 9.5
-		_hair_vel_l -= 9.5
+		_hair_vel_r += 11.0 if is_heavy else 8.0
+		_hair_vel_l -= 11.0 if is_heavy else 8.0
 
 func trigger_telegraph_flash(local_pos: Vector2, color: Color = Color(1.0, 0.88, 0.22)) -> void:
 	_telegraph_pos = local_pos
@@ -425,7 +451,7 @@ func _draw() -> void:
 			pts.append(_telegraph_pos + Vector2(cos(a) * rad, sin(a) * rad))
 		draw_colored_polygon(pts, col)
 
-func _register_part(zone_id: int, shape: PartShape) -> void:
+func _register_part(zone_id: int, shape: DeformablePart) -> void:
 	if not part_shapes.has(zone_id):
 		part_shapes[zone_id] = []
 	part_shapes[zone_id].append(shape)
@@ -442,109 +468,137 @@ func _add_hitbox(parent: Node2D, zone_id: BodyZone.ZoneId, priority: int, pos: V
 	hitboxes.append(hb)
 	return hb
 
-func _make_part(parent: Node2D, part_name: String, poly: PackedVector2Array, fill: Color, z_ord: int = 0) -> PartShape:
-	var ps := PartShape.new()
+func _make_part(parent: Node2D, part_name: String, poly: PackedVector2Array, fill: Color, z_ord: int = 0, softness_val: float = 0.75, skin_flag: bool = true) -> DeformablePart:
+	var ps := DeformablePart.new()
 	ps.name = part_name
-	ps.polygon = poly
 	ps.fill_color = fill
 	ps.z_index = z_ord
+	ps.softness = softness_val
+	ps.is_skin = skin_flag
+	ps.set_polygon_smooth(poly, 8.0)
 	parent.add_child(ps)
 	return ps
 
 func _build_skeleton_and_parts() -> void:
-	# 1. Pelvis Root (Boxing Shorts + Hips)
+	var skin_line := Color(0.76, 0.54, 0.50, 0.72)
+
+	# 1. Pelvis Root (Boxing Shorts + Sculpted Hips)
 	pelvis_root = Node2D.new()
 	pelvis_root.name = "PelvisRoot"
 	add_child(pelvis_root)
 
-	# Legs (Thighs & Knees that visibly buckle on Lower Abdomen hits)
+	# Sculpted Thighs & Knees (visibly buckle on Lower Abdomen hits)
 	hip_r = Node2D.new()
 	hip_r.name = "HipR"
 	hip_r.position = Vector2(-28, 34)
 	pelvis_root.add_child(hip_r)
-	_make_part(hip_r, "ThighR", PackedVector2Array([
-		Vector2(-24, -8), Vector2(20, -8), Vector2(18, 92), Vector2(-22, 92)
-	]), SKIN, -3)
+	var thigh_r := _make_part(hip_r, "ThighR", PackedVector2Array([
+		Vector2(-24, -8), Vector2(18, -8), Vector2(21, 36), Vector2(16, 92),
+		Vector2(-19, 92), Vector2(-26, 40)
+	]), SKIN, -3, 0.55, true)
+	thigh_r.shadow_polygon = PackedVector2Array([
+		Vector2(-24, -4), Vector2(-10, -4), Vector2(-11, 90), Vector2(-19, 90), Vector2(-25, 40)
+	])
+	thigh_r.shadow_color = SKIN_SHADOW
 	knee_r = Node2D.new()
 	knee_r.name = "KneeR"
 	knee_r.position = Vector2(-2, 86)
 	hip_r.add_child(knee_r)
 	_make_part(knee_r, "ShinR", PackedVector2Array([
-		Vector2(-19, -4), Vector2(17, -4), Vector2(14, 96), Vector2(-16, 96)
-	]), SKIN, -3)
+		Vector2(-18, -4), Vector2(16, -4), Vector2(18, 30), Vector2(13, 96),
+		Vector2(-15, 96), Vector2(-20, 32)
+	]), SKIN, -3, 0.35, true)
 
 	hip_l = Node2D.new()
 	hip_l.name = "HipL"
 	hip_l.position = Vector2(28, 34)
 	pelvis_root.add_child(hip_l)
-	_make_part(hip_l, "ThighL", PackedVector2Array([
-		Vector2(-20, -8), Vector2(24, -8), Vector2(22, 92), Vector2(-18, 92)
-	]), SKIN, -3)
+	var thigh_l := _make_part(hip_l, "ThighL", PackedVector2Array([
+		Vector2(-18, -8), Vector2(24, -8), Vector2(26, 40), Vector2(19, 92),
+		Vector2(-16, 92), Vector2(-21, 36)
+	]), SKIN, -3, 0.55, true)
+	thigh_l.shadow_polygon = PackedVector2Array([
+		Vector2(10, -4), Vector2(24, -4), Vector2(25, 40), Vector2(19, 90), Vector2(11, 90)
+	])
+	thigh_l.shadow_color = SKIN_SHADOW
 	knee_l = Node2D.new()
 	knee_l.name = "KneeL"
 	knee_l.position = Vector2(2, 86)
 	hip_l.add_child(knee_l)
 	_make_part(knee_l, "ShinL", PackedVector2Array([
-		Vector2(-17, -4), Vector2(19, -4), Vector2(16, 96), Vector2(-14, 96)
-	]), SKIN, -3)
+		Vector2(-16, -4), Vector2(18, -4), Vector2(20, 32), Vector2(15, 96),
+		Vector2(-13, 96), Vector2(-18, 30)
+	]), SKIN, -3, 0.35, true)
 
-	# Boxing Shorts (with gold waistband)
+	# Boxing Shorts (with gold championship waistband & fabric folds)
 	var shorts := _make_part(pelvis_root, "BoxingShorts", PackedVector2Array([
-		Vector2(-48, -10), Vector2(48, -10), Vector2(58, 56), Vector2(8, 52),
-		Vector2(0, 32), Vector2(-8, 52), Vector2(-58, 56)
-	]), SHORTS_COLOR, 1)
+		Vector2(-46, -10), Vector2(46, -10), Vector2(54, 16), Vector2(58, 56),
+		Vector2(28, 58), Vector2(7, 50), Vector2(0, 30), Vector2(-7, 50),
+		Vector2(-28, 58), Vector2(-58, 56), Vector2(-54, 16)
+	]), SHORTS_COLOR, 1, 0.25, false)
 	shorts.accent_polygon = PackedVector2Array([
-		Vector2(-49, -10), Vector2(49, -10), Vector2(49, 4), Vector2(-49, 4)
+		Vector2(-47, -10), Vector2(47, -10), Vector2(48, 5), Vector2(-48, 5)
 	])
 	shorts.accent_color = TOP_TRIM
+	shorts.add_detail_line(PackedVector2Array([Vector2(-30, 8), Vector2(-34, 46)]), Color(0.08, 0.10, 0.22, 0.7), 1.8)
+	shorts.add_detail_line(PackedVector2Array([Vector2(30, 8), Vector2(34, 46)]), Color(0.08, 0.10, 0.22, 0.7), 1.8)
 
-	# 2. Lower Abdomen (Dan-tian / Lower Gut)
+	# 2. Lower Abdomen (Dan-tian / Lower Gut) — High softness (1.15) for deep punch sink-in!
 	lower_abdomen = Node2D.new()
 	lower_abdomen.name = "LowerAbdomen"
 	lower_abdomen.position = Vector2(0, -8)
 	pelvis_root.add_child(lower_abdomen)
 	var lab_part := _make_part(lower_abdomen, "LowerAbdomenSkin", PackedVector2Array([
-		Vector2(-42, 4), Vector2(42, 4), Vector2(36, -42), Vector2(-36, -42)
-	]), SKIN, 2)
+		Vector2(-44, 5), Vector2(0, 8), Vector2(44, 5),
+		Vector2(41, -18), Vector2(36, -42),
+		Vector2(0, -44), Vector2(-36, -42), Vector2(-41, -18)
+	]), SKIN, 2, 1.15, true)
 	lab_part.shadow_polygon = PackedVector2Array([
-		Vector2(-41, 2), Vector2(-24, 2), Vector2(-22, -40), Vector2(-35, -40)
+		Vector2(-43, 3), Vector2(-26, 3), Vector2(-22, -40), Vector2(-35, -40), Vector2(-40, -18)
 	])
 	lab_part.shadow_color = SKIN_SHADOW
-	# Cute navel detail
-	var navel := _make_part(lower_abdomen, "Navel", PackedVector2Array([
-		Vector2(-2.5, -16), Vector2(2.5, -16), Vector2(0, -10)
-	]), Color(0.82, 0.60, 0.55), 3)
-	navel.outline_width = 0.0
+	# Anatomical navel & iliac lines that warp right into the dent crater!
+	lab_part.add_detail_line(PackedVector2Array([Vector2(-2.5, -18), Vector2(0, -13), Vector2(2.5, -18)]), skin_line, 2.0)
+	lab_part.add_detail_line(PackedVector2Array([Vector2(-31, -8), Vector2(-20, 2)]), Color(0.84, 0.63, 0.58, 0.55), 1.5)
+	lab_part.add_detail_line(PackedVector2Array([Vector2(31, -8), Vector2(20, 2)]), Color(0.84, 0.63, 0.58, 0.55), 1.5)
 	_register_part(BodyZone.ZoneId.LOWER_ABDOMEN, lab_part)
 	_add_hitbox(lower_abdomen, BodyZone.ZoneId.LOWER_ABDOMEN, 42, Vector2(0, -18), Vector2(28, 20))
 
-	# 3. Upper Abdomen (Solar Plexus / Epigastrium)
+	# 3. Upper Abdomen (Solar Plexus / Epigastrium) — High softness (1.2) + linea alba & rib arch!
 	upper_abdomen = Node2D.new()
 	upper_abdomen.name = "UpperAbdomen"
 	upper_abdomen.position = Vector2(0, -38)
 	lower_abdomen.add_child(upper_abdomen)
 	var uab_part := _make_part(upper_abdomen, "UpperAbdomenSkin", PackedVector2Array([
-		Vector2(-37, 6), Vector2(37, 6), Vector2(43, -46), Vector2(-43, -46)
-	]), SKIN, 3)
+		Vector2(-36, 7), Vector2(0, 9), Vector2(36, 7),
+		Vector2(39, -18), Vector2(44, -46),
+		Vector2(0, -49), Vector2(-44, -46), Vector2(-39, -18)
+	]), SKIN, 3, 1.20, true)
 	uab_part.shadow_polygon = PackedVector2Array([
-		Vector2(-6, -34), Vector2(6, -34), Vector2(4, -6), Vector2(-4, -6)
+		Vector2(-43, -44), Vector2(-27, -44), Vector2(-24, 5), Vector2(-35, 5), Vector2(-38, -18)
 	])
-	uab_part.shadow_color = Color(0.92, 0.75, 0.68, 0.45)
+	uab_part.shadow_color = Color(0.91, 0.72, 0.65, 0.55)
+	# Subtle anime linea alba & costal rib arch (visibly bends inward when punched!)
+	uab_part.add_detail_line(PackedVector2Array([Vector2(0, -38), Vector2(0, -4)]), Color(0.86, 0.66, 0.60, 0.50), 1.5)
+	uab_part.add_detail_line(PackedVector2Array([Vector2(-24, -36), Vector2(-10, -42), Vector2(0, -38), Vector2(10, -42), Vector2(24, -36)]), Color(0.84, 0.63, 0.58, 0.55), 1.5)
 	_register_part(BodyZone.ZoneId.UPPER_ABDOMEN, uab_part)
 	_add_hitbox(upper_abdomen, BodyZone.ZoneId.UPPER_ABDOMEN, 44, Vector2(0, -22), Vector2(26, 22))
 
-	# 3b. Dedicated Flanks (Liver on screen-left / Spleen on screen-right)
+	# 3b. Dedicated Sculpted Flanks (Liver on screen-left / Spleen on screen-right)
+	# Softness = 1.25 so side hooks carve a dramatic U-shaped indentation into her waist silhouette!
 	flank_liver_r = Node2D.new()
 	flank_liver_r.name = "FlankLiverR"
 	flank_liver_r.position = Vector2(-34, -24)
 	upper_abdomen.add_child(flank_liver_r)
 	var liver_part := _make_part(flank_liver_r, "LiverFlankPart", PackedVector2Array([
-		Vector2(-12, -22), Vector2(12, -22), Vector2(10, 26), Vector2(-10, 22)
-	]), SKIN, 4)
+		Vector2(-11, -24), Vector2(11, -24), Vector2(12, 2), Vector2(9, 27),
+		Vector2(-8, 24), Vector2(-13, 4), Vector2(-13, -10)
+	]), SKIN, 4, 1.25, true)
 	liver_part.shadow_polygon = PackedVector2Array([
-		Vector2(-12, -20), Vector2(0, -20), Vector2(0, 24), Vector2(-10, 20)
+		Vector2(-11, -22), Vector2(1, -22), Vector2(1, 25), Vector2(-8, 22), Vector2(-12, 4)
 	])
 	liver_part.shadow_color = SKIN_SHADOW
+	liver_part.add_detail_line(PackedVector2Array([Vector2(-6, -12), Vector2(-2, 4), Vector2(-4, 18)]), Color(0.84, 0.62, 0.56, 0.55), 1.4)
 	_register_part(BodyZone.ZoneId.LIVER_FLANK, liver_part)
 	_add_hitbox(flank_liver_r, BodyZone.ZoneId.LIVER_FLANK, 46, Vector2(-4, 4), Vector2(19, 25))
 
@@ -553,43 +607,58 @@ func _build_skeleton_and_parts() -> void:
 	flank_spleen_l.position = Vector2(34, -24)
 	upper_abdomen.add_child(flank_spleen_l)
 	var spleen_part := _make_part(flank_spleen_l, "SpleenFlankPart", PackedVector2Array([
-		Vector2(-12, -22), Vector2(12, -22), Vector2(10, 22), Vector2(-10, 26)
-	]), SKIN, 4)
+		Vector2(-11, -24), Vector2(11, -24), Vector2(13, -10), Vector2(13, 4),
+		Vector2(8, 24), Vector2(-9, 27), Vector2(-12, 2)
+	]), SKIN, 4, 1.25, true)
 	spleen_part.shadow_polygon = PackedVector2Array([
-		Vector2(0, -20), Vector2(12, -20), Vector2(10, 20), Vector2(0, 24)
+		Vector2(-1, -22), Vector2(11, -22), Vector2(12, 4), Vector2(8, 22), Vector2(-1, 25)
 	])
 	spleen_part.shadow_color = SKIN_SHADOW
+	spleen_part.add_detail_line(PackedVector2Array([Vector2(6, -12), Vector2(2, 4), Vector2(4, 18)]), Color(0.84, 0.62, 0.56, 0.55), 1.4)
 	_register_part(BodyZone.ZoneId.SPLEEN_FLANK, spleen_part)
 	_add_hitbox(flank_spleen_l, BodyZone.ZoneId.SPLEEN_FLANK, 46, Vector2(4, 4), Vector2(19, 25))
 
-	# 4. Ribcage / Chest (Sports Boxing Top)
+	# 4. Ribcage / Chest (Sports Boxing Top + Collarbone Detail)
 	ribcage_chest = Node2D.new()
 	ribcage_chest.name = "RibcageChest"
 	ribcage_chest.position = Vector2(0, -48)
 	upper_abdomen.add_child(ribcage_chest)
 
-	# Upper collarbone/chest skin
-	_make_part(ribcage_chest, "CollarSkin", PackedVector2Array([
-		Vector2(-46, -42), Vector2(46, -42), Vector2(42, 4), Vector2(-42, 4)
-	]), SKIN, 5)
+	var collar := _make_part(ribcage_chest, "CollarSkin", PackedVector2Array([
+		Vector2(-46, -40), Vector2(-16, -46), Vector2(16, -46), Vector2(46, -40),
+		Vector2(43, 4), Vector2(-43, 4)
+	]), SKIN, 5, 0.45, true)
+	# Subtle collarbone lines
+	collar.add_detail_line(PackedVector2Array([Vector2(-32, -34), Vector2(-10, -30)]), skin_line, 1.5)
+	collar.add_detail_line(PackedVector2Array([Vector2(32, -34), Vector2(10, -30)]), skin_line, 1.5)
+
 	# Sports boxing crop top
 	var top := _make_part(ribcage_chest, "SportsTop", PackedVector2Array([
-		Vector2(-45, -34), Vector2(-28, -46), Vector2(-16, -24), Vector2(16, -24),
-		Vector2(28, -46), Vector2(45, -34), Vector2(44, 10), Vector2(-44, 10)
-	]), TOP_COLOR, 6)
+		Vector2(-46, -32), Vector2(-30, -46), Vector2(-19, -46), Vector2(-15, -24),
+		Vector2(0, -21), Vector2(15, -24), Vector2(19, -46), Vector2(30, -46),
+		Vector2(46, -32), Vector2(48, -8), Vector2(44, 11), Vector2(0, 14), Vector2(-44, 11), Vector2(-48, -8)
+	]), TOP_COLOR, 6, 0.35, false)
 	top.accent_polygon = PackedVector2Array([
-		Vector2(-44, 2), Vector2(44, 2), Vector2(44, 10), Vector2(-44, 10)
+		Vector2(-44, 2), Vector2(0, 5), Vector2(44, 2), Vector2(44, 11), Vector2(0, 14), Vector2(-44, 11)
 	])
 	top.accent_color = TOP_TRIM
+	top.highlight_polygon = PackedVector2Array([
+		Vector2(-32, -16), Vector2(-14, -18), Vector2(-12, -8), Vector2(-30, -6)
+	])
+	top.highlight_color = Color(0.45, 0.55, 0.82, 0.28)
 
 	# 5. Neck & Head + Dynamic Twintails + Expressive Face
 	neck = Node2D.new()
 	neck.name = "Neck"
 	neck.position = Vector2(0, -42)
 	ribcage_chest.add_child(neck)
-	_make_part(neck, "NeckSkin", PackedVector2Array([
+	var neck_p := _make_part(neck, "NeckSkin", PackedVector2Array([
 		Vector2(-12, 4), Vector2(12, 4), Vector2(10, -26), Vector2(-10, -26)
-	]), SKIN, 5)
+	]), SKIN, 5, 0.30, true)
+	neck_p.shadow_polygon = PackedVector2Array([
+		Vector2(-10, -26), Vector2(10, -26), Vector2(8, -12), Vector2(-8, -12)
+	])
+	neck_p.shadow_color = SKIN_SHADOW
 
 	head = Node2D.new()
 	head.name = "Head"

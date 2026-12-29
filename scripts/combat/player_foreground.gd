@@ -178,15 +178,23 @@ func _draw() -> void:
 	var right_scale := 1.0
 
 	if _punch_active:
-		# Fast punch out (0..0.38) and crisp retract (0.38..1.0)
-		var ext := sin(minf(_punch_progress / 0.38, 1.0) * PI * 0.5) if _punch_progress < 0.38 else (1.0 - (_punch_progress - 0.38) / 0.62)
-		var sc := lerpf(1.0, 0.62 if _punch_is_heavy else 0.52, ext)
+		# Fast punch out (0..0.30), tactile sink-in hold (0.30..0.46), and crisp retract (0.46..1.0)
+		var ext: float
+		var contact_squash := 0.0
+		if _punch_progress < 0.30:
+			ext = sin((_punch_progress / 0.30) * PI * 0.5)
+		elif _punch_progress < 0.46:
+			ext = 1.0 + sin(((_punch_progress - 0.30) / 0.16) * PI) * 0.06
+			contact_squash = 1.0
+		else:
+			ext = 1.0 - (_punch_progress - 0.46) / 0.54
+		var sc := lerpf(1.0, 0.64 if _punch_is_heavy else 0.54, minf(ext, 1.0))
 		if _punch_is_left:
 			left_pos = left_rest.lerp(_punch_target, ext)
-			left_scale = sc
+			left_scale = sc * (1.0 + contact_squash * 0.08)
 		else:
 			right_pos = right_rest.lerp(_punch_target, ext)
-			right_scale = sc
+			right_scale = sc * (1.0 + contact_squash * 0.08)
 
 	_draw_player_glove(left_pos, left_scale, _punch_active and _punch_is_left and _punch_is_heavy)
 	_draw_player_glove(right_pos, right_scale, _punch_active and not _punch_is_left and _punch_is_heavy)

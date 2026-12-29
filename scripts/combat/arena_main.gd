@@ -21,10 +21,13 @@ var _left_holding: bool = false
 var _left_hold_time: float = 0.0
 const HEAVY_CHARGE_THRESHOLD := 0.24
 
-# Arcade impact starburst VFX
-var _sparks: Array[Dictionary] = []
+# Foreground impact sparks & sweat droplets
+var vfx_layer: ImpactVFXLayer
 
 func _ready() -> void:
+	vfx_layer = ImpactVFXLayer.new()
+	vfx_layer.name = "ImpactVFXLayer"
+	add_child(vfx_layer)
 	opponent.opponent_telegraph.connect(_on_opponent_telegraph)
 	opponent.opponent_strike.connect(_on_opponent_strike)
 	opponent.callout_requested.connect(_on_callout_requested)
@@ -40,7 +43,8 @@ func _reset_match() -> void:
 	_combo_timer = 0.0
 	_hitstop_timer = 0.0
 	_shake_strength = 0.0
-	_sparks.clear()
+	if vfx_layer != null:
+		vfx_layer.clear_all()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("reset_match"):
@@ -107,12 +111,14 @@ func _attempt_player_punch(target_pos: Vector2, is_heavy: bool) -> void:
 			_hitstop_timer = 0.085
 			_shake_strength = maxf(_shake_strength, 14.0)
 			_spawn_spark(target_pos, Color(1.0, 0.92, 0.25), 1.5)
+			_spawn_sweat_burst(target_pos, 14)
 			hud.spawn_callout("COUNTER! " + String(res["callout"]), target_pos + Vector2(0, -34), Color(1.0, 0.92, 0.28), true)
 		else:
 			sfx.play_sfx("hit_heavy" if is_heavy else "hit_light", randf_range(0.94, 1.08))
 			_hitstop_timer = 0.055 if is_heavy else 0.025
 			_shake_strength = maxf(_shake_strength, 9.5 if is_heavy else 4.5)
 			_spawn_spark(target_pos, res["color"], 1.15 if is_heavy else 0.85)
+			_spawn_sweat_burst(target_pos, 10 if is_heavy else 5)
 			hud.spawn_callout(res["callout"], target_pos + Vector2(0, -26), res["color"], is_heavy)
 
 func _on_opponent_telegraph(attack_type: String) -> void:
@@ -155,13 +161,12 @@ func _on_callout_requested(text: String, world_pos: Vector2, color: Color, big: 
 	hud.spawn_callout(text, world_pos, color, big)
 
 func _spawn_spark(pos: Vector2, color: Color, scale_mult: float) -> void:
-	_sparks.append({
-		"pos": pos,
-		"color": color,
-		"scale": scale_mult,
-		"life": 0.22,
-		"max_life": 0.22,
-	})
+	if vfx_layer != null:
+		vfx_layer.spawn_spark(pos, color, scale_mult)
+
+func _spawn_sweat_burst(pos: Vector2, count: int) -> void:
+	if vfx_layer != null:
+		vfx_layer.spawn_sweat_burst(pos, count)
 
 func _process(delta: float) -> void:
 	# Hitstop freeze frame for juicy arcade impact
@@ -200,10 +205,9 @@ func _process(delta: float) -> void:
 		if _combo_timer <= 0.0:
 			_combo = 0
 
-	# Update HUD & sparks
+	# Update HUD & camera shake
 	hud.update_gauges(opponent.physiology, player, _combo)
 	_update_camera_shake(delta)
-	_update_sparks(delta)
 	queue_redraw()
 
 func _update_camera_shake(delta: float) -> void:
@@ -215,12 +219,6 @@ func _update_camera_shake(delta: float) -> void:
 		_shake_strength = lerpf(_shake_strength, 0.0, clampf(delta * 14.0, 0.0, 1.0))
 	else:
 		camera.offset = Vector2.ZERO
-
-func _update_sparks(delta: float) -> void:
-	for i in range(_sparks.size() - 1, -1, -1):
-		_sparks[i]["life"] -= delta
-		if float(_sparks[i]["life"]) <= 0.0:
-			_sparks.remove_at(i)
 
 func _draw() -> void:
 	# 1. Dramatic Arcade Arena Backdrop
@@ -247,16 +245,3 @@ func _draw() -> void:
 	])
 	draw_colored_polygon(mat, Color(0.18, 0.24, 0.38))
 	draw_line(Vector2(110, 515), Vector2(1170, 515), Color(0.96, 0.82, 0.30), 4.0)
-
-	# Impact Starburst Sparks (drawn on top via z_index? Drawn in arena; sparks also clear over opponent)
-	for sp in _sparks:
-		var ratio := clampf(float(sp["life"]) / float(sp["max_life"]), 0.0, 1.0)
-		var r := (28.0 + (1.0 - ratio) * 46.0) * float(sp["scale"])
-		var col: Color = sp["color"]
-		var draw_col := Color(col.r, col.g, col.b, ratio)
-		var pts := PackedVector2Array()
-		for i in range(12):
-			var a := float(i) * (TAU / 12.0)
-			var rad := r if (i % 2 == 0) else r * 0.35
-			pts.append(Vector2(sp["pos"]) + Vector2(cos(a) * rad, sin(a) * rad))
-		draw_colored_polygon(pts, draw_col)

@@ -51,6 +51,7 @@ func reset_opponent() -> void:
 	current_attack = ""
 	current_guard_pose = "idle_balanced"
 	guard_shift_timer = 0.0
+	rig.clear_all_dents()
 	rig.set_shiver(0.0)
 	rig.set_pose("idle_balanced", 18.0)
 	rig.set_expression(BishoujoFace.Mood.CONFIDENT)
@@ -179,7 +180,9 @@ func receive_click_hit(global_click_pos: Vector2, is_heavy: bool) -> Dictionary:
 
 	var is_counter: bool = is_counter_window() and not bool(BodyZone.get_info(hb.zone_id)["is_guard"])
 	var res := physiology.apply_hit(hb.zone_id, is_heavy, is_counter, is_inhaling_attack())
-	rig.trigger_zone_impact(hb.zone_id)
+	var punch_origin := Vector2(490.0 if global_click_pos.x < 640.0 else 790.0, 560.0)
+	var punch_dir := (global_click_pos - punch_origin).normalized()
+	rig.trigger_zone_impact(hb.zone_id, global_click_pos, is_heavy, punch_dir)
 
 	if not res["is_guard"]:
 		# Cancel enemy attack if countered or hit heavily!
