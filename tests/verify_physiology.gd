@@ -174,16 +174,17 @@ func _process(_delta: float) -> bool:
 	_assert_true(phys.nausea_timer > 1.5 and phys.visceral_pain > 0.4, "Stomach cramp erupts with visceral nausea & C-fiber pain (nausea=%.2fs, pain=%.2f)" % [phys.nausea_timer, phys.visceral_pain])
 	_assert_true(phys.lucidity < 90.0 and phys.face_pallor > 0.2, "Visceral cramp drains Lucidity (%.1f) and triggers autonomic facial pallor (%.2f)" % [phys.lucidity, phys.face_pallor])
 
+	var abs_u := SoftBodyPhysics.torso_midline_u(0.78)
 	sb.reset(); sb.core_tension = 0.88
-	sb.apply_abdominal_impulse(Vector2(0.50, 0.78), Vector2(0.0, -1.0), true, 1.0)
+	sb.apply_abdominal_impulse(Vector2(abs_u, 0.78), Vector2(0.0, -1.0), true, 1.0)
 	for _b in range(5):
 		sb.step(0.016, Vector2.ZERO)
-	var depth_braced := absf(sb.sample_displacement(0.50, 0.78).z)
+	var depth_braced := absf(sb.sample_displacement(abs_u, 0.78).z)
 	sb.reset(); sb.core_tension = 0.08
-	sb.apply_abdominal_impulse(Vector2(0.50, 0.78), Vector2(0.0, -1.0), true, 1.0)
+	sb.apply_abdominal_impulse(Vector2(abs_u, 0.78), Vector2(0.0, -1.0), true, 1.0)
 	for _r in range(5):
 		sb.step(0.016, Vector2.ZERO)
-	var depth_relaxed := absf(sb.sample_displacement(0.50, 0.78).z)
+	var depth_relaxed := absf(sb.sample_displacement(abs_u, 0.78).z)
 	_assert_true(depth_relaxed > depth_braced * 1.45, "Dynamic Core Tension: relaxed abs sink much deeper (%.2f) than braced abs (%.2f)" % [depth_relaxed, depth_braced])
 
 	# 12. Tap/Drag Directional Punches (Jab / Uppercut / Hook), Synergy & Parametric Glove/Body Scaling!

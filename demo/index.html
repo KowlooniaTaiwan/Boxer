@@ -302,13 +302,19 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
         }
       }
 
-      // Live 13x9 Soft-Body Heightfield Normal & Deep Z-Sink Pocket Lighting (clamped below 3/4 bony costal arch!)
-      float duRib = vUv.x - 0.425;
-      float hwRib = duRib < 0.0 ? 0.105 : 0.220;
-      float costalV = clamp(0.668 + pow(min(abs(duRib) / hwRib, 1.15), 1.38) * 0.095, 0.668, 0.772);
+      // Live 13x9 3D Cylindrical Soft-Body Heightfield Normal & Deep Z-Sink Pocket Lighting (clamped below 3/4 bony costal arch!)
+      float ucRib = 0.480 + (0.70 - 0.65) * 0.22;
+      float hwRib = 0.146 + 0.048 * pow((0.70 - 0.735) / 0.135, 2.0);
+      float thetaRib = asin(clamp((vUv.x - ucRib) / hwRib, -0.995, 0.995)) + 0.42;
+      float costalV = clamp(0.668 + pow(min(abs(thetaRib) / 1.15, 1.15), 1.38) * 0.095, 0.668, 0.772);
       float belowRib = smoothstep(costalV - 0.008, costalV + 0.012, vUv.y);
-      if (uPhysActive > 0.5 && vUv.x > 0.24 && vUv.x < 0.76 && vUv.y > 0.655 && vUv.y < 0.875) {
-        vec2 puv = vec2((vUv.x - 0.24) / 0.52, (vUv.y - 0.655) / 0.22);
+      float ucV = 0.480 + (vUv.y - 0.65) * 0.22;
+      float twV = (vUv.y - 0.735) / 0.135;
+      float hwV = 0.146 + 0.048 * twV * twV + max(0.0, vUv.y - 0.75) * 0.16;
+      float cylS = (vUv.x - ucV) / max(hwV, 0.05);
+      if (uPhysActive > 0.5 && abs(cylS) < 1.02 && vUv.y > 0.655 && vUv.y < 0.875) {
+        float alphaV = asin(clamp(cylS, -0.995, 0.995));
+        vec2 puv = vec2(clamp(alphaV / 1.42 * 0.5 + 0.5, 0.0, 1.0), (vUv.y - 0.655) / 0.22);
         vec2 texel = vec2(1.0 / 12.0, 1.0 / 8.0);
         float zC = (texture2D(uPhysField, puv).b - 0.5) * 4.8 * belowRib;
         float zL = (texture2D(uPhysField, clamp(puv - vec2(texel.x, 0.0), 0.0, 1.0)).b - 0.5) * 4.8;
@@ -531,23 +537,32 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, PHYS_NX, PHYS_NY, 0, gl.RGBA, gl.UNSIGNED_BYTE, physPixels);
 
-  function torsoMidU(v) {
-    return 0.425 + (v - 0.67) * 0.14;
+  const ALPHA_MAX = 1.42;    // ~81.4 deg visible cylinder half-arc around torso
+  const STANCE_YAW = -0.42;  // ~-24 deg 3/4 orthodox boxing stance facing screen-left
+  function waistCenterU(v) { return 0.480 + (v - 0.65) * 0.22; }
+  function waistHalfW(v) {
+    const tw = (v - 0.735) / 0.135;
+    return 0.146 + 0.048 * tw * tw + Math.max(0, v - 0.75) * 0.16;
   }
+  function cylToU(alpha, v) { return waistCenterU(v) + waistHalfW(v) * Math.sin(alpha); }
+  function uToAlpha(u, v) {
+    const s = Math.max(-0.995, Math.min(0.995, (u - waistCenterU(v)) / Math.max(0.05, waistHalfW(v))));
+    return Math.asin(s);
+  }
+  function torsoMidU(v) { return cylToU(STANCE_YAW, v); }
   function costalArchV(u) {
-    const du = u - 0.425;
-    const halfW = du < 0 ? 0.105 : 0.220;
-    const t = Math.min(Math.abs(du) / halfW, 1.15);
+    const theta = uToAlpha(u, 0.70) - STANCE_YAW;
+    const t = Math.min(Math.abs(theta) / 1.15, 1.15);
     return Math.max(0.668, Math.min(0.772, 0.668 + Math.pow(t, 1.38) * 0.095));
   }
   const COMP_BONE = 0, COMP_SOLAR = 1, COMP_STOMACH = 2, COMP_LIVER = 3, COMP_ABS = 4, COMP_FLANK = 5, COMP_LOWER = 6;
   function classifyCompartment(u, v) {
     if (v <= costalArchV(u) || v >= 0.870) return COMP_BONE;
-    const um = torsoMidU(v);
-    if (u < um - 0.085 || u > um + 0.185) return COMP_FLANK;
+    const theta = uToAlpha(u, v) - STANCE_YAW;
+    if (theta < -0.78 || theta > 0.92) return COMP_FLANK;
     if (v >= 0.815) return COMP_LOWER;
-    if (u >= um - 0.045 && u <= um + 0.065) return v < 0.745 ? COMP_SOLAR : COMP_ABS;
-    return u > um + 0.065 ? COMP_STOMACH : COMP_LIVER;
+    if (theta >= -0.34 && theta <= 0.36) return v < 0.745 ? COMP_SOLAR : COMP_ABS;
+    return theta > 0.36 ? COMP_STOMACH : COMP_LIVER;
   }
 
   const phys = {
@@ -559,6 +574,8 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
     vx: new Float32Array(PHYS_N), vy: new Float32Array(PHYS_N), vz: new Float32Array(PHYS_N),
     fx: new Float32Array(PHYS_N), fy: new Float32Array(PHYS_N), fz: new Float32Array(PHYS_N),
     pinned: new Uint8Array(PHYS_N), comp: new Uint8Array(PHYS_N),
+    nodeU: new Float32Array(PHYS_N), nodeV: new Float32Array(PHYS_N),
+    nodeNx: new Float32Array(PHYS_N), nodeNz: new Float32Array(PHYS_N),
     nodeK: new Float32Array(PHYS_N), nodeD: new Float32Array(PHYS_N),
     nodeMaxZ: new Float32Array(PHYS_N), nodeLat: new Float32Array(PHYS_N),
     coreTension: 0.80, diaphragmSpasm: 0, nauseaSpasm: 0, ribMassMult: 1.0, pTime: 0,
@@ -580,8 +597,11 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       for (let iy = 0; iy < this.NY; iy++) {
         const pv = this.V_MIN + (this.V_MAX - this.V_MIN) * (iy / (this.NY - 1));
         for (let ix = 0; ix < this.NX; ix++) {
-          const pu = this.U_MIN + (this.U_MAX - this.U_MIN) * (ix / (this.NX - 1));
+          const alpha = -ALPHA_MAX + (2 * ALPHA_MAX) * (ix / (this.NX - 1));
+          const pu = cylToU(alpha, pv);
           const idx = iy * this.NX + ix;
+          this.nodeU[idx] = pu; this.nodeV[idx] = pv;
+          this.nodeNx[idx] = Math.sin(alpha); this.nodeNz[idx] = Math.cos(alpha);
           const pin = (iy === 0 || iy === this.NY - 1 || pv <= costalArchV(pu));
           this.pinned[idx] = pin ? 1 : 0;
           const cid = pin ? COMP_BONE : classifyCompartment(pu, pv);
@@ -607,21 +627,24 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       const rV = (isHeavy ? 0.092 : 0.068) * softMult * footMult;
       const impZ = -(isHeavy ? 28.0 : 16.5) * softMult * pressureMult;
       const impXY = (isHeavy ? 165.0 : 95.0) * softMult * pressureMult;
+      const pLen = Math.hypot(dirX * 0.85, dirY * 0.35, -0.85) || 1;
+      const p3x = (dirX * 0.85) / pLen, p3z = -0.85 / pLen;
       for (let iy = 1; iy < this.NY - 1; iy++) {
-        const pv = this.V_MIN + (this.V_MAX - this.V_MIN) * (iy / (this.NY - 1));
         for (let ix = 0; ix < this.NX; ix++) {
           const idx = iy * this.NX + ix;
           if (this.pinned[idx]) continue;
-          const pu = this.U_MIN + (this.U_MAX - this.U_MIN) * (ix / (this.NX - 1));
+          const pu = this.nodeU[idx], pv = this.nodeV[idx];
           const nu = (pu - u) / rU, nv = (pv - v) / rV;
           const d2 = nu * nu + nv * nv;
           if (d2 < 1.0) {
             const w = Math.pow(Math.cos(Math.sqrt(d2) * Math.PI * 0.5), 1.35);
             const cid = this.comp[idx];
+            const nx = this.nodeNx[idx], nz = this.nodeNz[idx];
+            const align = Math.max(0.35, Math.min(1.15, -(p3x * nx + p3z * nz)));
             const zMod = (cid === COMP_ABS) ? (1.0 - this.coreTension * 0.52) : (cid === COMP_LIVER ? 0.78 : 1.05);
             const latMod = this.nodeLat[idx];
-            this.vz[idx] += impZ * w * zMod;
-            this.vx[idx] += dirX * impXY * w * latMod;
+            this.vz[idx] += impZ * w * zMod * align;
+            this.vx[idx] += (-nx * Math.abs(impZ) * 5.2 * (0.35 + 0.65 * latMod) + dirX * impXY * latMod * 0.45) * w * align;
             this.vy[idx] += dirY * impXY * w * (0.35 + 0.65 * latMod);
           }
         }
@@ -783,8 +806,12 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       this.hairLAng2 = Math.max(-0.78, Math.min(0.78, this.hairLAng2 + this.hairLVel2 * dt));
     },
     sampleDisp(u, v) {
-      if (u < this.U_MIN || u > this.U_MAX || v < this.V_MIN || v > this.V_MAX) return [0, 0, 0];
-      const gx = Math.max(0, Math.min(this.NX - 1.001, ((u - this.U_MIN) / (this.U_MAX - this.U_MIN)) * (this.NX - 1)));
+      if (v < this.V_MIN || v > this.V_MAX) return [0, 0, 0];
+      const hw = waistHalfW(v);
+      const s = (u - waistCenterU(v)) / Math.max(0.05, hw);
+      if (Math.abs(s) > 1.02) return [0, 0, 0];
+      const alpha = Math.asin(Math.max(-0.995, Math.min(0.995, s)));
+      const gx = Math.max(0, Math.min(this.NX - 1.001, (alpha / ALPHA_MAX * 0.5 + 0.5) * (this.NX - 1)));
       const gy = Math.max(0, Math.min(this.NY - 1.001, ((v - this.V_MIN) / (this.V_MAX - this.V_MIN)) * (this.NY - 1)));
       const x0 = gx | 0, y0 = gy | 0;
       const x1 = Math.min(x0 + 1, this.NX - 1), y1 = Math.min(y0 + 1, this.NY - 1);
@@ -1830,7 +1857,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       const uvPt = (u, v) => deformBodyUV(u, v, rp.p, rp.breathExp, rp.swayX, rp.bobY, rp.shivX);
       hud.save();
 
-      // 1) Live 13x9 Soft-Body Compartment Mesh (below 3/4 costal arch)
+      // 1) Live 13x9 3D Curved Hourglass Cylindrical Abdomen Mesh (wraps tightly to Sakura's waist silhouette!)
       const compColors = {
         [COMP_SOLAR]:   '#ffe066',
         [COMP_STOMACH]: '#5ce69a',
@@ -1841,20 +1868,26 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       };
       const gridPts = [];
       for (let iy = 0; iy < phys.NY; iy++) {
-        const pv = phys.V_MIN + (phys.V_MAX - phys.V_MIN) * (iy / (phys.NY - 1));
         for (let ix = 0; ix < phys.NX; ix++) {
-          const pu = phys.U_MIN + (phys.U_MAX - phys.U_MIN) * (ix / (phys.NX - 1));
-          gridPts.push(uvPt(pu, pv));
+          const i = iy * phys.NX + ix;
+          const pu = phys.nodeU[i], pv = phys.nodeV[i];
+          const nz = phys.nodeNz[i];
+          // Subtle 3D cylindrical vertical perspective curve: center belly bulges slightly down/forward, flanks curve back!
+          const vCurve = pv + (1.0 - nz) * 0.010;
+          const pt = uvPt(pu, vCurve);
+          // Show live inward 3D radial sink along surface normal (-nx, -nz)
+          const sink = Math.max(0, -phys.dz[i]);
+          gridPts.push([pt[0] - phys.nodeNx[i] * sink * 9.0, pt[1] + sink * 3.5, nz]);
         }
       }
-      hud.lineWidth = 1.0;
       for (let iy = 0; iy < phys.NY; iy++) {
         for (let ix = 0; ix < phys.NX; ix++) {
           const i = iy * phys.NX + ix;
           if (phys.pinned[i]) continue;
           const pt = gridPts[i];
           const cCol = compColors[phys.comp[i]] || '#ffffff';
-          hud.strokeStyle = cCol + '66';
+          const depthAlpha = 0.25 + 0.65 * pt[2]; // 3D cylindrical depth fade near curved flanks!
+          hud.strokeStyle = cCol; hud.globalAlpha = depthAlpha * 0.72; hud.lineWidth = 1.15;
           if (ix + 1 < phys.NX && !phys.pinned[i + 1]) {
             const p2 = gridPts[i + 1];
             hud.beginPath(); hud.moveTo(pt[0], pt[1]); hud.lineTo(p2[0], p2[1]); hud.stroke();
@@ -1864,12 +1897,14 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
             hud.beginPath(); hud.moveTo(pt[0], pt[1]); hud.lineTo(p2[0], p2[1]); hud.stroke();
           }
           const sink = Math.max(0, -phys.dz[i]);
+          hud.globalAlpha = Math.min(1, depthAlpha + sink * 0.4);
           hud.fillStyle = cCol;
-          hud.beginPath(); hud.arc(pt[0], pt[1], 2.2 + Math.min(4.5, sink * 2.6), 0, Math.PI * 2); hud.fill();
+          hud.beginPath(); hud.arc(pt[0], pt[1], 1.8 + pt[2] * 1.1 + Math.min(4.8, sink * 2.8), 0, Math.PI * 2); hud.fill();
         }
       }
+      hud.globalAlpha = 1.0;
 
-      // 2) Posterior Spine (Cervical -> Thoracic -> Lumbar -> Sacrum, slightly behind midline in 3/4 view)
+      // 2) Posterior Spine (Cervical -> Thoracic -> Lumbar -> Sacrum, behind the 3D cylinder)
       const spineUV = [[0.495,0.34],[0.505,0.42],[0.515,0.50],[0.512,0.58],[0.502,0.66],[0.492,0.73],[0.486,0.80],[0.484,0.86]];
       hud.strokeStyle = 'rgba(255, 216, 102, 0.85)'; hud.lineWidth = 3.2; hud.setLineDash([6, 4]);
       hud.beginPath();
@@ -1880,35 +1915,36 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
         hud.fillStyle = '#ffd866'; hud.beginPath(); hud.arc(pt[0], pt[1], 3.8, 0, Math.PI * 2); hud.fill();
       });
 
-      // 3) 3/4 Angled Bony Ribcage (Asymmetric foreshortened right vs camera-facing left + Sternum + Costal Arch!)
-      const sternumTop = uvPt(0.455, 0.485);
-      const sternumMid = uvPt(0.435, 0.580);
-      const sternumBot = uvPt(0.425, 0.668);
+      // 3) 3D Cylindrical Ribcage Barrel (curved 3/4 perspective ribs + Sternum + Costal Arch!)
+      const sternumTop = uvPt(cylToU(STANCE_YAW, 0.50) + 0.015, 0.485);
+      const sternumMid = uvPt(cylToU(STANCE_YAW, 0.58) + 0.005, 0.580);
+      const sternumBot = uvPt(cylToU(STANCE_YAW, 0.668), 0.668);
       hud.strokeStyle = '#9cf0ff'; hud.lineWidth = 4.2;
       hud.beginPath(); hud.moveTo(sternumTop[0], sternumTop[1]); hud.lineTo(sternumMid[0], sternumMid[1]); hud.lineTo(sternumBot[0], sternumBot[1]); hud.stroke();
 
-      // 5 perspective rib pairs curving asymmetrically around her 3/4 torso
+      // 5 true 3D cylindrical rib rings wrapping around the 3/4 torso barrel!
       const ribRows = [0.515, 0.555, 0.595, 0.635, 0.672];
-      hud.strokeStyle = 'rgba(130, 232, 255, 0.78)'; hud.lineWidth = 2.0;
       ribRows.forEach((rv, rIdx) => {
-        const midU = 0.450 - rIdx * 0.006;
-        const leftEdgeU = 0.320 + rIdx * 0.003;   // Screen-left (Sakura's right, foreshortened)
-        const rightEdgeU = 0.638 - rIdx * 0.004;  // Screen-right (Sakura's left, camera-facing)
-        const pL = uvPt(leftEdgeU, rv + 0.028);
-        const pM = uvPt(midU, rv);
-        const pR = uvPt(rightEdgeU, rv + 0.036);
+        const ucR = 0.478 + (rv - 0.515) * 0.08;
+        const hwR = 0.165 - rIdx * 0.003;
+        hud.strokeStyle = 'rgba(130, 232, 255, 0.80)'; hud.lineWidth = 2.0;
         hud.beginPath();
-        hud.moveTo(pL[0], pL[1]);
-        hud.quadraticCurveTo(pM[0] - 14, pM[1] - 4, pM[0], pM[1]);
-        hud.quadraticCurveTo(pM[0] + 34, pM[1] - 4, pR[0], pR[1]);
+        for (let s = 0; s <= 20; s++) {
+          const a = -ALPHA_MAX + (2 * ALPHA_MAX) * (s / 20);
+          const uR = ucR + hwR * Math.sin(a);
+          const vR = rv + (1.0 - Math.cos(a)) * 0.028; // 3D cylindrical wrap-around curve!
+          const pt = uvPt(uR, vR);
+          if (s === 0) hud.moveTo(pt[0], pt[1]); else hud.lineTo(pt[0], pt[1]);
+        }
         hud.stroke();
       });
 
-      // Glowing Inverted-V 3/4 Costal Arch Boundary (Rigid Bone vs Soft Abdomen!)
+      // Glowing 3D Inverted-V Costal Arch Boundary (Rigid Bone vs 3D Curved Soft Abdomen!)
       hud.strokeStyle = '#38f2ff'; hud.lineWidth = 3.4;
       hud.beginPath();
       for (let s = 0; s <= 24; s++) {
-        const u = 0.315 + (0.648 - 0.315) * (s / 24);
+        const a = -ALPHA_MAX + (2 * ALPHA_MAX) * (s / 24);
+        const u = cylToU(a, 0.70);
         const v = costalArchV(u);
         const pt = uvPt(u, v);
         if (s === 0) hud.moveTo(pt[0], pt[1]); else hud.lineTo(pt[0], pt[1]);

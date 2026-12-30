@@ -33,19 +33,34 @@ const COMP_ABS := 4      # Central rectus abdominis (DYNAMIC tension: hard when 
 const COMP_FLANK := 5    # Outer oblique waist (ONLY region allowing true C-shaped lateral waist indent!)
 const COMP_LOWER := 6    # Lower gut (plush pillow pressing into waistband)
 
+const ALPHA_MAX := 1.42   # ~81.4 deg visible cylinder half-arc around torso
+const STANCE_YAW := -0.42 # ~-24 deg 3/4 orthodox boxing stance facing screen-left
+
+static func waist_center_u(v: float) -> float:
+	# Silhouette horizontal center of Sakura's 3/4 torso from bra-band (v=0.65) to pelvis (v=0.87)
+	return 0.480 + (v - 0.65) * 0.22
+
+static func waist_half_w(v: float) -> float:
+	# Hourglass waist half-width matching sakura_body.png silhouette (narrowest at v=0.735)
+	var tw := (v - 0.735) / 0.135
+	return 0.146 + 0.048 * tw * tw + maxf(0.0, v - 0.75) * 0.16
+
+static func cyl_to_u(alpha: float, v: float) -> float:
+	return waist_center_u(v) + waist_half_w(v) * sin(alpha)
+
+static func u_to_alpha(u: float, v: float) -> float:
+	var s := clampf((u - waist_center_u(v)) / maxf(waist_half_w(v), 0.05), -0.995, 0.995)
+	return asin(s)
+
 static func torso_midline_u(v: float) -> float:
-	# Sakura's orthodox 3/4 stance faces ~25 deg toward screen-left:
-	# Sternum/xiphoid midline is at u=0.425 (v=0.67), angling gently to navel u=0.445 (v=0.81).
-	return 0.425 + (v - 0.67) * 0.14
+	# True 3D sternum/linea-alba midline projected from anatomical theta=0 (alpha = STANCE_YAW)
+	return cyl_to_u(STANCE_YAW, v)
 
 static func costal_arch_v(u: float) -> float:
-	# Real 3/4-perspective inverted-V bony ribcage lower edge matching sakura_body.png:
-	# Apex at solar plexus (u=0.425 -> v=0.668); screen-left (Sakura's right, foreshortened)
-	# curves down steeply over 0.105 UV, while screen-right (Sakura's left, camera-facing)
-	# sweeps wider over 0.220 UV.
-	var du := u - 0.425
-	var half_w := 0.105 if du < 0.0 else 0.220
-	var t := minf(absf(du) / half_w, 1.15)
+	# Real 3D inverted-V bony costal arch evaluated in anatomical cylinder angle theta = alpha - STANCE_YAW!
+	var alpha := u_to_alpha(u, 0.70)
+	var theta := alpha - STANCE_YAW
+	var t := minf(absf(theta) / 1.15, 1.15)
 	return clampf(0.668 + pow(t, 1.38) * 0.095, 0.668, 0.772)
 
 static func is_ribcage_bone(u: float, v: float) -> bool:
@@ -54,18 +69,18 @@ static func is_ribcage_bone(u: float, v: float) -> bool:
 static func classify_compartment(u: float, v: float) -> int:
 	if v <= costal_arch_v(u) or v >= 0.870:
 		return COMP_BONE
-	var um := torso_midline_u(v)
-	if u < um - 0.085 or u > um + 0.185:
+	var theta := u_to_alpha(u, v) - STANCE_YAW
+	if theta < -0.78 or theta > 0.92:
 		return COMP_FLANK
 	if v >= 0.815:
 		return COMP_LOWER
-	if u >= um - 0.045 and u <= um + 0.065:
+	if theta >= -0.34 and theta <= 0.36:
 		return COMP_SOLAR if v < 0.745 else COMP_ABS
-	if u > um + 0.065:
+	if theta > 0.36:
 		return COMP_STOMACH
 	return COMP_LIVER
 
-# Particle state arrays (size = NX * NY)
+# Particle state arrays (size = NX * NY) on curved 3D torso cylinder
 var dx: PackedFloat32Array = PackedFloat32Array()
 var dy: PackedFloat32Array = PackedFloat32Array()
 var dz: PackedFloat32Array = PackedFloat32Array()
@@ -74,6 +89,10 @@ var vy: PackedFloat32Array = PackedFloat32Array()
 var vz: PackedFloat32Array = PackedFloat32Array()
 var _pinned: PackedByteArray = PackedByteArray()
 var _comp: PackedByteArray = PackedByteArray()
+var _node_u: PackedFloat32Array = PackedFloat32Array()
+var _node_v: PackedFloat32Array = PackedFloat32Array()
+var _node_nx: PackedFloat32Array = PackedFloat32Array()
+var _node_nz: PackedFloat32Array = PackedFloat32Array()
 var _node_k: PackedFloat32Array = PackedFloat32Array()
 var _node_d: PackedFloat32Array = PackedFloat32Array()
 var _node_max_z: PackedFloat32Array = PackedFloat32Array()
@@ -131,12 +150,18 @@ func _init() -> void:
 	vx.resize(n); vy.resize(n); vz.resize(n)
 	_fx.resize(n); _fy.resize(n); _fz.resize(n)
 	_pinned.resize(n); _comp.resize(n)
+	_node_u.resize(n); _node_v.resize(n); _node_nx.resize(n); _node_nz.resize(n)
 	_node_k.resize(n); _node_d.resize(n); _node_max_z.resize(n); _node_lat.resize(n)
 	for iy in range(NY):
 		var pv := lerpf(V_MIN, V_MAX, float(iy) / float(NY - 1))
 		for ix in range(NX):
-			var pu := lerpf(U_MIN, U_MAX, float(ix) / float(NX - 1))
+			var alpha := lerpf(-ALPHA_MAX, ALPHA_MAX, float(ix) / float(NX - 1))
+			var pu := cyl_to_u(alpha, pv)
 			var idx := iy * NX + ix
+			_node_u[idx] = pu
+			_node_v[idx] = pv
+			_node_nx[idx] = sin(alpha)
+			_node_nz[idx] = cos(alpha)
 			var pin := (iy == 0) or (iy == NY - 1) or (pv <= costal_arch_v(pu))
 			_pinned[idx] = 1 if pin else 0
 			var cid := COMP_BONE if pin else classify_compartment(pu, pv)
@@ -175,30 +200,36 @@ func reset() -> void:
 	_has_prev_head = false
 
 func apply_abdominal_impulse(uv: Vector2, punch_dir: Vector2, is_heavy: bool, softness_mult: float = 1.0, foot_mult: float = 1.0, pressure_mult: float = 1.0) -> void:
-	# Deep Z-axis fist sink modulated by per-compartment anatomy, glove footprint, pressure & dynamic core tension!
+	# 3D Cylindrical Normal-Projected Impulse:
+	# Each node on the curved 3D abdomen receives inward radial penetration along -N(alpha, v)
+	# modulated by the 3D dot product between incoming punch direction and the curved body surface!
 	var radius_u := (0.195 if is_heavy else 0.142) * softness_mult * foot_mult
 	var radius_v := (0.092 if is_heavy else 0.068) * softness_mult * foot_mult
 	var imp_z := -(28.0 if is_heavy else 16.5) * softness_mult * pressure_mult
 	var imp_xy := (165.0 if is_heavy else 95.0) * softness_mult * pressure_mult
+	var p3 := Vector3(punch_dir.x * 0.85, punch_dir.y * 0.35, -0.85).normalized()
 
 	for iy in range(1, NY - 1):
-		var pv := lerpf(V_MIN, V_MAX, float(iy) / float(NY - 1))
 		for ix in range(NX):
 			var idx := iy * NX + ix
 			if _pinned[idx] == 1:
 				continue # Rigid bony ribcage refuses to cave in!
-			var pu := lerpf(U_MIN, U_MAX, float(ix) / float(NX - 1))
+			var pu := _node_u[idx]
+			var pv := _node_v[idx]
 			var nu := (pu - uv.x) / radius_u
 			var nv := (pv - uv.y) / radius_v
 			var d2 := nu * nu + nv * nv
 			if d2 < 1.0:
 				var w := pow(cos(sqrt(d2) * PI * 0.5), 1.35)
 				var cid := _comp[idx]
-				# Braced central abs resist Z penetration; relaxed/countered abs yield deeply!
+				var nx := _node_nx[idx]
+				var nz := _node_nz[idx]
+				var align := clampf(-(p3.x * nx + p3.z * nz), 0.35, 1.15)
 				var z_mod := (1.0 - core_tension * 0.52) if cid == COMP_ABS else (0.78 if cid == COMP_LIVER else 1.05)
 				var lat_mod := _node_lat[idx]
-				vz[idx] += imp_z * w * z_mod
-				vx[idx] += punch_dir.x * imp_xy * w * lat_mod
+				# Project inward sink along curved 3D normal: deep Z on front belly, inward silhouette carve on flanks!
+				vz[idx] += imp_z * w * z_mod * align
+				vx[idx] += (-nx * absf(imp_z) * 5.2 * (0.35 + 0.65 * lat_mod) + punch_dir.x * imp_xy * lat_mod * 0.45) * w * align
 				vy[idx] += punch_dir.y * imp_xy * w * (0.35 + 0.65 * lat_mod)
 
 func apply_muscle_reflex(center: float, right_f: float, left_f: float, pitch: float, pel: float, hold_s: float) -> void:
@@ -400,10 +431,15 @@ func _step_twintails(dt: float, head_pos: Vector2) -> void:
 	hair_l_ang2 = clampf(hair_l_ang2 + hair_l_vel2 * dt, -0.78, 0.78)
 
 func sample_displacement(u: float, v: float) -> Vector3:
-	# Bilinear interpolation of simulated 3D soft-body displacement (dx, dy, dz) at any body UV!
-	if u < U_MIN or u > U_MAX or v < V_MIN or v > V_MAX:
+	# Bilinear interpolation on the 3D curved cylindrical abdomen grid!
+	if v < V_MIN or v > V_MAX:
 		return Vector3.ZERO
-	var gx := clampf((u - U_MIN) / (U_MAX - U_MIN) * float(NX - 1), 0.0, float(NX - 1) - 0.001)
+	var hw := waist_half_w(v)
+	var s := (u - waist_center_u(v)) / maxf(hw, 0.05)
+	if absf(s) > 1.02:
+		return Vector3.ZERO
+	var alpha := asin(clampf(s, -0.995, 0.995))
+	var gx := clampf((alpha / ALPHA_MAX * 0.5 + 0.5) * float(NX - 1), 0.0, float(NX - 1) - 0.001)
 	var gy := clampf((v - V_MIN) / (V_MAX - V_MIN) * float(NY - 1), 0.0, float(NY - 1) - 0.001)
 	var x0 := int(gx); var y0 := int(gy)
 	var x1 := mini(x0 + 1, NX - 1); var y1 := mini(y0 + 1, NY - 1)

@@ -120,13 +120,19 @@ void fragment() {
 	apply_dent_detail(dent2, dent_meta2, UV, uv, normal_off, dent_depth, fold_shade);
 	apply_dent_detail(dent3, dent_meta3, UV, uv, normal_off, dent_depth, fold_shade);
 
-	// Live 13x9 Soft-Body Heightfield Normal & Deep Z-Sink Pocket Lighting (clamped below 3/4 bony costal arch!)
-	float du_rib = UV.x - 0.425;
-	float hw_rib = du_rib < 0.0 ? 0.105 : 0.220;
-	float costal_v = clamp(0.668 + pow(min(abs(du_rib) / hw_rib, 1.15), 1.38) * 0.095, 0.668, 0.772);
+	// Live 13x9 3D Cylindrical Soft-Body Heightfield Normal & Deep Z-Sink Pocket Lighting (clamped below 3/4 bony costal arch!)
+	float uc_rib = 0.480 + (0.70 - 0.65) * 0.22;
+	float hw_rib = 0.146 + 0.048 * pow((0.70 - 0.735) / 0.135, 2.0);
+	float theta_rib = asin(clamp((UV.x - uc_rib) / hw_rib, -0.995, 0.995)) + 0.42;
+	float costal_v = clamp(0.668 + pow(min(abs(theta_rib) / 1.15, 1.15), 1.38) * 0.095, 0.668, 0.772);
 	float below_rib = smoothstep(costal_v - 0.008, costal_v + 0.012, UV.y);
-	if (phys_active > 0.5 && UV.x > 0.24 && UV.x < 0.76 && UV.y > 0.655 && UV.y < 0.875) {
-		vec2 puv = vec2((UV.x - 0.24) / 0.52, (UV.y - 0.655) / 0.22);
+	float uc_v = 0.480 + (UV.y - 0.65) * 0.22;
+	float tw_v = (UV.y - 0.735) / 0.135;
+	float hw_v = 0.146 + 0.048 * tw_v * tw_v + max(0.0, UV.y - 0.75) * 0.16;
+	float cyl_s = (UV.x - uc_v) / max(hw_v, 0.05);
+	if (phys_active > 0.5 && abs(cyl_s) < 1.02 && UV.y > 0.655 && UV.y < 0.875) {
+		float alpha_v = asin(clamp(cyl_s, -0.995, 0.995));
+		vec2 puv = vec2(clamp(alpha_v / 1.42 * 0.5 + 0.5, 0.0, 1.0), (UV.y - 0.655) / 0.22);
 		vec2 texel = vec2(1.0 / 12.0, 1.0 / 8.0);
 		float z_c = (texture(phys_field, puv).b - 0.5) * 4.8 * below_rib;
 		float z_l = (texture(phys_field, clamp(puv - vec2(texel.x, 0.0), vec2(0.0), vec2(1.0))).b - 0.5) * 4.8;
