@@ -242,7 +242,23 @@ func query_hitbox_at(global_pt: Vector2) -> HitboxPart:
 			if hb.hit_priority > best_priority:
 				best_priority = hb.hit_priority
 				best = hb
-	return best
+	if best != null:
+		return best
+	# Proposal C (Seamless Body Coverage): bridge tiny inter-zone seams inside Sakura's silhouette,
+	# while strictly returning null on empty arena background!
+	var near: HitboxPart = null
+	var best_d2: float = 1.96
+	for hb in hitboxes:
+		if bool(BodyZone.get_info(hb.zone_id).get("is_guard", false)):
+			continue
+		var lp := hb.to_local(global_pt)
+		var rx := maxf(hb.ellipse_radii.x, 1.0)
+		var ry := maxf(hb.ellipse_radii.y, 1.0)
+		var d2 := (lp.x * lp.x) / (rx * rx) + (lp.y * lp.y) / (ry * ry)
+		if d2 < best_d2:
+			best_d2 = d2
+			near = hb
+	return near
 
 func update_hover(global_pt: Vector2) -> HitboxPart:
 	var best := query_hitbox_at(global_pt)

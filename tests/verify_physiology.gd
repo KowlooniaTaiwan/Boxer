@@ -296,6 +296,14 @@ func _process(_delta: float) -> bool:
 	var ab_bottom_y := rig.get_abdomen_bottom_screen_y()
 	_assert_true(ab_bottom_y <= BishoujoRig.ABDOMEN_MAX_SCREEN_Y + 0.5, "Rule 6: Abdomen stays 100%% inside 720px viewport during extreme bend (bottom_y=%.1fpx, lift=%.1fpx)" % [ab_bottom_y, rig.cam_lift_y])
 
+	# 20) Proposal A+B+C: Empty-space click NEVER punches or spends stamina, and triggers one-handed Dodge instead!
+	var pl: PlayerForeground = _arena.player
+	pl.reset_player()
+	var stam_before := pl.stamina
+	_arena._attempt_player_punch(Vector2(60.0, 360.0), true)
+	_assert_true(is_equal_approx(pl.stamina, stam_before) and not pl.is_punching, "Proposal A: Clicking empty background never punches or spends stamina")
+	_assert_true(pl.defense_state == PlayerForeground.DefenseState.DODGE_LEFT, "Proposal B: Clicking left empty background triggers one-handed DODGE_LEFT")
+
 	if _failures == 0:
 		print("=== ALL VERIFICATION CHECKS PASSED ===")
 		quit(0)

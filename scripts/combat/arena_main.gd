@@ -104,12 +104,17 @@ func _request_player_punch(target_pos: Vector2, is_heavy: bool) -> void:
 	_attempt_player_punch(target_pos, is_heavy)
 
 func _attempt_player_punch(target_pos: Vector2, is_heavy: bool) -> void:
+	# Proposal A + B: Empty background NEVER punches or spends stamina — clicking left/right empty space triggers Dodge!
+	if opponent.rig.query_hitbox_at(target_pos) == null:
+		var dir := PlayerForeground.DefenseState.DODGE_LEFT if target_pos.x < opponent.position.x else PlayerForeground.DefenseState.DODGE_RIGHT
+		player.trigger_dodge(dir)
+		sfx.play_sfx("dodge", 1.15)
+		return
 	if not player.can_punch(is_heavy):
 		return
 	player.start_punch(target_pos, is_heavy)
 	var res := opponent.receive_click_hit(target_pos, is_heavy)
 	if res.is_empty():
-		sfx.play_sfx("dodge", 1.25)
 		return
 
 	var zone_id: int = int(res["zone_id"])
