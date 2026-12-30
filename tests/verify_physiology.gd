@@ -131,26 +131,27 @@ func _process(_delta: float) -> bool:
 		rig.torso._process(0.016)
 	_assert_true(rig.torso.get_ribcage_drop_px() > 15.0, "Rule 5 Phase 2 (0.18s): Abdominal contraction pulls rigid ribcage down (drop=%.1fpx)" % rig.torso.get_ribcage_drop_px())
 
-	# 9. Selective Sakuga Hitstop Gate: Tiered freeze, tremor, time-scale ramp & input buffer!
+	# 9. Option B Smooth Penetration Slow-Mo Gate: Continuous slow-mo U-curve, contact tremor, ramp & input buffer!
 	var hs: HitstopController = _arena.hitstop
 	_assert_true(hs != null, "HitstopController initialized on ArenaMain")
 	hs.reset()
 	hs.trigger("heavy_body")
-	_assert_true(hs.is_frozen(), "Heavy body punch activates selective hitstop freeze")
-	_assert_true(hs.get_world_time_scale() == 0.0, "World time_scale is 0.0 during freeze")
-	_assert_true(is_equal_approx(hs.get_vfx_time_scale(), 0.18), "VFX time_scale drifts at 0.18x slow-mo during freeze")
+	_assert_true(hs.is_frozen(), "Heavy body punch activates smooth penetration slow-mo window")
+	_assert_true(hs.get_world_time_scale() > 0.10 and hs.get_world_time_scale() <= 0.27, "World time_scale runs smoothly at slow-mo entry (scale=%.2f)" % hs.get_world_time_scale())
+	_assert_true(is_equal_approx(hs.get_vfx_time_scale(), 0.24), "VFX time_scale drifts at 0.24x slow-mo during penetration")
 	hs.buffer_punch(Vector2(640, 400), true)
-	hs.step(0.04)
-	_assert_true(hs.get_victim_tremor_offset().length() > 0.5, "Victim kinetic tremor stays alive during first 30% of hitstop freeze")
-	hs.step(0.08) # inside rear 70% crisp-still appreciation window!
-	_assert_true(hs.is_frozen() and hs.get_victim_tremor_offset().length() == 0.0, "Rear 70% of hitstop freeze holds crystal-clear STILL for reading face/abdomen")
-	hs.step(0.16) # finish 0.260s freeze -> enters slow-mo ramp!
-	_assert_true(not hs.is_frozen(), "Hitstop freeze releases after 260ms")
-	_assert_true(hs.get_world_time_scale() > 0.12 and hs.get_world_time_scale() < 0.95, "Post-hitstop slow-mo time-scale ramps smoothly (scale=%.2f)" % hs.get_world_time_scale())
+	hs.step(0.02)
+	_assert_true(hs.get_victim_tremor_offset().length() > 0.2, "Subtle contact tremor stays alive during first 18% of penetration")
+	hs.step(0.12) # mid-penetration climax (~50%): time_scale dips near 0.11x, zero tremor!
+	_assert_true(hs.is_frozen() and hs.get_victim_tremor_offset().length() == 0.0, "Deep-sink climax holds zero-tremor silky slow-mo for reading face/abdomen")
+	_assert_true(hs.get_world_time_scale() < 0.15, "Penetration climax slows smoothly near 0.11x (scale=%.2f)" % hs.get_world_time_scale())
+	hs.step(0.17) # finish 0.295s penetration slow-mo -> enters smooth exit ramp!
+	_assert_true(not hs.is_frozen(), "Penetration slow-mo releases smoothly after 295ms")
+	_assert_true(hs.get_world_time_scale() > 0.18 and hs.get_world_time_scale() < 0.95, "Post-penetration slow-mo time-scale ramps smoothly (scale=%.2f)" % hs.get_world_time_scale())
 	var buf_p := hs.consume_buffered_punch()
-	_assert_true(not buf_p.is_empty() and bool(buf_p["is_heavy"]), "0.14s Hitstop Input Buffer preserves and fires queued combo punch")
+	_assert_true(not buf_p.is_empty() and bool(buf_p["is_heavy"]), "0.48s Hitstop Input Buffer preserves and fires queued combo punch")
 	hs.trigger("liver_erupt")
-	_assert_true(hs.get_impact_frame_alpha() > 0.9, "Liver eruption triggers Sakuga Impact Frame flash")
+	_assert_true(hs.get_penetration_progress() >= 0.0, "Liver eruption enters smooth penetration slow-mo without jarring flash")
 
 	# 10. Real Bony Costal Arch Ribcage + Elastic-Skin Deep Fist Sink & 2-Link Twintail Gate!
 	var sb: SoftBodyPhysics = rig.torso.phys

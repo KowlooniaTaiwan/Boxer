@@ -206,19 +206,14 @@ func _process(delta: float) -> void:
 	hitstop.step(delta)
 	var frozen := hitstop.is_frozen()
 
-	player.hitstop_frozen = frozen
-	opponent.set_process(not frozen)
+	player.hitstop_frozen = false
+	opponent.set_process(true)
 	opponent.position = _opp_base_pos + hitstop.get_victim_tremor_offset()
 
-	# Consume buffered combo punch on the exact frame hitstop releases!
+	# Consume buffered combo punch on the exact frame penetration slow-mo completes!
 	if was_frozen and not frozen and hitstop.has_buffered_punch():
 		var bp := hitstop.consume_buffered_punch()
 		_attempt_player_punch(bp["pos"], bool(bp["is_heavy"]))
-
-	if frozen:
-		_update_camera_shake(delta)
-		queue_redraw()
-		return
 
 	# Update mouse targeting & charge ring
 	var mpos := get_global_mouse_position()

@@ -30,7 +30,7 @@
           對手拳套：半透明
         </button>
         <button id="btnHitstop" class="px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-[var(--foreground)] cursor-pointer transition">
-          定格：標準 (1x)
+          慢播：標準 (1x)
         </button>
         <button id="btnSound" class="px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-[var(--foreground)] cursor-pointer transition">
           音效：開
@@ -137,7 +137,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
   let hitstopScale = 1.0;
   btnHitstop.onclick = () => {
     hitstopScale = hitstopScale < 1.5 ? 2.0 : 1.0;
-    btnHitstop.textContent = hitstopScale > 1.5 ? '定格：鑑賞慢動作 (2x)' : '定格：標準 (1x)';
+    btnHitstop.textContent = hitstopScale > 1.5 ? '慢播：鑑賞 (2x)' : '慢播：標準 (1x)';
   };
   btnSound.onclick = () => {
     soundEnabled = !soundEnabled;
@@ -1111,18 +1111,18 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
   let hoveredHB = null, sparks = [], sweat = [], callouts = [];
   let combo = 0, comboTimer = 0, shake = 0, zoomPulse = 0, zoomFx = 640, zoomFy = 480, tNow = 0, overlayMsg = '';
 
-  // --- Selective Sakuga Hitstop Controller (Two-Stage Manga-Panel Freeze: 30% impact tremor -> 70% crystal-clear still + Long Slow-Mo!) ---
+  // --- Option B: Smooth Cinematic Penetration Slow-Mo Controller (Contact -> Dig-In -> Peak Deep Sink -> Recoil, Zero Camera Zoom!) ---
   const HS_TIERS = {
-    guard_light: { freeze: 0.045, rampFrom: 0.85, rampDur: 0.05, tremor: 3.2,  flash: 0.000, col: '#8cd9ff' },
-    guard_heavy: { freeze: 0.115, rampFrom: 0.42, rampDur: 0.18, tremor: 5.5,  flash: 0.000, col: '#8cd9ff' },
-    light:       { freeze: 0.078, rampFrom: 0.45, rampDur: 0.15, tremor: 4.5,  flash: 0.000, col: '#ffebb3' },
-    heavy_head:  { freeze: 0.220, rampFrom: 0.18, rampDur: 0.46, tremor: 7.5,  flash: 0.022, col: '#ff8cb3' },
-    heavy_body:  { freeze: 0.260, rampFrom: 0.15, rampDur: 0.58, tremor: 8.4,  flash: 0.026, col: '#ffc247' },
-    uppercut:    { freeze: 0.285, rampFrom: 0.14, rampDur: 0.64, tremor: 9.0,  flash: 0.032, col: '#ffaa33' },
-    liver_hit:   { freeze: 0.105, rampFrom: 0.38, rampDur: 0.18, tremor: 5.2,  flash: 0.000, col: '#ff4048' },
-    liver_erupt: { freeze: 0.320, rampFrom: 0.12, rampDur: 0.75, tremor: 10.5, flash: 0.044, col: '#ff2e3d' },
-    counter:     { freeze: 0.300, rampFrom: 0.14, rampDur: 0.68, tremor: 9.8,  flash: 0.038, col: '#ffe640' },
-    ko:          { freeze: 0.380, rampFrom: 0.10, rampDur: 0.85, tremor: 11.0, flash: 0.052, col: '#fff5d9' },
+    guard_light: { freeze: 0.055, rampFrom: 0.80, rampDur: 0.06, tremor: 1.8, flash: 0.000, col: '#8cd9ff' },
+    guard_heavy: { freeze: 0.135, rampFrom: 0.36, rampDur: 0.16, tremor: 2.6, flash: 0.000, col: '#8cd9ff' },
+    light:       { freeze: 0.095, rampFrom: 0.42, rampDur: 0.14, tremor: 2.0, flash: 0.000, col: '#ffebb3' },
+    heavy_head:  { freeze: 0.250, rampFrom: 0.24, rampDur: 0.36, tremor: 2.8, flash: 0.000, col: '#ff8cb3' },
+    heavy_body:  { freeze: 0.295, rampFrom: 0.22, rampDur: 0.42, tremor: 3.0, flash: 0.000, col: '#ffc247' },
+    uppercut:    { freeze: 0.330, rampFrom: 0.20, rampDur: 0.48, tremor: 3.2, flash: 0.000, col: '#ffaa33' },
+    liver_hit:   { freeze: 0.125, rampFrom: 0.36, rampDur: 0.18, tremor: 2.2, flash: 0.000, col: '#ff4048' },
+    liver_erupt: { freeze: 0.350, rampFrom: 0.18, rampDur: 0.56, tremor: 3.5, flash: 0.000, col: '#ff2e3d' },
+    counter:     { freeze: 0.340, rampFrom: 0.20, rampDur: 0.50, tremor: 3.4, flash: 0.000, col: '#ffe640' },
+    ko:          { freeze: 0.420, rampFrom: 0.16, rampDur: 0.65, tremor: 3.8, flash: 0.000, col: '#fff5d9' },
   };
   const hs = {
     freeze: 0, freezeDur: 0, ramp: 0, rampDur: 0, rampFrom: 1,
@@ -1142,21 +1142,30 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       }
     },
     isFrozen() { return this.freeze > 0; },
+    penetrationProgress() {
+      if (this.freeze <= 0 || this.freezeDur <= 0) return -1;
+      return Math.max(0, Math.min(1, 1 - this.freeze / this.freezeDur));
+    },
     worldScale() {
-      if (this.freeze > 0) return 0;
+      if (this.freeze > 0 && this.freezeDur > 0) {
+        // Silky continuous slow-motion U-curve: 0.26x entry -> 0.11x deepest sink climax -> 0.22x exit!
+        const p = Math.max(0, Math.min(1, 1 - this.freeze / this.freezeDur));
+        const valley = Math.sin(p * Math.PI); // 0 at ends, 1 at peak penetration
+        return 0.26 - 0.15 * valley;
+      }
       if (this.ramp > 0 && this.rampDur > 0) {
         const u = 1 - Math.max(0, Math.min(1, this.ramp / this.rampDur));
         return this.rampFrom + (1 - this.rampFrom) * (u * u);
       }
       return 1;
     },
-    vfxScale() { return this.freeze > 0 ? 0.18 : 0.5 + 0.5 * this.worldScale(); },
+    vfxScale() { return this.freeze > 0 ? 0.24 : 0.5 + 0.5 * this.worldScale(); },
     tremorXY() {
       if (this.freeze <= 0 || this.freezeDur <= 0 || this.tremor <= 0) return [0, 0];
-      // Front 30% crisp impact vibration -> Rear 70% crystal-clear STILL manga panel!
-      const remFrac = this.freeze / this.freezeDur;
-      if (remFrac <= 0.70) return [0, 0];
-      const amp = this.tremor * ((remFrac - 0.70) / 0.30);
+      // Subtle crisp contact tremor only on first 18% of entry, then ultra-clean silky slow-mo!
+      const p = 1 - this.freeze / this.freezeDur;
+      if (p >= 0.18) return [0, 0];
+      const amp = this.tremor * (1 - p / 0.18);
       return [Math.sin(this.phase * 95) * amp, Math.cos(this.phase * 118) * amp * 0.55];
     },
     focusStrength() {
@@ -1165,7 +1174,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       return 0;
     },
     flashAlpha() { return (this.flash > 0 && this.flashDur > 0) ? (this.flash / this.flashDur) : 0; },
-    buffer(x, y, heavy, gesture = null) { this.bufPunch = { x, y, heavy, gesture }; this.bufTtl = 0.42; },
+    buffer(x, y, heavy, gesture = null) { this.bufPunch = { x, y, heavy, gesture }; this.bufTtl = 0.48; },
     step(realDt) {
       this.phase += realDt;
       if (this.flash > 0) this.flash = Math.max(0, this.flash - realDt);
@@ -1369,8 +1378,9 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       opp.abAnimF2Dur = 1.05;
     } else {
       opp.abAnimFrame = 'f1';
-      opp.abAnimF1Dur = isHeavy ? 0.30 : 0.22;
-      opp.abAnimF2Dur = isHeavy ? 0.85 : 0.58;
+      // In scaled world dt (~0.16x during slow-mo), 0.032s = ~0.18s real time -> F1 (dig-in) smoothly swaps to F2 (peak deep pocket) inside slow-mo!
+      opp.abAnimF1Dur = isHeavy ? 0.032 : 0.026;
+      opp.abAnimF2Dur = isHeavy ? 0.72 : 0.48;
     }
   }
   function triggerHeadAngle(name, dur = 0.48) {
@@ -1792,9 +1802,9 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       shadowRag.applyZoneImpulse(hb.zone, g.isHeavy, dirX, dirY, isCounter, momentum);
 
       opp.flushes.push({ u: du, v: dv, r: g.isHeavy ? 0.165 : 0.125, alpha: g.isHeavy ? 0.94 : 0.68, age: 0, floor: Math.min(0.45, opp.wear * 0.55) });
-      // Dramatic Close-Up Zoom Spotlight centered between impact point and face!
-      zoomPulse = Math.max(zoomPulse, isCounter ? 1.15 : (g.punchType === 'uppercut' ? 1.12 : (g.isHeavy ? 0.95 : 0.42)));
-      zoomFx = (gx + 640) * 0.5; zoomFy = (gy + 350) * 0.5;
+      // Steady framing (zero sudden camera zoom jump!) so player sees exact penetration depth
+      zoomPulse = 0;
+      zoomFx = 640; zoomFy = 360;
       const pm = (g.isHeavy ? 1.18 : 0.82) * fatPow;
       if (hb.zone === 'UPPER_ABDOMEN') queueAbContraction(0.96*pm, 0.18*pm, 0.18*pm, 0.92*pm, 0.22*pm, 0.05, 0.52);
       else if (hb.zone === 'STOMACH') queueAbContraction(0.62*pm, 0, 0.62*pm, 0.66*pm, 0.32*pm, 0.05, 0.56);
@@ -1875,13 +1885,12 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
         else if (hb.zone === 'STOMACH') reactPose = 'stomach_cramp';
         else if (hb.zone === 'LOWER_ABDOMEN') reactPose = 'uppercut_gut';
       }
-      setPose(reactPose, 22);
-      // Frame-0 Pose Snap-In (62%) + Physics Pre-Burst BEFORE Hitstop locks dt=0!
-      // Ensures the frozen manga panel ALREADY shows peak folded/snapped posture & deep 1/2-body cavity!
-      const snapK = g.isHeavy ? 0.65 : 0.50;
+      setPose(reactPose, 26);
+      // Gentle 15% Contact Kick so the full Contact -> Dig-In -> 1/2-Body Deep Sink animates smoothly in slow-mo!
+      const snapK = g.isHeavy ? 0.16 : 0.12;
       for (const k in BASE_POSE) opp.pose[k] += (opp.targetPose[k] - opp.pose[k]) * snapK;
-      phys.step(0.028, opp.pose.bodyX, opp.pose.bodyY + opp.pose.headDip);
-      shadowRag.step(0.028, opp.lucidity, opp.isKO);
+      phys.step(0.008, opp.pose.bodyX, opp.pose.bodyY + opp.pose.headDip);
+      shadowRag.step(0.008, opp.lucidity, opp.isKO);
       // Physiologically deep multi-beat expression routing (Zone + Intensity + Breath + Willpower!)
       const highWill = shadowRag.willpower >= 55 && opp.lucidity >= 55;
       opp.exhaleBeatTimer = 0; opp.exhaleNextFace = '';
@@ -2049,27 +2058,20 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     if (shake > 0.1) shake *= Math.max(0, 1 - realDt * 14); else shake = 0;
     if (zoomPulse > 0 && !hs.isFrozen()) zoomPulse = Math.max(0, zoomPulse - Math.max(realDt * 0.35, realDt * hs.worldScale() * 2.2));
 
-    // VFX (sparks, sweat, callouts) keep drifting at 0.18x cinematic slow-mo during hitstop!
+    // VFX (sparks, sweat, callouts) drift at cinematic slow-mo during penetration!
     const vfxDt = realDt * hs.vfxScale();
     for (let i = sparks.length - 1; i >= 0; i--) { sparks[i].life -= vfxDt; if (sparks[i].life <= 0) sparks.splice(i, 1); }
     for (let i = sweat.length - 1; i >= 0; i--) { const s = sweat[i]; s.life -= vfxDt; s.vy += 780 * vfxDt; s.x += s.vx * vfxDt; s.y += s.vy * vfxDt; if (s.life <= 0) sweat.splice(i, 1); }
     for (let i = callouts.length - 1; i >= 0; i--) { const c = callouts[i]; c.life -= vfxDt; c.y += c.vy * vfxDt; if (c.life <= 0) callouts.splice(i, 1); }
 
-    // Hold punching glove buried at peak impact during hitstop freeze!
-    if (frozen) {
-      if (player.punchActive) player.punchProg = 0.34;
-      return;
-    }
-
-    // Fire buffered combo punch on the exact frame hitstop releases!
-    if (wasFrozen && hs.bufPunch) {
+    // Fire buffered combo punch on the exact frame penetration slow-mo completes!
+    if (wasFrozen && !frozen && hs.bufPunch) {
       const bp = hs.bufPunch; hs.bufPunch = null;
       player.punchActive = false;
       applyPlayerPunch(bp.x, bp.y, bp.heavy, bp.gesture || null);
-      if (hs.isFrozen()) return;
     }
 
-    // Post-hitstop slow-motion time-scale ramp (e.g. 0.22x -> 1.0x)!
+    // Smooth cinematic slow-motion time-scale (0.26x entry -> 0.11x deep sink -> 0.22x..1.0x recoil)!
     const dt = realDt * hs.worldScale();
     tNow += dt;
 
@@ -2371,7 +2373,12 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     if (!player.punchActive) player.stamina = Math.min(100, player.stamina + dt * recRate);
     if (player.defTimer > 0) { player.defTimer -= dt; if (player.defTimer <= 0 && player.defState !== 'BLOCK') player.defState = 'NEUTRAL'; }
     if (player.punchActive) {
-      if (player.punchProg >= 0.28 && player.punchLodge > 0) {
+      const penP = hs.penetrationProgress();
+      if (penP >= 0) {
+        // Option B Smooth Slow-Mo: glove advances smoothly from surface contact (0.21) -> deepest 1/2-body sink (0.38)!
+        const ease = 1 - Math.pow(1 - penP, 3);
+        player.punchProg = 0.21 + ease * 0.17;
+      } else if (player.punchProg >= 0.28 && player.punchLodge > 0) {
         // Creed Flesh-Lodge Dwell: hold fist embedded in flesh before elastic extraction!
         player.punchLodge = Math.max(0, player.punchLodge - dt);
         player.punchProg = 0.36;
@@ -2465,7 +2472,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
 
     gl.uniform2f(gl.getUniformLocation(progSprite, 'uRes'), W, H);
     gl.uniform2f(gl.getUniformLocation(progSprite, 'uShake'), shakeX, shakeY);
-    gl.uniform3f(gl.getUniformLocation(progSprite, 'uZoom'), zoomFx, zoomFy, 1.0 + zoomPulse * 0.14);
+    gl.uniform3f(gl.getUniformLocation(progSprite, 'uZoom'), 640, 360, 1.0);
     gl.uniform1f(gl.getUniformLocation(progSprite, 'uTint'), tint);
     gl.uniform1f(gl.getUniformLocation(progSprite, 'uGloveAlpha'), oppGloveTranslucent ? 0.38 : 1.0);
     gl.uniform2f(gl.getUniformLocation(progSprite, 'uGloveUv'), glU, glV);
@@ -2537,7 +2544,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       gl.uniform1f(gl.getUniformLocation(progBody, 'uImpactTint'), opp.impactTint);
       gl.uniform1f(gl.getUniformLocation(progBody, 'uAspect'), BODY_W / BODY_H);
 
-      gl.uniform3f(gl.getUniformLocation(progBody, 'uZoom'), zoomFx, zoomFy, 1.0 + zoomPulse * 0.14);
+      gl.uniform3f(gl.getUniformLocation(progBody, 'uZoom'), 640, 360, 1.0);
       gl.uniform1f(gl.getUniformLocation(progBody, 'uAbBrace'), Math.min(1.2, Math.max(phys.mCenter, phys.mRight, phys.mLeft)));
       gl.uniform1f(gl.getUniformLocation(progBody, 'uCostalRelief'), Math.min(1.2, phys.ribDrop / 28.0 + phys.ribPitch * 0.65));
       gl.uniform1f(gl.getUniformLocation(progBody, 'uPhysActive'), 1.0);
@@ -2904,9 +2911,16 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       const r = activeGlove.visualR * sc;
       const side = isLeft ? 1 : -1;
       const isPunchingGlove = player.punchActive && (isLeft === player.punchLeft);
+      const penP = hs.penetrationProgress();
       const clearImpactView = isPunchingGlove && (hs.isFrozen() || hs.worldScale() < 0.78 || isLodged);
       hud.save();
-      if (clearImpactView) hud.globalAlpha = 0.20;
+      if (isPunchingGlove && penP >= 0) {
+        // Solid on first contact (0.85) -> smoothly fades to 0.22 translucent as fist sinks deep into body!
+        const fadeU = Math.min(1, penP / 0.38);
+        hud.globalAlpha = 0.85 - 0.63 * fadeU;
+      } else if (clearImpactView) {
+        hud.globalAlpha = 0.22;
+      }
       hud.translate(gx, gy);
       hud.scale(1 + sq * 0.12, 1 - sq * 0.10);
       // Buried-in-skin contact occlusion ring when fist sinks & lodges deep into soft abdomen!
@@ -2946,14 +2960,14 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       hud.restore();
     });
 
-    // Dramatic Spotlight Vignette during Hitstop Freeze & Slow-Mo Appreciation!
+    // Subtle steady edge vignette during Smooth Penetration Slow-Mo (zero camera zoom or focus shift!)
     const foc = hs.focusStrength();
     if (foc > 0.04) {
       hud.save();
-      const vg = hud.createRadialGradient(zoomFx, zoomFy, 175, 640, 360, 740);
+      const vg = hud.createRadialGradient(640, 360, 260, 640, 360, 760);
       vg.addColorStop(0, 'rgba(0, 0, 0, 0.0)');
-      vg.addColorStop(0.58, `rgba(6, 4, 16, ${0.14 * foc})`);
-      vg.addColorStop(1, `rgba(4, 2, 12, ${0.46 * foc})`);
+      vg.addColorStop(0.65, `rgba(6, 4, 16, ${0.08 * foc})`);
+      vg.addColorStop(1, `rgba(4, 2, 12, ${0.26 * foc})`);
       hud.fillStyle = vg;
       hud.fillRect(-20, -20, W + 40, H + 40);
       hud.restore();
