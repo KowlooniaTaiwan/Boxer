@@ -115,7 +115,8 @@ var organ_pressure: Dictionary = {
 	"brain_g": 0.0,
 }
 
-# Visual view mode ("bishoujo" | "xray" | "dummy")
+# Visual view mode ("bishoujo" | "xray" | "dummy") + Native GLB/VRM Model Driver
+@export var vrm_model_path: String = "res://assets/models/sakura_boxer_vrm.glb"
 var view_mode: String = "bishoujo"
 var _visual_nodes: Dictionary = {}
 var _xray_nodes: Array[Node3D] = []
@@ -124,6 +125,11 @@ var _tex3d: Dictionary = {}
 var _head_mat: StandardMaterial3D = null
 var _ab_mesh_inst: MeshInstance3D = null
 var _ab_array_mesh: ArrayMesh = null
+var _vrm_root: Node3D = null
+var _vrm_skeleton: Skeleton3D = null
+var _vrm_face_mesh: MeshInstance3D = null
+var _vrm_bone_ids: Dictionary = {}
+var _vrm_meshes: Array[MeshInstance3D] = []
 
 func _init() -> void:
 	_build_skeleton_data()
@@ -688,7 +694,126 @@ func _build_visual_rig() -> void:
 	_ab_mesh_inst.set_meta("base_col", Color(0.99, 0.83, 0.75))
 	add_child(_ab_mesh_inst)
 	_skin_meshes.append(_ab_mesh_inst)
+	if vrm_model_path != "":
+		load_vrm_model(vrm_model_path)
 	_sync_visuals()
+
+func load_vrm_model(path: String) -> bool:
+	var abs_path := ProjectSettings.globalize_path(path)
+	if not FileAccess.file_exists(abs_path):
+		return false
+	if _vrm_root != null:
+		_vrm_root.queue_free()
+		_vrm_root = null
+	_vrm_skeleton = null
+	_vrm_face_mesh = null
+	_vrm_bone_ids.clear()
+	_vrm_meshes.clear()
+
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	if doc.append_from_file(abs_path, state) != OK:
+		return false
+	var scene := doc.generate_scene(state)
+	if scene == null:
+		return false
+	_vrm_root = Node3D.new()
+	_vrm_root.name = "VRMCharacterRoot"
+	_vrm_root.rotation.y = PI # VRM 0.x faces -Z -> rotate 180 deg to face +Z camera
+	_vrm_root.add_child(scene)
+	add_child(_vrm_root)
+
+	_scan_vrm_nodes(_vrm_root)
+	if _vrm_skeleton != null:
+		# Hide primitive fallback skin capsules when real VRM humanoid is loaded
+		for sm in _skin_meshes:
+			sm.visible = false
+		_map_vrm_bones()
+	return _vrm_skeleton != null
+
+func _scan_vrm_nodes(node: Node) -> void:
+	if node is Skeleton3D and _vrm_skeleton == null:
+		_vrm_skeleton = node as Skeleton3D
+	elif node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		_vrm_meshes.append(mi)
+		if mi.get_blend_shape_count() > 0 or mi.name.to_lower().contains("face"):
+			_vrm_face_mesh = mi
+	for ch in node.get_children():
+		_scan_vrm_nodes(ch)
+
+func _map_vrm_bones() -> void:
+	if _vrm_skeleton == null:
+		return
+	var patterns := {
+		"pelvis": ["hips", "pelvis"],
+		"lumbar_lower": ["spine"],
+		"lumbar_upper": ["chest"],
+		"ribcage": ["upperchest", "upper_chest"],
+		"neck": ["neck"],
+		"head": ["head"],
+		"clavicle_r": ["r_shoulder", "rightshoulder"],
+		"arm_r_upper": ["r_upperarm", "rightupperarm"],
+		"arm_r_forearm": ["r_lowerarm", "rightlowerarm"],
+		"clavicle_l": ["l_shoulder", "leftshoulder"],
+		"arm_l_upper": ["l_upperarm", "leftupperarm"],
+		"arm_l_forearm": ["l_lowerarm", "leftlowerarm"],
+		"thigh_r": ["r_upperleg", "rightupperleg"],
+		"thigh_l": ["l_upperleg", "leftupperleg"],
+	}
+	for bi in range(_vrm_skeleton.get_bone_count()):
+		var bn := _vrm_skeleton.get_bone_name(bi).to_lower()
+		for jkey in patterns.keys():
+			if _vrm_bone_ids.has(jkey):
+				continue
+			for pat in patterns[jkey]:
+				if bn.ends_with(pat) or bn.contains("_" + pat):
+					_vrm_bone_ids[jkey] = bi
+					break
+
+func _sync_vrm_skeleton_and_blendshapes() -> void:
+	if _vrm_skeleton == null:
+		return
+	if _vrm_root != null:
+		_vrm_root.position = root_pos - root_rest
+	# Retarget real 14-joint Active Ragdoll deltas onto Skeleton3D humanoid bones!
+	for jkey in _vrm_bone_ids.keys():
+		var bi: int = _vrm_bone_ids[jkey]
+		var j: BodyJoint3D = joints[jkey]
+		var delta := j.rot - j.rest_rot
+		var base_e := Vector3.ZERO
+		if jkey == "pelvis": base_e = Vector3(0.02, 0.28, 0.0)
+		elif jkey == "neck": base_e = Vector3(-0.04, -0.18, 0.0)
+		elif jkey == "head": base_e = Vector3(0.06, -0.16, 0.02)
+		var q := Quaternion.from_euler(Vector3(-(base_e.x + delta.x), base_e.y + delta.y, -(base_e.z + delta.z)))
+		_vrm_skeleton.set_bone_pose_rotation(bi, q)
+
+	# Drive real 3D facial BlendShapes from live physiological state!
+	if _vrm_face_mesh != null and _vrm_face_mesh.get_blend_shape_count() > 0:
+		var bs_angry := 0.26
+		var bs_sorrow := 0.0
+		var bs_surp := 0.0
+		var bs_blink := 0.0
+		var bs_o := 0.0
+		var bs_e := 0.0
+		if stun_timer > 0.18 or lucidity < 46.0:
+			bs_surp = 0.65; bs_blink = 0.42; bs_angry = 0.0
+		elif liver_collapse_timer > 0.08 or visceral_pain > 0.58:
+			bs_sorrow = 1.0; bs_blink = 0.94; bs_e = 0.82; bs_angry = 0.35
+		elif diaphragm_spasm > 0.10 or breath < 64.0:
+			bs_surp = 0.88; bs_o = 0.82; bs_sorrow = 0.35; bs_angry = 0.0
+		elif visceral_pain > 0.18 or nausea_timer > 0.12:
+			bs_sorrow = 0.86; bs_blink = 0.46; bs_angry = 0.0
+		var am := _vrm_face_mesh.mesh as ArrayMesh
+		if am != null:
+			for bsi in range(_vrm_face_mesh.get_blend_shape_count()):
+				var bsn: String = String(am.get_blend_shape_name(bsi)).to_lower()
+				if bsn.contains("angry"): _vrm_face_mesh.set_blend_shape_value(bsi, bs_angry)
+				elif bsn.contains("sorrow") or bsn.contains("sad"): _vrm_face_mesh.set_blend_shape_value(bsi, bs_sorrow)
+				elif bsn.contains("surprised"): _vrm_face_mesh.set_blend_shape_value(bsi, bs_surp)
+				elif bsn.ends_with("blink") or bsn.contains("close"): _vrm_face_mesh.set_blend_shape_value(bsi, bs_blink)
+				elif bsn.ends_with("_o") or bsn == "o": _vrm_face_mesh.set_blend_shape_value(bsi, bs_o)
+				elif bsn.ends_with("_e") or bsn == "e": _vrm_face_mesh.set_blend_shape_value(bsi, bs_e)
 
 func _add_capsule(jname: String, offset: Vector3, r: float, h: float, col: Color, tex_key: String = "") -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
@@ -731,6 +856,15 @@ func set_view_mode(mode: String) -> void:
 	var show_xray := (mode == "xray")
 	for xn in _xray_nodes:
 		xn.visible = show_xray
+	if _vrm_root != null:
+		for vm in _vrm_meshes:
+			if mode == "xray":
+				vm.material_override = _make_mat(Color(0.35, 0.72, 0.96), 0.24, false)
+			elif mode == "dummy":
+				vm.material_override = _make_mat(Color(0.95, 0.78, 0.14), 1.0, false)
+			else:
+				vm.material_override = null
+		return
 	for sm in _skin_meshes:
 		var mat := sm.material_override as StandardMaterial3D
 		if mat == null: continue
@@ -759,7 +893,11 @@ func _sync_visuals() -> void:
 		n.position = j.world_pos
 		n.basis = j.world_basis
 
-	# Dynamic 5-expression head skin switching in Bishoujo mode
+	if _vrm_skeleton != null:
+		_sync_vrm_skeleton_and_blendshapes()
+		return
+
+	# Dynamic 5-expression head skin switching in Bishoujo fallback mode
 	if view_mode == "bishoujo" and _head_mat != null:
 		var expr_key := "head_normal"
 		if stun_timer > 0.22 or lucidity < 44.0:
