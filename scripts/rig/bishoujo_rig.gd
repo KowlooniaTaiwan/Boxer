@@ -166,14 +166,19 @@ func trigger_zone_impact(zone_id: int, global_hit_pos: Vector2 = Vector2.ZERO, i
 		var p_mult := 1.0 if is_heavy else 0.65
 		match zone_id:
 			BodyZone.ZoneId.UPPER_ABDOMEN:
+				torso.trigger_ab_manga_anim("solar", is_heavy, false)
 				torso.queue_abdominal_contraction(0.92 * p_mult, 0.15 * p_mult, 0.15 * p_mult, 0.85 * p_mult, 0.18 * p_mult, 0.07, 0.48)
 			BodyZone.ZoneId.STOMACH:
+				torso.trigger_ab_manga_anim("stomach", is_heavy, false)
 				torso.queue_abdominal_contraction(0.55 * p_mult, 0.0, 0.55 * p_mult, 0.58 * p_mult, 0.28 * p_mult, 0.07, 0.52)
 			BodyZone.ZoneId.LOWER_ABDOMEN:
+				torso.trigger_ab_manga_anim("lower", is_heavy, false)
 				torso.queue_abdominal_contraction(0.42 * p_mult, 0.0, 0.0, -0.18 * p_mult, 0.95 * p_mult, 0.07, 0.45)
 			BodyZone.ZoneId.LIVER_FLANK:
+				torso.trigger_ab_manga_anim("liver", is_heavy, false)
 				torso.queue_abdominal_contraction(0.18 * p_mult, 0.62 * p_mult, 0.0, 0.25 * p_mult, 0.20 * p_mult, 0.07, 0.36)
 			BodyZone.ZoneId.SPLEEN_FLANK:
+				torso.trigger_ab_manga_anim("stomach", is_heavy, false)
 				torso.queue_abdominal_contraction(0.18 * p_mult, 0.0, 0.85 * p_mult, 0.22 * p_mult, 0.18 * p_mult, 0.07, 0.46)
 			BodyZone.ZoneId.CHIN, BodyZone.ZoneId.FACE_CENTER, BodyZone.ZoneId.TEMPLE_LEFT, BodyZone.ZoneId.TEMPLE_RIGHT:
 				if torso.phys != null:

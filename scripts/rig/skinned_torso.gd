@@ -24,6 +24,7 @@ var _phys_tex: ImageTexture
 
 var tex_body: Texture2D
 var face_textures: Dictionary = {}
+var ab_textures: Dictionary = {}
 
 # Pose inputs from BishoujoRig
 var torso_rot: float = 0.0
@@ -37,6 +38,14 @@ var _pending_contractions: Array[Dictionary] = []
 
 var face_blend: float = 0.0
 var impact_tint: float = 0.0
+
+# Whole-Abdomen Fighting-Manga 2-frame swap animation state
+var ab_anim_zone: String = ""
+var ab_anim_frame: String = "f1"
+var ab_anim_timer: float = 0.0
+var ab_anim_f1_dur: float = 0.26
+var ab_anim_f2_dur: float = 0.72
+var ab_anim_blend: float = 0.0
 
 var active_dents: Array[Dictionary] = []
 var flush_marks: Array[Dictionary] = []
@@ -66,6 +75,10 @@ func _load_textures() -> void:
 	face_textures["ab_wheeze_lock"] = load("res://assets/sprites/sakura_face_ab_wheeze_lock.png")
 	face_textures["ab_hollow_gasp"] = load("res://assets/sprites/sakura_face_ab_hollow_gasp.png")
 	face_textures["ab_gag_heave"] = load("res://assets/sprites/sakura_face_ab_gag_heave.png")
+	for z in ["solar", "liver", "stomach", "lower"]:
+		for f in ["f1", "f2"]:
+			var k := "%s_%s" % [z, f]
+			ab_textures[k] = load("res://assets/sprites/sakura_ab_%s.png" % k)
 
 func _build_mesh() -> void:
 	mesh_poly = Polygon2D.new()
@@ -82,6 +95,8 @@ func _build_mesh() -> void:
 		shader_mat.set_shader_parameter("phys_active", 1.0)
 		if face_textures.has("winded"):
 			shader_mat.set_shader_parameter("face_tex", face_textures["winded"])
+		if ab_textures.has("solar_f1"):
+			shader_mat.set_shader_parameter("ab_tex", ab_textures["solar_f1"])
 		mesh_poly.material = shader_mat
 
 	var tex_size := tex_body.get_size() if tex_body != null else Vector2(864.0, 1152.0)
@@ -118,10 +133,30 @@ func set_face_overlay(face_key: String, blend: float) -> void:
 			shader_mat.set_shader_parameter("face_tex", face_textures[face_key])
 		shader_mat.set_shader_parameter("face_blend", face_blend)
 
+func trigger_ab_manga_anim(zone_key: String, is_heavy: bool = false, start_at_f2: bool = false) -> void:
+	if not (zone_key in ["solar", "liver", "stomach", "lower"]):
+		return
+	ab_anim_zone = zone_key
+	ab_anim_timer = 0.0
+	ab_anim_blend = 1.0
+	if start_at_f2:
+		ab_anim_frame = "f2"
+		ab_anim_f1_dur = 0.0
+		ab_anim_f2_dur = 1.05
+	else:
+		ab_anim_frame = "f1"
+		ab_anim_f1_dur = 0.30 if is_heavy else 0.22
+		ab_anim_f2_dur = 0.85 if is_heavy else 0.58
+	_sync_shader_uniforms()
+
 func clear_dents() -> void:
 	active_dents.clear()
 	flush_marks.clear()
 	_pending_contractions.clear()
+	ab_anim_zone = ""
+	ab_anim_frame = "f1"
+	ab_anim_timer = 0.0
+	ab_anim_blend = 0.0
 	if phys != null:
 		phys.reset()
 	impact_tint = 0.0
@@ -327,6 +362,13 @@ func _sync_shader_uniforms() -> void:
 		shader_mat.set_shader_parameter("phys_field", _phys_tex)
 		shader_mat.set_shader_parameter("phys_active", 1.0)
 	shader_mat.set_shader_parameter("impact_tint", impact_tint)
+	if ab_anim_zone != "":
+		var ab_key := "%s_%s" % [ab_anim_zone, ab_anim_frame]
+		if ab_textures.has(ab_key) and ab_textures[ab_key] != null:
+			shader_mat.set_shader_parameter("ab_tex", ab_textures[ab_key])
+		shader_mat.set_shader_parameter("ab_blend", ab_anim_blend)
+	else:
+		shader_mat.set_shader_parameter("ab_blend", 0.0)
 	var brace := clampf(maxf(phys.muscle_center_drive, maxf(phys.muscle_right_drive, phys.muscle_left_drive)) if phys != null else 0.0, 0.0, 1.2)
 	shader_mat.set_shader_parameter("ab_brace", brace)
 	shader_mat.set_shader_parameter("costal_relief", clampf((phys.rib_drop / 32.0) + (phys.rib_pitch * 0.55) if phys != null else 0.0, 0.0, 1.2))
@@ -359,6 +401,24 @@ func _process(delta: float) -> void:
 	anim_time += delta
 	if impact_tint > 0.0:
 		impact_tint = maxf(0.0, impact_tint - delta * 4.0)
+
+	if ab_anim_zone != "":
+		ab_anim_timer += delta
+		if ab_anim_frame == "f1":
+			ab_anim_blend = 1.0
+			if ab_anim_timer >= ab_anim_f1_dur:
+				ab_anim_frame = "f2"
+				ab_anim_timer = 0.0
+		else:
+			var hold_t := ab_anim_f2_dur * 0.62
+			if ab_anim_timer <= hold_t:
+				ab_anim_blend = 1.0
+			else:
+				var fade_t := (ab_anim_timer - hold_t) / maxf(0.05, ab_anim_f2_dur - hold_t)
+				ab_anim_blend = maxf(0.0, 1.0 - fade_t)
+				if fade_t >= 1.0:
+					ab_anim_zone = ""
+					ab_anim_blend = 0.0
 
 	for i in range(_pending_contractions.size() - 1, -1, -1):
 		_pending_contractions[i]["timer"] = float(_pending_contractions[i]["timer"]) - delta

@@ -8,10 +8,13 @@ shader_type canvas_item;
 // 5. Seamless Live2D facial expression blending
 
 uniform sampler2D face_tex : filter_linear;
+uniform sampler2D ab_tex : filter_linear;
 uniform sampler2D phys_field : filter_linear; // Live 13x9 SoftBodyPhysics (dx, dy, dz) heightfield!
 uniform float phys_active = 0.0;
 uniform float face_blend : hint_range(0.0, 1.0) = 0.0;
 uniform vec4 face_rect = vec4(0.26157, 0.15278, 0.41667, 0.28646);
+uniform float ab_blend : hint_range(0.0, 1.0) = 0.0;
+uniform vec4 ab_rect = vec4(0.28009, 0.60590, 0.43981, 0.32986);
 uniform float face_pallor : hint_range(0.0, 1.0) = 0.0;  // Vagal shock / nausea sudden pallor!
 uniform float face_flush : hint_range(0.0, 1.0) = 0.0;   // Hypoxia / panting cheek flush!
 uniform vec2 face_tremor = vec2(0.0);                    // Micro eye/expression tremor on low lucidity!
@@ -167,12 +170,22 @@ void fragment() {
 		}
 	}
 
+	// Whole-Abdomen Fighting-Manga Block Swap (sampled on unwarped UV so hand-drawn 3/4 anatomy never pinches!)
+	vec2 auv = (UV - ab_rect.xy) / ab_rect.zw;
+	float ab_swap_mask = 0.0;
+	if (ab_blend > 0.01 && auv.x > 0.0 && auv.x < 1.0 && auv.y > 0.0 && auv.y < 1.0) {
+		vec4 acol = texture(ab_tex, auv);
+		ab_swap_mask = clamp(acol.a * ab_blend, 0.0, 1.0);
+		col.rgb = mix(col.rgb, acol.rgb, ab_swap_mask);
+	}
+	float proc_ab_keep = 1.0 - ab_swap_mask * 0.80;
+
 	// Dynamic Abdominal Micro-Anatomy (Real Inverted-V Costal Arch Bony Ledge + Rectus Abdominis Brace!)
 	if (uv.y > 0.65 && uv.y < 0.87) {
 		float ab_mask = sin(clamp((uv.y - 0.66) / 0.21, 0.0, 1.0) * 3.1415926);
 		// 1. Sharp Inverted-V Costal Arch bony ledge when soft belly sinks behind rigid ribs!
 		float arch_d = abs(uv.y - costal_v);
-		float rib_shadow = max(costal_relief, clamp(dent_depth * 0.75, 0.0, 1.1));
+		float rib_shadow = max(costal_relief, clamp(dent_depth * 0.75, 0.0, 1.1)) * proc_ab_keep;
 		if (rib_shadow > 0.01 && arch_d < 0.028 && uv.x > 0.29 && uv.x < 0.71) {
 			float aw = cos((arch_d / 0.028) * 1.5707963);
 			if (uv.y < costal_v) {
@@ -182,12 +195,12 @@ void fragment() {
 			}
 		}
 		// 2. Rectus Abdominis & Linea Alba muscle tensing contrast during Phase-2 contraction
-		if (ab_brace > 0.01) {
+		if (ab_brace > 0.01 && proc_ab_keep > 0.05) {
 			float mid_line = exp(-pow((uv.x - 0.50) / 0.018, 2.0));
 			float ob_l = exp(-pow((uv.x - 0.39) / 0.024, 2.0));
 			float ob_r = exp(-pow((uv.x - 0.61) / 0.024, 2.0));
-			float groove = clamp(mid_line * 0.75 + (ob_l + ob_r) * 0.55, 0.0, 1.0) * ab_mask * below_rib;
-			float ridge = exp(-pow((abs(uv.x - 0.50) - 0.052) / 0.022, 2.0)) * ab_mask * below_rib;
+			float groove = clamp(mid_line * 0.75 + (ob_l + ob_r) * 0.55, 0.0, 1.0) * ab_mask * below_rib * proc_ab_keep;
+			float ridge = exp(-pow((abs(uv.x - 0.50) - 0.052) / 0.022, 2.0)) * ab_mask * below_rib * proc_ab_keep;
 			col.rgb *= (1.0 - groove * ab_brace * 0.16);
 			col.rgb += vec3(1.0, 0.94, 0.90) * (ridge * ab_brace * 0.07);
 		}
@@ -200,14 +213,14 @@ void fragment() {
 	apply_flush_field(flush1, flush_ages.y, uv, flush_amt, blanch_amt);
 	apply_flush_field(flush2, flush_ages.z, uv, flush_amt, blanch_amt);
 	apply_flush_field(flush3, flush_ages.w, uv, flush_amt, blanch_amt);
-	col.rgb = mix(col.rgb, vec3(1.0, 0.95, 0.92), clamp(blanch_amt, 0.0, 0.35));
-	col.rgb = mix(col.rgb, vec3(0.95, 0.34, 0.42), clamp(flush_amt * 0.52, 0.0, 0.48));
+	col.rgb = mix(col.rgb, vec3(1.0, 0.95, 0.92), clamp(blanch_amt * proc_ab_keep, 0.0, 0.35));
+	col.rgb = mix(col.rgb, vec3(0.95, 0.34, 0.42), clamp(flush_amt * 0.52 * proc_ab_keep, 0.0, 0.48));
 
 	// Deep 3D Concave Fist-Sink Cavity Lighting (dark buried pocket + taut elastic-skin rim highlight + creases!)
-	if (dent_depth > 0.005 || length(normal_off) > 0.005 || abs(fold_shade) > 0.005) {
-		float ao = clamp(dent_depth * 0.68, 0.0, 0.76);
+	if ((dent_depth > 0.005 || length(normal_off) > 0.005 || abs(fold_shade) > 0.005) && proc_ab_keep > 0.05) {
+		float ao = clamp(dent_depth * 0.68 * proc_ab_keep, 0.0, 0.76);
 		col.rgb = mix(col.rgb, col.rgb * vec3(0.42, 0.24, 0.30), ao);
-		float light_dot = dot(normal_off, vec2(0.08, 1.0));
+		float light_dot = dot(normal_off, vec2(0.08, 1.0)) * proc_ab_keep;
 		if (light_dot < 0.0) {
 			col.rgb *= (1.0 + clamp(light_dot * 0.46, -0.55, 0.0));
 		} else {
@@ -215,9 +228,9 @@ void fragment() {
 		}
 		// Apply radial tension fold micro-shadow / highlight ridges
 		if (fold_shade < 0.0) {
-			col.rgb *= (1.0 + fold_shade * 0.78);
+			col.rgb *= (1.0 + fold_shade * 0.78 * proc_ab_keep);
 		} else {
-			col.rgb += vec3(1.0, 0.95, 0.91) * (fold_shade * 0.30);
+			col.rgb += vec3(1.0, 0.95, 0.91) * (fold_shade * 0.30 * proc_ab_keep);
 		}
 	}
 
