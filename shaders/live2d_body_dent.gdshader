@@ -52,27 +52,23 @@ void apply_dent_detail(vec4 d, vec4 meta, vec2 base_uv, inout vec2 uv, inout vec
 		if (dist < r) {
 			float q = dist / r;
 			float w = cos(q * 1.5707963);
-			float profile = w * w;
+			float profile = w * w * (1.25 - 0.25 * w);
 			dent_depth += profile * d.w;
 			vec2 dir = dist > 0.0005 ? (aniso / dist) : vec2(0.0);
 			float slope = sin(q * 3.1415926) * d.w;
-			normal_off += dir * slope;
-			// Directional skin drag + inward pocket pull
-			vec2 drag = meta.xy * (0.012 * profile * d.w);
-			uv += (vec2(dir.x / body_aspect, dir.y) * (0.020 * profile * d.w) - drag);
-
-			// Radial skin tension folds pulling inward around the crater rim!
-			if (q > 0.28) {
-				float ang = atan(delta.y, delta.x);
-				float f_env = sin(clamp((q - 0.28) / 0.72, 0.0, 1.0) * 3.1415926);
-				float folds = sin(ang * 7.0 + meta.x * 2.5) * 0.65 + sin(ang * 13.0 - 0.8) * 0.35;
-				fold_shade += folds * f_env * d.w * 0.22;
-			}
-		} else if (dist < r * 1.65) {
-			float rim_u = (dist - r) / (r * 0.65);
-			float bulge = sin(rim_u * 3.1415926) * 0.28 * d.w;
+			normal_off += dir * (slope * 0.85);
+			// Gentle depth parallax (no harsh origami UV pinching)
+			vec2 drag = meta.xy * (0.006 * profile * d.w);
+			uv += (vec2(dir.x / body_aspect, dir.y) * (0.0085 * profile * d.w) - drag);
+		}
+		// Plush volume-preserving torus lip around sunken fist (no radial paper folds!)
+		if (dist > r * 0.68 && dist < r * 1.72) {
+			float rim_u = (dist - r * 0.68) / (r * 1.04);
+			float bulge = sin(rim_u * 3.1415926);
+			bulge = bulge * bulge * 0.42 * d.w;
+			fold_shade += bulge * 0.24;
 			vec2 dir = aniso / max(dist, 0.0005);
-			normal_off -= dir * bulge * 0.50;
+			normal_off -= dir * (bulge * 0.72);
 		}
 	}
 

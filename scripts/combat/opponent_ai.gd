@@ -25,6 +25,9 @@ var attack_cooldown: float = 1.6
 var current_attack: String = ""
 var current_guard_pose: String = "idle_balanced"
 var guard_shift_timer: float = 0.0
+var snes_hit_streak: float = 0.0
+var snes_guard_hits: int = 0
+var is_snes_retaliation: bool = false
 
 func _ready() -> void:
 	if rig == null:
@@ -52,6 +55,9 @@ func reset_opponent() -> void:
 	current_attack = ""
 	current_guard_pose = "idle_balanced"
 	guard_shift_timer = 0.0
+	snes_hit_streak = 0.0
+	snes_guard_hits = 0
+	is_snes_retaliation = false
 	rig.clear_all_dents()
 	rig.set_shiver(0.0)
 	rig.set_pose("idle_balanced", 18.0)
@@ -207,6 +213,16 @@ func receive_click_hit(global_click_pos: Vector2, is_heavy: bool) -> Dictionary:
 	rig.trigger_zone_impact(hb.zone_id, global_click_pos, is_heavy, punch_dir)
 
 	if not res["is_guard"]:
+		snes_guard_hits = 0
+		var was_snes_retal: bool = (state == AIState.TELEGRAPH and is_snes_retaliation)
+		is_snes_retaliation = false
+		if was_snes_retal:
+			snes_hit_streak = 0.0
+			if rig.shadow_ragdoll != null:
+				rig.shadow_ragdoll.willpower = maxf(0.0, rig.shadow_ragdoll.willpower - 22.0)
+			res["callout"] = "CROSS-COUNTER!! 雙重反擊截斷!"
+			res["is_counter"] = true
+
 		# Cancel enemy attack if countered or hit heavily!
 		if state == AIState.TELEGRAPH or is_heavy or res["zone_id"] == BodyZone.ZoneId.UPPER_ABDOMEN:
 			state = AIState.HITSTUN
@@ -214,12 +230,49 @@ func receive_click_hit(global_click_pos: Vector2, is_heavy: bool) -> Dictionary:
 			rig.set_pose(res["hit_pose"], 24.0)
 			_apply_hit_expression(res["zone_id"])
 			_apply_reflexive_guard_shift(res["guard_shift"])
+
+		# SNES Super Punch-Out!! Hit-Reaction Counterattack (Combo Cap Snap-Back!)
+		var will_ok: bool = (rig.shadow_ragdoll == null) or (rig.shadow_ragdoll.willpower >= 28.0)
+		if not was_snes_retal and not physiology.is_ko and not physiology.liver_pain_pending and physiology.winded_timer <= 0.0 and physiology.dizzy_timer <= 0.0 and physiology.guard_broken_timer <= 0.0 and will_ok:
+			snes_hit_streak += 1.5 if is_heavy else 1.0
+			if snes_hit_streak >= 2.8:
+				snes_hit_streak = 0.0
+				is_snes_retaliation = true
+				var is_body: bool = res["zone_id"] in [BodyZone.ZoneId.UPPER_ABDOMEN, BodyZone.ZoneId.STOMACH, BodyZone.ZoneId.LOWER_ABDOMEN, BodyZone.ZoneId.LIVER_FLANK, BodyZone.ZoneId.SPLEEN_FLANK]
+				state = AIState.TELEGRAPH
+				if is_body:
+					current_attack = "uppercut"
+					state_timer = 0.48
+					rig.set_pose("telegraph_uppercut", 18.0)
+					rig.trigger_telegraph_flash(Vector2(-75, 40), Color(1.0, 0.32, 0.40))
+					callout_requested.emit("SNES 咬牙反擊! 上鉤拳!", global_position + Vector2(0, -230), Color(1.0, 0.42, 0.47), true)
+				else:
+					current_attack = "hook"
+					state_timer = 0.46
+					rig.set_pose("telegraph_hook", 18.0)
+					rig.trigger_telegraph_flash(Vector2(-95, -20), Color(1.0, 0.68, 0.20))
+					callout_requested.emit("SNES 閃身反擊! 右鉤拳!", global_position + Vector2(0, -230), Color(1.0, 0.72, 0.22), true)
+				opponent_telegraph.emit(current_attack)
 	else:
-		# Guard recoil
+		# Guard recoil + SNES Guard-Punish Counter Jab after 2 blocked punches!
 		rig.set_pose(res["hit_pose"], 22.0)
 		if state == AIState.IDLE:
 			state = AIState.HITSTUN
 			state_timer = 0.16
+		var will_ok_g: bool = (rig.shadow_ragdoll == null) or (rig.shadow_ragdoll.willpower >= 28.0)
+		if physiology.guard_broken_timer <= 0.0 and physiology.dizzy_timer <= 0.0 and will_ok_g:
+			snes_guard_hits += 1
+			if snes_guard_hits >= 2 and state != AIState.TELEGRAPH and state != AIState.STRIKE:
+				snes_guard_hits = 0
+				snes_hit_streak = 0.0
+				is_snes_retaliation = true
+				current_attack = "jab"
+				state = AIState.TELEGRAPH
+				state_timer = 0.42
+				rig.set_pose("telegraph_jab", 20.0)
+				rig.trigger_telegraph_flash(Vector2(105, -20), Color(1.0, 0.87, 0.22))
+				callout_requested.emit("SNES 防反! 快速刺拳!", global_position + Vector2(0, -230), Color(1.0, 0.87, 0.22), true)
+				opponent_telegraph.emit("jab")
 
 	return res
 

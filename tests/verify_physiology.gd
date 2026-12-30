@@ -272,6 +272,16 @@ func _process(_delta: float) -> bool:
 	rig.update_rig(0.016, 0.5, false, false, 90.0)
 	_assert_true(rig.shadow_ragdoll.head_whip_omega > 12.0, "Shadow Ragdoll imparts crisp 3D skull whip on Chin Hook (omega=%.1f rad/s)" % rig.shadow_ragdoll.head_whip_omega)
 
+	# 18) SNES Super Punch-Out!! Hit-Reaction Counterattack & Cross-Counter
+	opp.reset_opponent()
+	rig.update_rig(0.016, 0.5, false, false, 100.0)
+	var hb_u: HitboxPart = rig._zone_hb_map[BodyZone.ZoneId.LOWER_ABDOMEN]
+	opp.receive_click_hit(hb_u.global_position, true)
+	opp.receive_click_hit(hb_u.global_position, true)
+	_assert_true(opp.state == OpponentBoxer.AIState.TELEGRAPH and opp.is_snes_retaliation and opp.current_attack == "uppercut", "SNES Punch-Out body combo snaps into Retaliation Uppercut telegraph")
+	var cc := opp.receive_click_hit(hb_u.global_position, false)
+	_assert_true(bool(cc.get("is_counter", false)) and not opp.is_snes_retaliation, "Interrupting SNES Retaliation telegraph triggers CROSS-COUNTER!!")
+
 	if _failures == 0:
 		print("=== ALL VERIFICATION CHECKS PASSED ===")
 		quit(0)

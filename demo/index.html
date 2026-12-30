@@ -54,6 +54,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
   const hud = hudCanvas.getContext('2d');
   const W = 1280, H = 720;
 
+  let aiMode = 'retaliate'; // 'retaliate' (SNES hit-reaction counter) | 'combat' (full AI) | 'free' (sandbox)
   let aiEnabled = false;
   let xrayDebug = false;
   let skeletonDebug = false;
@@ -92,10 +93,14 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
     if (typeof phys !== 'undefined') phys.ribMassMult = activeFighter.ribMassMult;
   }
 
+  const AI_MODE_ORDER = ['retaliate', 'combat', 'free'];
+  const AI_MODE_LABELS = { retaliate: '模式：SNES 受擊反擊', combat: '模式：完整實戰 AI', free: '模式：自由測試 (無反擊)' };
   btnMode.onclick = () => {
-    aiEnabled = !aiEnabled;
-    btnMode.textContent = aiEnabled ? '模式：實戰 AI 對決' : '模式：自由測試部位';
-    if (!aiEnabled) { opp.state = 'IDLE'; opp.currentGuardPose = 'idle_balanced'; }
+    const ni = (AI_MODE_ORDER.indexOf(aiMode) + 1) % AI_MODE_ORDER.length;
+    aiMode = AI_MODE_ORDER[ni];
+    aiEnabled = (aiMode === 'combat');
+    btnMode.textContent = AI_MODE_LABELS[aiMode];
+    if (aiMode === 'free') { opp.state = 'IDLE'; opp.currentGuardPose = 'idle_balanced'; opp.snesHitStreak = 0; opp.snesGuardHits = 0; }
   };
   btnGlove.onclick = () => {
     gloveIdx = (gloveIdx + 1) % GLOVE_ORDER.length;
@@ -250,64 +255,63 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       vec2 uv = vUv;
       vec2 normalOff = vec2(0.0);
       float dentDepth = 0.0;
-      float foldShade = 0.0;
+      float rimLip = 0.0;
 
       for (int i = 0; i < 4; i++) {
         vec4 d = uDents[i];
         vec4 meta = uDentMeta[i];
         if (d.w > 0.01 || meta.z > 0.001) {
           vec2 delta = vec2((vUv.x - d.x) * uAspect, vUv.y - d.y);
-          vec2 aniso = vec2(delta.x / 1.22, delta.y / 0.86);
+          vec2 aniso = vec2(delta.x / 1.18, delta.y / 0.90);
           float dist = length(aniso);
           float r = max(d.z, 0.001);
 
           if (d.w > 0.01) {
             if (dist < r) {
               float q = dist / r;
+              // Smooth Gaussian-like plush pillow basin (zero sharp cone pinch!)
               float w = cos(q * 1.5707963);
-              float profile = w * w;
+              float profile = w * w * (1.25 - 0.25 * w);
               dentDepth += profile * d.w;
               vec2 dir = dist > 0.0005 ? (aniso / dist) : vec2(0.0);
               float slope = sin(q * 3.1415926) * d.w;
-              normalOff += dir * slope;
-              vec2 drag = meta.xy * (0.012 * profile * d.w);
-              uv += (vec2(dir.x / uAspect, dir.y) * (0.020 * profile * d.w) - drag);
-
-              if (q > 0.28) {
-                float ang = atan(delta.y, delta.x);
-                float fEnv = sin(clamp((q - 0.28) / 0.72, 0.0, 1.0) * 3.1415926);
-                float folds = sin(ang * 7.0 + meta.x * 2.5) * 0.65 + sin(ang * 13.0 - 0.8) * 0.35;
-                foldShade += folds * fEnv * d.w * 0.22;
-              }
-            } else if (dist < r * 1.65) {
-              float rimU = (dist - r) / (r * 0.65);
-              float bulge = sin(rimU * 3.1415926) * 0.28 * d.w;
+              normalOff += dir * (slope * 0.85);
+              // Gentle depth parallax instead of harsh paper-pinching UV warp
+              vec2 drag = meta.xy * (0.006 * profile * d.w);
+              uv += (vec2(dir.x / uAspect, dir.y) * (0.0085 * profile * d.w) - drag);
+            }
+            // Plush volume-preserving torus lip around sunken fist (soft rounded flesh roll!)
+            if (dist > r * 0.68 && dist < r * 1.72) {
+              float rimU = (dist - r * 0.68) / (r * 1.04);
+              float bulge = sin(rimU * 3.1415926);
+              bulge = bulge * bulge * 0.42 * d.w;
+              rimLip += bulge;
               vec2 dir = aniso / max(dist, 0.0005);
-              normalOff -= dir * bulge * 0.50;
+              normalOff -= dir * (bulge * 0.72);
             }
           }
 
-          // Subtle plush compression ring (pillow feel, no liquid water-bag ripple)
-          if (meta.w > 0.5 && meta.z > 0.005 && meta.z < 0.32 && vUv.y > 0.67 && vUv.y < 0.88) {
+          // Subtle soft-tissue compression ring
+          if (meta.w > 0.5 && meta.z > 0.005 && meta.z < 0.30 && vUv.y > 0.67 && vUv.y < 0.88) {
             float realDist = length(delta);
-            float waveR = meta.z * 0.28;
+            float waveR = meta.z * 0.26;
             float band = abs(realDist - waveR);
-            if (band < 0.022) {
-              float waveEnv = cos((band / 0.022) * 1.5707963) * exp(-meta.z * 6.5);
+            if (band < 0.026) {
+              float waveEnv = cos((band / 0.026) * 1.5707963) * exp(-meta.z * 6.5);
               vec2 wdir = realDist > 0.0005 ? (delta / realDist) : vec2(0.0, 1.0);
               float sgn = realDist > waveR ? 1.0 : -1.0;
-              normalOff += wdir * (waveEnv * sgn * 0.16);
+              normalOff += wdir * (waveEnv * sgn * 0.12);
             }
           }
         }
       }
 
-      // Live 13x9 3D Cylindrical Soft-Body Heightfield Normal & Deep Z-Sink Pocket Lighting (clamped below 3/4 bony costal arch!)
+      // Live 13x9 3D Cylindrical Soft-Body Heightfield Normal & Deep Z-Sink Pocket Lighting (smooth C2 costal arch!)
       float ucRib = 0.480 + (0.70 - 0.65) * 0.22;
       float hwRib = 0.146 + 0.048 * pow((0.70 - 0.735) / 0.135, 2.0);
       float thetaRib = asin(clamp((vUv.x - ucRib) / hwRib, -0.995, 0.995)) + 0.42;
       float costalV = clamp(0.668 + pow(min(abs(thetaRib) / 1.15, 1.15), 1.38) * 0.095, 0.668, 0.772);
-      float belowRib = smoothstep(costalV - 0.008, costalV + 0.012, vUv.y);
+      float belowRib = smoothstep(costalV - 0.022, costalV + 0.026, vUv.y);
       float ucV = 0.480 + (vUv.y - 0.65) * 0.22;
       float twV = (vUv.y - 0.735) / 0.135;
       float hwV = 0.146 + 0.048 * twV * twV + max(0.0, vUv.y - 0.75) * 0.16;
@@ -316,15 +320,15 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
         float alphaV = asin(clamp(cylS, -0.995, 0.995));
         vec2 puv = vec2(clamp(alphaV / 1.42 * 0.5 + 0.5, 0.0, 1.0), (vUv.y - 0.655) / 0.22);
         vec2 texel = vec2(1.0 / 12.0, 1.0 / 8.0);
-        float zC = (texture2D(uPhysField, puv).b - 0.5) * 4.8 * belowRib;
-        float zL = (texture2D(uPhysField, clamp(puv - vec2(texel.x, 0.0), 0.0, 1.0)).b - 0.5) * 4.8;
-        float zR = (texture2D(uPhysField, clamp(puv + vec2(texel.x, 0.0), 0.0, 1.0)).b - 0.5) * 4.8;
-        float zU = (texture2D(uPhysField, clamp(puv - vec2(0.0, texel.y), 0.0, 1.0)).b - 0.5) * 4.8;
-        float zD = (texture2D(uPhysField, clamp(puv + vec2(0.0, texel.y), 0.0, 1.0)).b - 0.5) * 4.8;
+        float zC = (texture2D(uPhysField, puv).b - 0.5) * 4.4 * belowRib;
+        float zL = (texture2D(uPhysField, clamp(puv - vec2(texel.x, 0.0), 0.0, 1.0)).b - 0.5) * 4.4;
+        float zR = (texture2D(uPhysField, clamp(puv + vec2(texel.x, 0.0), 0.0, 1.0)).b - 0.5) * 4.4;
+        float zU = (texture2D(uPhysField, clamp(puv - vec2(0.0, texel.y), 0.0, 1.0)).b - 0.5) * 4.4;
+        float zD = (texture2D(uPhysField, clamp(puv + vec2(0.0, texel.y), 0.0, 1.0)).b - 0.5) * 4.4;
         vec2 grad = vec2(zR - zL, zD - zU) * belowRib;
-        normalOff += grad * 1.75;
-        dentDepth += max(0.0, -zC) * 1.05;
-        uv += grad * vec2(0.018, 0.015);
+        normalOff += grad * 1.35;
+        dentDepth += max(0.0, -zC) * 0.92;
+        uv += grad * vec2(0.009, 0.008);
       }
 
       vec4 col = texture2D(uBaseTex, clamp(uv, 0.0, 1.0));
@@ -350,27 +354,25 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
         }
       }
 
-      // Dynamic Abdominal Micro-Anatomy (Real Inverted-V Costal Arch Bony Ledge + Rectus Abdominis Brace!)
-      if (uv.y > 0.65 && uv.y < 0.87) {
-        float abMask = sin(clamp((uv.y - 0.66) / 0.21, 0.0, 1.0) * 3.1415926);
-        float archD = abs(uv.y - costalV);
-        float ribShadow = max(uCostalRelief, clamp(dentDepth * 0.75, 0.0, 1.1));
-        if (ribShadow > 0.01 && archD < 0.028 && uv.x > 0.29 && uv.x < 0.71) {
-          float aw = cos((archD / 0.028) * 1.5707963);
-          if (uv.y < costalV) {
-            col.rgb += vec3(1.0, 0.94, 0.90) * (aw * aw * clamp(ribShadow, 0.0, 1.0) * 0.14);
-          } else {
-            col.rgb = mix(col.rgb, col.rgb * vec3(0.56, 0.36, 0.40), aw * aw * clamp(ribShadow, 0.0, 1.0) * 0.65);
-          }
+      // Dynamic 3D Forward-Lean Ribcage Overhang AO & Soft Rectus Abdominis Relief (zero hard paper crease!)
+      if (uv.y > 0.64 && uv.y < 0.88) {
+        float abMask = sin(clamp((uv.y - 0.65) / 0.22, 0.0, 1.0) * 3.1415926);
+        float ribShadow = max(uCostalRelief, clamp(dentDepth * 0.55, 0.0, 1.0));
+        if (ribShadow > 0.01 && uv.x > 0.28 && uv.x < 0.72) {
+          // Broad, soft under-ribcage ambient occlusion cast by forward-leaning chest!
+          float overhang = smoothstep(costalV - 0.015, costalV + 0.025, uv.y) * (1.0 - smoothstep(costalV + 0.025, costalV + 0.105, uv.y));
+          col.rgb = mix(col.rgb, col.rgb * vec3(0.74, 0.54, 0.58), overhang * clamp(ribShadow, 0.0, 1.0) * 0.48);
+          float ledge = exp(-pow((uv.y - (costalV - 0.012)) / 0.020, 2.0));
+          col.rgb += vec3(1.0, 0.95, 0.90) * (ledge * clamp(ribShadow, 0.0, 1.0) * 0.09);
         }
         if (uAbBrace > 0.01) {
-          float midLine = exp(-pow((uv.x - 0.50) / 0.018, 2.0));
-          float obL = exp(-pow((uv.x - 0.39) / 0.024, 2.0));
-          float obR = exp(-pow((uv.x - 0.61) / 0.024, 2.0));
-          float groove = clamp(midLine * 0.75 + (obL + obR) * 0.55, 0.0, 1.0) * abMask * belowRib;
-          float ridge = exp(-pow((abs(uv.x - 0.50) - 0.052) / 0.022, 2.0)) * abMask * belowRib;
-          col.rgb *= (1.0 - groove * uAbBrace * 0.16);
-          col.rgb += vec3(1.0, 0.94, 0.90) * (ridge * uAbBrace * 0.07);
+          float midLine = exp(-pow((uv.x - 0.50) / 0.022, 2.0));
+          float obL = exp(-pow((uv.x - 0.39) / 0.028, 2.0));
+          float obR = exp(-pow((uv.x - 0.61) / 0.028, 2.0));
+          float groove = clamp(midLine * 0.65 + (obL + obR) * 0.48, 0.0, 1.0) * abMask * belowRib;
+          float ridge = exp(-pow((abs(uv.x - 0.50) - 0.052) / 0.025, 2.0)) * abMask * belowRib;
+          col.rgb *= (1.0 - groove * uAbBrace * 0.13);
+          col.rgb += vec3(1.0, 0.94, 0.90) * (ridge * uAbBrace * 0.065);
         }
       }
 
@@ -395,15 +397,18 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       col.rgb = mix(col.rgb, vec3(1.0, 0.95, 0.92), clamp(blanchAmt, 0.0, 0.35));
       col.rgb = mix(col.rgb, vec3(0.95, 0.34, 0.42), clamp(flushAmt * 0.52, 0.0, 0.48));
 
-      // Deep 3D Concave Fist-Sink Cavity Lighting (dark buried pocket + taut elastic-skin rim highlight + creases!)
-      if (dentDepth > 0.005 || length(normalOff) > 0.005 || abs(foldShade) > 0.005) {
-        float ao = clamp(dentDepth * 0.68, 0.0, 0.76);
-        col.rgb = mix(col.rgb, col.rgb * vec3(0.42, 0.24, 0.30), ao);
-        float lightDot = dot(normalOff, vec2(0.08, 1.0));
-        if (lightDot < 0.0) col.rgb *= (1.0 + clamp(lightDot * 0.46, -0.55, 0.0));
-        else col.rgb += vec3(1.0, 0.93, 0.88) * clamp(lightDot * 0.36, 0.0, 0.42);
-        if (foldShade < 0.0) col.rgb *= (1.0 + foldShade * 0.78);
-        else col.rgb += vec3(1.0, 0.95, 0.91) * (foldShade * 0.30);
+      // Plush 3D Soft-Tissue Cavity + Warm Subsurface Scattering (SSS) + Rounded Torus Rim Highlight
+      if (dentDepth > 0.005 || length(normalOff) > 0.005 || rimLip > 0.005) {
+        float ao = clamp(dentDepth * 0.62, 0.0, 0.72);
+        // Warm subsurface glow along the mid-wall of the indented flesh
+        float sssBand = smoothstep(0.08, 0.42, dentDepth) * (1.0 - smoothstep(0.42, 0.95, dentDepth));
+        col.rgb = mix(col.rgb, col.rgb * vec3(0.48, 0.25, 0.29), ao);
+        col.rgb = mix(col.rgb, col.rgb * vec3(1.08, 0.74, 0.72), sssBand * 0.36);
+        float lightDot = dot(normalOff, vec2(0.10, 1.0));
+        if (lightDot < 0.0) col.rgb *= (1.0 + clamp(lightDot * 0.38, -0.44, 0.0));
+        else col.rgb += vec3(1.0, 0.94, 0.89) * clamp(lightDot * 0.32, 0.0, 0.36);
+        // Soft specular sheen on the compressed torus flesh lip surrounding the glove
+        col.rgb += vec3(1.0, 0.94, 0.90) * clamp(rimLip * 0.24, 0.0, 0.20);
       }
 
       col.rgb = mix(col.rgb, vec3(1.0, 0.72, 0.74), uImpactTint * 0.22);
@@ -1226,6 +1231,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       facePallor: 0, faceFlush: 0, coldSweat: 0, tearGlint: 0, breathMist: 0,
       isKO: false, state: 'IDLE', stateTimer: 0, attackCd: 1.7, currentAttack: '',
       currentGuardPose: 'idle_balanced', guardShiftTimer: 0,
+      snesHitStreak: 0, snesGuardHits: 0, snesRetaliation: false,
       faceName: 'none', faceBlend: 0, targetFaceBlend: 0,
       shiver: 0, impactTint: 0, arTint: 0, alTint: 0, dents: [], flushes: [], abC:0, abR:0, abL:0, ribPitch:0, pelTilt:0, tAbC:0, tAbR:0, tAbL:0, tRibPitch:0, tPelTilt:0, cHold:0, pendingC:[], teleFlash: 0
     });
@@ -1278,110 +1284,129 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
     let x = BODY_BASE_X + u * BODY_W;
     let y = BODY_BASE_Y + v * BODY_H;
     const cx = BODY_BASE_X + 0.50 * BODY_W;
-    const lumbarX = cx, lumbarY = BODY_BASE_Y + 0.76 * BODY_H;
+    const lumbarX = cx, lumbarY = BODY_BASE_Y + 0.78 * BODY_H;
 
-    // Option A Hybrid: 60% Shadow 3D Active-Ragdoll + 40% Original 2.5D Pose (clamped so limbs NEVER detach!)
+    // Option A Hybrid (Anti-Origami C2 Continuous Spine + 3D Forward-Lean Perspective)
     const ro = shadowRag.getOffsets();
-    const ribDrop = (phys.ribDrop + ro.ribDropPx * 0.55) * VIEW_ZOOM;
-    const ribPitch = phys.ribPitch + ro.torsoPitch * 0.60;
-    const ribRoll = Math.max(-0.24, Math.min(0.24, p.torsoRot * 0.45 + phys.ribRoll + ro.torsoRoll * 0.60));
+    // Unified spinal flexion (NEVER double-stack phys.ribDrop + shadowRag!)
+    const rawDrop = Math.max(phys.ribDrop * 0.62, ro.ribDropPx * 0.50) + Math.min(Math.max(0, phys.ribDrop), Math.max(0, ro.ribDropPx)) * 0.16;
+    const ribDrop = Math.max(-8, Math.min(23, rawDrop)) * VIEW_ZOOM;
+    const leanAmt = Math.max(-0.20, Math.min(0.85, phys.ribPitch * 0.65 + ro.torsoPitch * 0.65));
+    const ribRoll = Math.max(-0.24, Math.min(0.24, p.torsoRot * 0.45 + phys.ribRoll * 0.70 + ro.torsoRoll * 0.55));
     const pelTilt = phys.pelTilt;
-
     const ribEdgeV = costalArchV(u);
 
-    if (v >= V_PEL_TOP) {
-      // === ZONE C: RIGID PELVIS (Anchored to stance; responds via posterior pelvic tilt!) ===
-      const pelU = 1.0 - smoothstep(V_PEL_TOP, 0.96, v);
-      y -= pelTilt * 11.0 * VIEW_ZOOM * pelU;
-      x = cx + (x - cx) * (1.0 - pelTilt * 0.048 * pelU);
-    } else if (v > ribEdgeV) {
-      // === ZONE B: ELASTIC SKIN + SOFT ABDOMEN BELOW REAL BONY COSTAL ARCH ===
-      const s = Math.max(0, Math.min(1, (V_PEL_TOP - v) / Math.max(0.02, V_PEL_TOP - ribEdgeV)));
-      const localDrop = ribDrop * s;
-      const pelPull = pelTilt * 11.0 * VIEW_ZOOM * (1.0 - s);
-      y += localDrop - pelPull;
+    // Smooth C2 continuous blend weights (eliminates sharp horizontal origami crease lines!)
+    const wUpper  = 1.0 - smoothstep(ribEdgeV - 0.048, ribEdgeV + 0.056, v);
+    const wPelvis = smoothstep(V_PEL_TOP - 0.036, V_PEL_TOP + 0.044, v);
+    const wBelly  = Math.max(0, 1.0 - wUpper - wPelvis);
 
-      // Sample real simulated 3D soft-body displacement (keep outer waist silhouette intact!)
+    // Continuous spinal height fraction s (0 at pelvis anchor -> 1 at upper torso)
+    const sCurve = smoothstep(V_PEL_TOP + 0.02, ribEdgeV - 0.03, v);
+
+    // 1. Subtle posterior pelvic tilt (smoothly blended into lower abdomen)
+    const pelU = wPelvis * (1.0 - smoothstep(V_PEL_TOP, 0.96, v));
+    y -= pelTilt * 8.5 * VIEW_ZOOM * (pelU + wBelly * (1.0 - sCurve) * 0.5);
+    x = cx + (x - cx) * (1.0 - pelTilt * 0.032 * pelU);
+
+    // 2. Smooth vertical spinal flexion + 3D Forward-Lean Perspective Foreshortening!
+    // When bending forward, chest/shoulders move slightly CLOSER to camera (3D perspective scale-up),
+    // instead of squashing the belly flat like folding paper!
+    const ribCy = BODY_BASE_Y + 0.56 * BODY_H;
+    const perspScale = 1.0 + leanAmt * 0.058 * wUpper;
+    x = cx + (x - cx) * perspScale;
+    y = ribCy + (y - ribCy) * (1.0 - leanAmt * 0.026 * wUpper) + ribDrop * sCurve;
+
+    // 3. Breathing ribcage expansion (smoothly concentrated on thoracic zone)
+    if (v > 0.44 && v < ribEdgeV + 0.04) {
+      const bw = Math.sin(Math.max(0, Math.min(1, (v - 0.44) / Math.max(0.06, ribEdgeV + 0.04 - 0.44))) * Math.PI) * wUpper;
+      x = cx + (x - cx) * (1.0 + (breathExp - 0.5) * 0.030 * bw);
+      y -= breathExp * 4.2 * bw;
+    }
+
+    // 4. Volume-preserving soft-tissue abdomen (incompressible flesh gently expands laterally when compressed!)
+    if (wBelly > 0.005) {
+      const volBulge = Math.max(0, ribDrop / (23 * VIEW_ZOOM)) * 0.034 * wBelly;
+      x = cx + (x - cx) * (1.0 + volBulge);
       const [sdx, sdy] = phys.sampleDisp(u, v);
-      const innerMask = Math.sin(Math.max(0, Math.min(1, (u - 0.26) / 0.48)) * Math.PI);
-      x += sdx * VIEW_ZOOM * (0.28 + 0.72 * innerMask);
-      y += sdy * VIEW_ZOOM * (0.28 + 0.72 * innerMask);
+      const innerMask = Math.sin(Math.max(0, Math.min(1, (u - 0.25) / 0.50)) * Math.PI);
+      // Dampened 2D displacement (depth comes from 3D cavity shading + SSS, NOT harsh 2D mesh pinching!)
+      x += sdx * VIEW_ZOOM * (0.18 + 0.46 * innerMask) * wBelly;
+      y += sdy * VIEW_ZOOM * (0.18 + 0.44 * innerMask) * wBelly;
+    }
 
-      const ang = ribRoll * smoothstep(0, 1, s);
-      const c = Math.cos(ang), sn = Math.sin(ang);
-      const dx = x - lumbarX, dy = y - lumbarY;
-      x = lumbarX + dx * c - dy * sn;
-      y = lumbarY + dx * sn + dy * c;
-    } else {
-      // === ZONE A: REAL RIGID BONY RIBCAGE + HEAD + 2-LINK SPRING-DAMPER TWINTAILS ===
-      if (v > 0.44) {
-        const bw = Math.sin(Math.max(0, Math.min(1, (v - 0.44) / Math.max(0.05, ribEdgeV - 0.44))) * Math.PI);
-        x = cx + (x - cx) * (1.0 + (breathExp - 0.5) * 0.032 * bw);
-        y -= breathExp * 4.5 * bw;
+    // 5. Real 2-link spring-damper twintail hair physics driven by head acceleration!
+    if (v < 0.48) {
+      const tipW = smoothstep(0.14, 0.46, v);
+      const rSide = 1.0 - smoothstep(0.12, 0.31, u);
+      const lSide = smoothstep(0.69, 0.88, u);
+      if (rSide > 0.01) {
+        const angR = (phys.hairRAng1 + (phys.hairRAng2 - phys.hairRAng1) * tipW) * rSide;
+        const pivX = BODY_BASE_X + 0.32 * BODY_W, pivY = BODY_BASE_Y + 0.16 * BODY_H + ribDrop;
+        const cH = Math.cos(angR), sH = Math.sin(angR);
+        const dx = x - pivX, dy = y - pivY;
+        x = pivX + dx * cH - dy * sH; y = pivY + dx * sH + dy * cH;
+      } else if (lSide > 0.01) {
+        const angL = (phys.hairLAng1 + (phys.hairLAng2 - phys.hairLAng1) * tipW) * lSide;
+        const pivX = BODY_BASE_X + 0.68 * BODY_W, pivY = BODY_BASE_Y + 0.16 * BODY_H + ribDrop;
+        const cH = Math.cos(angL), sH = Math.sin(angL);
+        const dx = x - pivX, dy = y - pivY;
+        x = pivX + dx * cH - dy * sH; y = pivY + dx * sH + dy * cH;
       }
-      const ribCy = BODY_BASE_Y + 0.57 * BODY_H;
-      x = cx + (x - cx) * (1.0 + ribPitch * 0.042);
-      y = ribCy + (y - ribCy) * (1.0 - ribPitch * 0.055) + ribDrop;
+    }
 
-      // Real 2-link spring-damper twintail hair physics driven by head acceleration!
-      if (v < 0.48) {
-        const tipW = smoothstep(0.14, 0.46, v);
-        const rSide = 1.0 - smoothstep(0.12, 0.31, u);
-        const lSide = smoothstep(0.69, 0.88, u);
-        if (rSide > 0.01) {
-          const angR = (phys.hairRAng1 + (phys.hairRAng2 - phys.hairRAng1) * tipW) * rSide;
-          const pivX = BODY_BASE_X + 0.32 * BODY_W, pivY = BODY_BASE_Y + 0.16 * BODY_H + ribDrop;
-          const cH = Math.cos(angR), sH = Math.sin(angR);
-          const dx = x - pivX, dy = y - pivY;
-          x = pivX + dx * cH - dy * sH; y = pivY + dx * sH + dy * cH;
-        } else if (lSide > 0.01) {
-          const angL = (phys.hairLAng1 + (phys.hairLAng2 - phys.hairLAng1) * tipW) * lSide;
-          const pivX = BODY_BASE_X + 0.68 * BODY_W, pivY = BODY_BASE_Y + 0.16 * BODY_H + ribDrop;
-          const cH = Math.cos(angL), sH = Math.sin(angL);
-          const dx = x - pivX, dy = y - pivY;
-          x = pivX + dx * cH - dy * sH; y = pivY + dx * sH + dy * cH;
-        }
-      }
-      const headW = 1.0 - smoothstep(0.36, 0.48, v);
-      if (headW > 0.001) {
-        const nx = BODY_BASE_X + 0.48 * BODY_W, ny = BODY_BASE_Y + 0.43 * BODY_H + ribDrop;
-        // Willpower Anti-Droop: resists downward headDip & counter-lifts chin while gazeLock is active!
-        const hRot = Math.max(-0.28, Math.min(0.28, p.headRot * 0.45 + ro.headRotAdd * 0.60));
-        const hDip = Math.max(-26, Math.min(44, p.headDip * (1.0 - 0.60 * ro.gazeLock) + ro.headDipPx * 0.65));
-        const angH = hRot * headW, cH = Math.cos(angH), sH = Math.sin(angH);
-        const dx = x - nx, dy = y - ny;
-        x = nx + dx * cH - dy * sH;
-        y = ny + dx * sH + dy * cH + hDip * headW;
-      }
-      const cR = Math.cos(ribRoll), sR = Math.sin(ribRoll);
+    // 6. Head + Willpower Anti-Droop Cervical Righting
+    const headW = 1.0 - smoothstep(0.36, 0.48, v);
+    if (headW > 0.001) {
+      const nx = BODY_BASE_X + 0.48 * BODY_W, ny = BODY_BASE_Y + 0.43 * BODY_H + ribDrop;
+      const hRot = Math.max(-0.28, Math.min(0.28, p.headRot * 0.45 + ro.headRotAdd * 0.60));
+      const hDip = Math.max(-26, Math.min(44, p.headDip * (1.0 - 0.60 * ro.gazeLock) + ro.headDipPx * 0.65));
+      const angH = hRot * headW, cH = Math.cos(angH), sH = Math.sin(angH);
+      const dx = x - nx, dy = y - ny;
+      x = nx + dx * cH - dy * sH;
+      y = ny + dx * sH + dy * cH + hDip * headW;
+    }
+
+    // 7. Continuous C2 spinal lateral roll (zero kink between ribcage & belly!)
+    const angRoll = ribRoll * sCurve;
+    if (Math.abs(angRoll) > 0.0005) {
+      const cR = Math.cos(angRoll), sR = Math.sin(angRoll);
       const dx = x - lumbarX, dy = y - lumbarY;
       x = lumbarX + dx * cR - dy * sR;
       y = lumbarY + dx * sR + dy * cR;
     }
 
-    // Elastic skin membrane pulling tautly inward toward the sunken fist (ZERO ribcage bone dent, NO waist flattening!)
-    const belowRibW = smoothstep(ribEdgeV - 0.012, ribEdgeV + 0.018, v) * (1.0 - smoothstep(V_PEL_TOP - 0.01, V_PEL_TOP + 0.03, v));
-    const innerW = Math.sin(Math.max(0, Math.min(1, (u - 0.26) / 0.48)) * Math.PI);
-    const zoneSoft = belowRibW * (0.18 + 0.82 * innerW);
+    // 8. Soft volume-preserving plush flesh indentation (gentle inward sink + subtle outward torus roll, NO paper pinch!)
+    const belowRibW = smoothstep(ribEdgeV - 0.025, ribEdgeV + 0.028, v) * (1.0 - smoothstep(V_PEL_TOP - 0.02, V_PEL_TOP + 0.035, v));
+    const innerW = Math.sin(Math.max(0, Math.min(1, (u - 0.25) / 0.50)) * Math.PI);
+    const zoneSoft = belowRibW * (0.15 + 0.85 * innerW);
     const aspect = BODY_W / BODY_H;
     for (let i = 0; i < opp.dents.length; i++) {
       const d = opp.dents[i];
       const env = dentEnv(d);
       if (Math.abs(env) < 0.005) continue;
       const du = (u - d.u) * aspect, dv = v - d.v;
-      const anisoDist = Math.hypot(du / 1.22, dv / 0.86);
+      const anisoDist = Math.hypot(du / 1.18, dv / 0.90);
       const r = d.r, pxDepth = d.pxDepth * env * zoneSoft;
-      if (anisoDist < r && pxDepth > 0.01) {
-        const w = Math.pow(Math.cos((anisoDist / r) * Math.PI * 0.5), 1.45);
-        const rx = -(du / Math.max(anisoDist, 0.001)) * pxDepth * 0.48 * w;
-        const ry = -(dv / Math.max(anisoDist, 0.001)) * pxDepth * 0.48 * w;
-        x += d.dirX * pxDepth * 0.18 * w + rx;
-        y += d.dirY * pxDepth * 0.18 * w + ry;
+      if (pxDepth > 0.01) {
+        if (anisoDist < r) {
+          const w = Math.pow(Math.cos((anisoDist / r) * Math.PI * 0.5), 1.6);
+          const rx = -(du / Math.max(anisoDist, 0.001)) * pxDepth * 0.16 * w;
+          const ry = -(dv / Math.max(anisoDist, 0.001)) * pxDepth * 0.16 * w;
+          x += d.dirX * pxDepth * 0.14 * w + rx;
+          y += d.dirY * pxDepth * 0.14 * w + ry;
+        } else if (anisoDist < r * 1.55) {
+          // Subtle outward volume-preserving flesh displacement around the fist rim!
+          const rimT = (anisoDist - r) / (r * 0.55);
+          const push = Math.sin(rimT * Math.PI) * pxDepth * 0.09;
+          x += (du / Math.max(anisoDist, 0.001)) * push;
+          y += (dv / Math.max(anisoDist, 0.001)) * push;
+        }
       }
     }
 
     x += p.bodyX + swayX + shivX;
-    y += p.bodyY + bobY + ro.bodyDropPx * 0.45;
+    y += p.bodyY + bobY + ro.bodyDropPx * 0.42;
     return [x, y];
   }
 
@@ -1560,9 +1585,36 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       spawnCallout(callout, gx, gy - 26, '#8cd4ff', false);
       setPose(z.pose, 22);
       if (opp.state === 'IDLE') { opp.state = 'HITSTUN'; opp.stateTimer = 0.16; }
+      // SNES Punch-Out!! Guard-Punish: hitting her closed guard 2x triggers a fast Counter Jab!
+      if (aiMode !== 'free' && opp.guardBroken <= 0 && opp.dizzy <= 0 && shadowRag.willpower >= 28) {
+        opp.snesGuardHits = (opp.snesGuardHits || 0) + 1;
+        if (opp.snesGuardHits >= 2 && opp.state !== 'TELEGRAPH' && opp.state !== 'STRIKE') {
+          opp.snesGuardHits = 0; opp.snesHitStreak = 0;
+          opp.currentAttack = 'jab'; opp.snesRetaliation = true;
+          opp.state = 'TELEGRAPH'; opp.stateTimer = 0.42;
+          setPose('telegraph_jab', 20); setFace('none');
+          opp.telePos = [780, 390]; opp.teleColor = '#ffdf38'; opp.teleFlash = 1.25;
+          playChime(0.14, 988, 1760, 0.18);
+          spawnCallout('SNES 防反! 快速刺拳! (A/D/S閃)', 640, 130, '#ffdf38', true);
+        }
+      }
     } else {
       combo++; comboTimer = 2.1;
-      if (isCounter) {
+      opp.snesGuardHits = 0;
+      const wasSnesRetal = (opp.state === 'TELEGRAPH' && opp.snesRetaliation);
+      opp.snesRetaliation = false;
+      const isBodyZ = ['UPPER_ABDOMEN','STOMACH','LOWER_ABDOMEN','LIVER_FLANK','SPLEEN_FLANK'].includes(hb.zone);
+      if (wasSnesRetal) {
+        // Pure SNES Super Punch-Out!! CROSS-COUNTER reward for interrupting her retaliation glint!
+        player.stamina = Math.min(100, player.stamina + 26);
+        shadowRag.willpower = Math.max(0, shadowRag.willpower - 22);
+        opp.snesHitStreak = 0;
+        playChime(0.26, 1175, 1976, 0.22);
+        playPunch(0.24, 145, 32, 0.80, 0.34);
+        hs.trigger('counter'); shake = Math.max(shake, 16);
+        spawnSpark(gx, gy, '#fff050', 1.7); spawnSweat(gx, gy, 18);
+        spawnCallout('CROSS-COUNTER!! 雙重反擊截斷!', gx, gy - 38, '#fff050', true);
+      } else if (isCounter) {
         playChime(0.22, 880, 1320, 0.20);
         playPunch(0.22, 150, 36, 0.72, 0.30);
         hs.trigger('counter'); shake = Math.max(shake, 14);
@@ -1570,7 +1622,6 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
         spawnCallout('COUNTER! ' + callout, gx, gy - 34, '#ffeb47', true);
       } else {
         playPunch(g.isHeavy ? 0.20 : 0.11, g.isHeavy ? 155 : 210, g.isHeavy ? 38 : 65, g.isHeavy ? 0.72 : 0.45, g.isHeavy ? 0.28 : 0.22);
-        const isBodyZ = ['UPPER_ABDOMEN','STOMACH','LOWER_ABDOMEN','LIVER_FLANK','SPLEEN_FLANK'].includes(hb.zone);
         hs.trigger(hb.zone === 'LIVER_FLANK' ? 'liver_hit' : (g.isHeavy ? (isBodyZ ? 'heavy_body' : 'heavy_head') : 'light'));
         shake = Math.max(shake, g.isHeavy ? 10 : 4.5);
         spawnSpark(gx, gy, z.color, g.isHeavy ? 1.15 : 0.85); spawnSweat(gx, gy, g.isHeavy ? 12 : 6);
@@ -1584,11 +1635,36 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       else if (hb.zone === 'CHIN' || hb.zone === 'TEMPLE_LEFT' || hb.zone === 'TEMPLE_RIGHT') setFace('face_dizzy');
       else setFace('face_agony');
 
-      if (aiEnabled) {
+      if (aiMode !== 'free') {
         if (z.shift === 'hands_to_face') { opp.currentGuardPose = 'guard_high'; opp.guardShiftTimer = 2.0; }
         else if (z.shift === 'hands_to_chest') { opp.currentGuardPose = 'guard_chest'; opp.guardShiftTimer = 2.0; }
         else if (z.shift === 'clamp_liver') { opp.currentGuardPose = 'guard_liver'; opp.guardShiftTimer = 2.2; }
         else if (z.shift) { opp.currentGuardPose = 'idle_balanced'; opp.guardShiftTimer = 0; }
+      }
+
+      // SNES Super Punch-Out!! Hit-Reaction Counterattack (Combo Cap Snap-Back!)
+      if (!wasSnesRetal && aiMode !== 'free' && opp.hp > 0 && !opp.liverPending && opp.winded <= 0 && opp.dizzy <= 0 && opp.guardBroken <= 0 && shadowRag.willpower >= 28) {
+        opp.snesHitStreak = (opp.snesHitStreak || 0) + (g.isHeavy ? 1.5 : 1.0);
+        if (opp.snesHitStreak >= 2.8) {
+          opp.snesHitStreak = 0;
+          opp.snesRetaliation = true;
+          opp.state = 'TELEGRAPH';
+          if (isBodyZ) {
+            // Body-hit retaliation: grits teeth & snaps a fast SNES Counter Uppercut!
+            opp.currentAttack = 'uppercut'; opp.stateTimer = 0.48;
+            setPose('telegraph_uppercut', 18); setFace('none');
+            opp.telePos = [510, 480]; opp.teleColor = '#ff5266'; opp.teleFlash = 1.3;
+            playChime(0.16, 880, 1760, 0.20);
+            spawnCallout('SNES 咬牙反擊! 上鉤拳! (A/D閃避)', 640, 130, '#ff6b78', true);
+          } else {
+            // Head-hit retaliation: snaps guard & fires a sharp SNES Counter Hook!
+            opp.currentAttack = 'hook'; opp.stateTimer = 0.46;
+            setPose('telegraph_hook', 18); setFace('none');
+            opp.telePos = [470, 360]; opp.teleColor = '#ffae33'; opp.teleFlash = 1.3;
+            playChime(0.16, 880, 1760, 0.20);
+            spawnCallout('SNES 閃身反擊! 右鉤拳! (S/A閃避)', 640, 130, '#ffb838', true);
+          }
+        }
       }
     }
 
@@ -1843,6 +1919,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       } else if (opp.state === 'TELEGRAPH') {
         opp.stateTimer -= dt;
         if (opp.stateTimer <= 0) {
+          opp.snesRetaliation = false;
           opp.state = 'STRIKE'; opp.stateTimer = 0.24; setPose('strike_' + opp.currentAttack, 26);
           let dmg = opp.currentAttack === 'jab' ? 10 : opp.currentAttack === 'hook' ? 16 : 20;
           if (opp.rightWeak > 0 && opp.currentAttack !== 'jab') dmg *= 0.62;
