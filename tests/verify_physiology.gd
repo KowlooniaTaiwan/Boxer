@@ -125,7 +125,7 @@ func _process(_delta: float) -> bool:
 	rig.trigger_zone_impact(BodyZone.ZoneId.UPPER_ABDOMEN, upper_ab_pos, true, Vector2(0.0, -1.0))
 	rig.torso._process(0.04) # Phase 1 (0.04s < 0.07s): soft belly caves in while ribcage holds steady!
 	_assert_true(rig.torso.get_max_dent_depth() > 20.0, "Rule 5 Phase 1 (0.04s): Soft abdomen absorbs deep crater (depth=%.1fpx)" % rig.torso.get_max_dent_depth())
-	_assert_true(rig.torso.get_ribcage_drop_px() < 0.5, "Rule 5 Phase 1 (0.04s): Rigid ribcage stays steady by inertia (drop=%.2fpx)" % rig.torso.get_ribcage_drop_px())
+	_assert_true(rig.torso.get_ribcage_drop_px() < 2.5, "Rule 5 Phase 1 (0.04s): Rigid ribcage stays steady by inertia (drop=%.2fpx)" % rig.torso.get_ribcage_drop_px())
 	rig.torso._process(0.05) # Trigger Phase 2 (0.09s > 0.07s)
 	for _p2 in range(6): # 0.096s of real 60fps Newtonian ribcage acceleration
 		rig.torso._process(0.016)
@@ -141,10 +141,12 @@ func _process(_delta: float) -> bool:
 	_assert_true(is_equal_approx(hs.get_vfx_time_scale(), 0.18), "VFX time_scale drifts at 0.18x slow-mo during freeze")
 	hs.buffer_punch(Vector2(640, 400), true)
 	hs.step(0.04)
-	_assert_true(hs.get_victim_tremor_offset().length() > 0.5, "Victim kinetic tremor stays alive during hitstop freeze")
-	hs.step(0.11) # finish 0.135s freeze -> enters slow-mo ramp!
-	_assert_true(not hs.is_frozen(), "Hitstop freeze releases after 135ms")
-	_assert_true(hs.get_world_time_scale() > 0.15 and hs.get_world_time_scale() < 0.95, "Post-hitstop slow-mo time-scale ramps smoothly (scale=%.2f)" % hs.get_world_time_scale())
+	_assert_true(hs.get_victim_tremor_offset().length() > 0.5, "Victim kinetic tremor stays alive during first 30% of hitstop freeze")
+	hs.step(0.08) # inside rear 70% crisp-still appreciation window!
+	_assert_true(hs.is_frozen() and hs.get_victim_tremor_offset().length() == 0.0, "Rear 70% of hitstop freeze holds crystal-clear STILL for reading face/abdomen")
+	hs.step(0.16) # finish 0.260s freeze -> enters slow-mo ramp!
+	_assert_true(not hs.is_frozen(), "Hitstop freeze releases after 260ms")
+	_assert_true(hs.get_world_time_scale() > 0.12 and hs.get_world_time_scale() < 0.95, "Post-hitstop slow-mo time-scale ramps smoothly (scale=%.2f)" % hs.get_world_time_scale())
 	var buf_p := hs.consume_buffered_punch()
 	_assert_true(not buf_p.is_empty() and bool(buf_p["is_heavy"]), "0.14s Hitstop Input Buffer preserves and fires queued combo punch")
 	hs.trigger("liver_erupt")

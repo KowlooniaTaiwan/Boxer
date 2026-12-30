@@ -29,6 +29,9 @@
         <button id="btnGloveAlpha" class="px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-[var(--foreground)] cursor-pointer transition">
           對手拳套：半透明
         </button>
+        <button id="btnHitstop" class="px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-[var(--foreground)] cursor-pointer transition">
+          定格：標準 (1x)
+        </button>
         <button id="btnSound" class="px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-[var(--foreground)] cursor-pointer transition">
           音效：開
         </button>
@@ -129,6 +132,12 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
   btnGloveAlpha.onclick = () => {
     oppGloveTranslucent = !oppGloveTranslucent;
     btnGloveAlpha.textContent = oppGloveTranslucent ? '對手拳套：半透明' : '對手拳套：不透明';
+  };
+  const btnHitstop = document.getElementById('btnHitstop');
+  let hitstopScale = 1.0;
+  btnHitstop.onclick = () => {
+    hitstopScale = hitstopScale < 1.5 ? 2.0 : 1.0;
+    btnHitstop.textContent = hitstopScale > 1.5 ? '定格：鑑賞慢動作 (2x)' : '定格：標準 (1x)';
   };
   btnSound.onclick = () => {
     soundEnabled = !soundEnabled;
@@ -705,10 +714,12 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       this.hasPrevHead = false;
     },
     applyAbdominalImpulse(u, v, dirX, dirY, isHeavy, softMult = 1.0, footMult = 1.0, pressureMult = 1.0) {
-      const rU = (isHeavy ? 0.195 : 0.142) * softMult * footMult;
-      const rV = (isHeavy ? 0.092 : 0.068) * softMult * footMult;
-      const impZ = -(isHeavy ? 28.0 : 16.5) * softMult * pressureMult;
-      const impXY = (isHeavy ? 165.0 : 95.0) * softMult * pressureMult;
+      // Invisible Thick Blunt-Rod / Piston Impact: wide flat-headed core (dist <= 0.52) drives deep
+      // into the soft abdomen — ~35% body thickness on Jabs, up to 50% (1/2) body thickness on Heavy/Uppercut!
+      const rU = (isHeavy ? 0.225 : 0.168) * softMult * footMult;
+      const rV = (isHeavy ? 0.108 : 0.082) * softMult * footMult;
+      const impZ = -(isHeavy ? 46.0 : 28.0) * softMult * pressureMult;
+      const impXY = (isHeavy ? 210.0 : 128.0) * softMult * pressureMult;
       const pLen = Math.hypot(dirX * 0.85, dirY * 0.35, -0.85) || 1;
       const p3x = (dirX * 0.85) / pLen, p3z = -0.85 / pLen;
       for (let iy = 1; iy < this.NY - 1; iy++) {
@@ -719,21 +730,26 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
           const nu = (pu - u) / rU, nv = (pv - v) / rV;
           const d2 = nu * nu + nv * nv;
           if (d2 < 1.0) {
-            const w = Math.pow(Math.cos(Math.sqrt(d2) * Math.PI * 0.5), 1.35);
+            const dist = Math.sqrt(d2);
+            // Flat-headed thick cylindrical rod profile: full uniform piston drive across rod face (<= 0.52)!
+            let w = dist <= 0.52 ? 1.0 : Math.cos(((dist - 0.52) / 0.48) * Math.PI * 0.5);
+            w = w * w;
             const cid = this.comp[idx];
             const nx = this.nodeNx[idx], nz = this.nodeNz[idx];
-            const align = Math.max(0.35, Math.min(1.15, -(p3x * nx + p3z * nz)));
-            const zMod = (cid === COMP_ABS) ? (1.0 - this.coreTension * 0.52) : (cid === COMP_LIVER ? 0.78 : 1.05);
+            const align = Math.max(0.45, Math.min(1.20, -(p3x * nx + p3z * nz)));
+            const zMod = (cid === COMP_ABS) ? (1.0 - this.coreTension * 0.42) : (cid === COMP_LIVER ? 0.85 : 1.15);
             const latMod = this.nodeLat[idx];
             this.vz[idx] += impZ * w * zMod * align;
-            this.vx[idx] += (-nx * Math.abs(impZ) * 5.2 * (0.35 + 0.65 * latMod) + dirX * impXY * latMod * 0.45) * w * align;
+            // Immediate piston displacement kick so even frame-0 hitstop shows deep 1/2-body penetration!
+            this.dz[idx] = Math.max(-this.nodeMaxZ[idx] * 1.25, this.dz[idx] + (impZ * 0.024) * w * zMod * align);
+            this.vx[idx] += (-nx * Math.abs(impZ) * 5.6 * (0.35 + 0.65 * latMod) + dirX * impXY * latMod * 0.45) * w * align;
             this.vy[idx] += dirY * impXY * w * (0.35 + 0.65 * latMod);
           }
         }
       }
     },
     applyLodgeHold(u, v, holdStr, footMult, dt) {
-      const rU = 0.145 * footMult, rV = 0.072 * footMult;
+      const rU = 0.175 * footMult, rV = 0.088 * footMult;
       for (let iy = 1; iy < this.NY - 1; iy++) {
         for (let ix = 0; ix < this.NX; ix++) {
           const idx = iy * this.NX + ix;
@@ -741,11 +757,13 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
           const nu = (this.nodeU[idx] - u) / rU, nv = (this.nodeV[idx] - v) / rV;
           const d2 = nu * nu + nv * nv;
           if (d2 < 1.0) {
-            const w = Math.pow(Math.cos(Math.sqrt(d2) * Math.PI * 0.5), 1.4);
-            const targetZ = -1.45 * holdStr * w;
+            const dist = Math.sqrt(d2);
+            let w = dist <= 0.50 ? 1.0 : Math.cos(((dist - 0.50) / 0.50) * Math.PI * 0.5);
+            w = w * w;
+            const targetZ = -2.35 * holdStr * w;
             if (this.dz[idx] > targetZ) {
-              this.vz[idx] += (targetZ - this.dz[idx]) * 48.0 * dt;
-              this.dz[idx] = Math.max(-this.nodeMaxZ[idx], this.dz[idx] + (targetZ - this.dz[idx]) * Math.min(1, 14.0 * dt));
+              this.vz[idx] += (targetZ - this.dz[idx]) * 54.0 * dt;
+              this.dz[idx] = Math.max(-this.nodeMaxZ[idx] * 1.25, this.dz[idx] + (targetZ - this.dz[idx]) * Math.min(1, 16.0 * dt));
             }
           }
         }
@@ -1073,17 +1091,18 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
   let hoveredHB = null, sparks = [], sweat = [], callouts = [];
   let combo = 0, comboTimer = 0, shake = 0, zoomPulse = 0, zoomFx = 640, zoomFy = 480, tNow = 0, overlayMsg = '';
 
-  // --- Selective Sakuga Hitstop Controller (Tiered Freeze, Time-Scale Ramp, Tremor, Impact Frame & 0.14s Input Buffer) ---
+  // --- Selective Sakuga Hitstop Controller (Two-Stage Manga-Panel Freeze: 30% impact tremor -> 70% crystal-clear still + Long Slow-Mo!) ---
   const HS_TIERS = {
-    guard_light: { freeze: 0.032, rampFrom: 1.00, rampDur: 0.00, tremor: 3.0,  flash: 0.000, col: '#8cd9ff' },
-    guard_heavy: { freeze: 0.062, rampFrom: 0.55, rampDur: 0.08, tremor: 5.2,  flash: 0.000, col: '#8cd9ff' },
-    light:       { freeze: 0.044, rampFrom: 0.72, rampDur: 0.06, tremor: 4.2,  flash: 0.000, col: '#ffebb3' },
-    heavy_head:  { freeze: 0.105, rampFrom: 0.28, rampDur: 0.15, tremor: 8.2,  flash: 0.020, col: '#ff8cb3' },
-    heavy_body:  { freeze: 0.135, rampFrom: 0.20, rampDur: 0.20, tremor: 9.6,  flash: 0.024, col: '#ffc247' },
-    liver_hit:   { freeze: 0.058, rampFrom: 0.65, rampDur: 0.08, tremor: 5.0,  flash: 0.000, col: '#ff4048' },
-    liver_erupt: { freeze: 0.185, rampFrom: 0.14, rampDur: 0.30, tremor: 11.5, flash: 0.044, col: '#ff2e3d' },
-    counter:     { freeze: 0.165, rampFrom: 0.16, rampDur: 0.26, tremor: 10.5, flash: 0.038, col: '#ffe640' },
-    ko:          { freeze: 0.240, rampFrom: 0.10, rampDur: 0.45, tremor: 12.0, flash: 0.052, col: '#fff5d9' },
+    guard_light: { freeze: 0.045, rampFrom: 0.85, rampDur: 0.05, tremor: 3.2,  flash: 0.000, col: '#8cd9ff' },
+    guard_heavy: { freeze: 0.115, rampFrom: 0.42, rampDur: 0.18, tremor: 5.5,  flash: 0.000, col: '#8cd9ff' },
+    light:       { freeze: 0.078, rampFrom: 0.45, rampDur: 0.15, tremor: 4.5,  flash: 0.000, col: '#ffebb3' },
+    heavy_head:  { freeze: 0.220, rampFrom: 0.18, rampDur: 0.46, tremor: 7.5,  flash: 0.022, col: '#ff8cb3' },
+    heavy_body:  { freeze: 0.260, rampFrom: 0.15, rampDur: 0.58, tremor: 8.4,  flash: 0.026, col: '#ffc247' },
+    uppercut:    { freeze: 0.285, rampFrom: 0.14, rampDur: 0.64, tremor: 9.0,  flash: 0.032, col: '#ffaa33' },
+    liver_hit:   { freeze: 0.105, rampFrom: 0.38, rampDur: 0.18, tremor: 5.2,  flash: 0.000, col: '#ff4048' },
+    liver_erupt: { freeze: 0.320, rampFrom: 0.12, rampDur: 0.75, tremor: 10.5, flash: 0.044, col: '#ff2e3d' },
+    counter:     { freeze: 0.300, rampFrom: 0.14, rampDur: 0.68, tremor: 9.8,  flash: 0.038, col: '#ffe640' },
+    ko:          { freeze: 0.380, rampFrom: 0.10, rampDur: 0.85, tremor: 11.0, flash: 0.052, col: '#fff5d9' },
   };
   const hs = {
     freeze: 0, freezeDur: 0, ramp: 0, rampDur: 0, rampFrom: 1,
@@ -1092,10 +1111,12 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     reset() { this.freeze=0; this.freezeDur=0; this.ramp=0; this.rampDur=0; this.rampFrom=1; this.tremor=0; this.flash=0; this.flashDur=0; this.bufPunch=null; this.bufTtl=0; },
     trigger(name) {
       const c = HS_TIERS[name] || HS_TIERS.light;
-      const fDur = c.freeze * (typeof activeGlove !== 'undefined' ? activeGlove.hitstopMult : 1.0);
+      const hsMult = (typeof hitstopScale !== 'undefined' ? hitstopScale : 1.0);
+      const fDur = c.freeze * (typeof activeGlove !== 'undefined' ? activeGlove.hitstopMult : 1.0) * hsMult;
+      const rDur = c.rampDur * hsMult;
       if (fDur >= this.freeze) {
         this.freeze = fDur; this.freezeDur = fDur;
-        this.rampFrom = c.rampFrom; this.rampDur = c.rampDur; this.ramp = c.rampDur;
+        this.rampFrom = c.rampFrom; this.rampDur = rDur; this.ramp = rDur;
         this.tremor = c.tremor;
         if (c.flash > 0) { this.flash = c.flash; this.flashDur = c.flash; this.flashCol = c.col; }
       }
@@ -1112,11 +1133,19 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     vfxScale() { return this.freeze > 0 ? 0.18 : 0.5 + 0.5 * this.worldScale(); },
     tremorXY() {
       if (this.freeze <= 0 || this.freezeDur <= 0 || this.tremor <= 0) return [0, 0];
-      const amp = this.tremor * (this.freeze / this.freezeDur);
+      // Front 30% crisp impact vibration -> Rear 70% crystal-clear STILL manga panel!
+      const remFrac = this.freeze / this.freezeDur;
+      if (remFrac <= 0.70) return [0, 0];
+      const amp = this.tremor * ((remFrac - 0.70) / 0.30);
       return [Math.sin(this.phase * 95) * amp, Math.cos(this.phase * 118) * amp * 0.55];
     },
+    focusStrength() {
+      if (this.freeze > 0) return 1.0;
+      if (this.ramp > 0 && this.rampDur > 0) return Math.max(0, Math.min(1, this.ramp / this.rampDur));
+      return 0;
+    },
     flashAlpha() { return (this.flash > 0 && this.flashDur > 0) ? (this.flash / this.flashDur) : 0; },
-    buffer(x, y, heavy, gesture = null) { this.bufPunch = { x, y, heavy, gesture }; this.bufTtl = 0.22; },
+    buffer(x, y, heavy, gesture = null) { this.bufPunch = { x, y, heavy, gesture }; this.bufTtl = 0.42; },
     step(realDt) {
       this.phase += realDt;
       if (this.flash > 0) this.flash = Math.max(0, this.flash - realDt);
@@ -1694,14 +1723,16 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       // Feed the same 3D punch momentum into the hidden 14-joint Shadow Active-Ragdoll!
       shadowRag.applyZoneImpulse(hb.zone, g.isHeavy, dirX, dirY, isCounter, momentum);
 
-      opp.flushes.push({ u: du, v: dv, r: g.isHeavy ? 0.155 : 0.112, alpha: g.isHeavy ? 0.92 : 0.62, age: 0, floor: Math.min(0.45, opp.wear * 0.55) });
-      if (g.isHeavy || isCounter) { zoomPulse = isCounter ? 1.0 : 0.82; zoomFx = gx; zoomFy = gy; }
-      const pm = (g.isHeavy ? 1.0 : 0.65) * fatPow;
-      if (hb.zone === 'UPPER_ABDOMEN') queueAbContraction(0.92*pm, 0.15*pm, 0.15*pm, 0.85*pm, 0.18*pm, 0.07, 0.48);
-      else if (hb.zone === 'STOMACH') queueAbContraction(0.55*pm, 0, 0.55*pm, 0.58*pm, 0.28*pm, 0.07, 0.52);
-      else if (hb.zone === 'LOWER_ABDOMEN') queueAbContraction(0.42*pm, 0, 0, -0.18*pm, 0.95*pm, 0.07, 0.45);
-      else if (hb.zone === 'LIVER_FLANK') queueAbContraction(0.18*pm, 0.62*pm, 0, 0.25*pm, 0.20*pm, 0.07, 0.36);
-      else if (hb.zone === 'SPLEEN_FLANK') queueAbContraction(0.18*pm, 0, 0.85*pm, 0.22*pm, 0.18*pm, 0.07, 0.46);
+      opp.flushes.push({ u: du, v: dv, r: g.isHeavy ? 0.165 : 0.125, alpha: g.isHeavy ? 0.94 : 0.68, age: 0, floor: Math.min(0.45, opp.wear * 0.55) });
+      // Dramatic Close-Up Zoom Spotlight centered between impact point and face!
+      zoomPulse = Math.max(zoomPulse, isCounter ? 1.15 : (g.punchType === 'uppercut' ? 1.12 : (g.isHeavy ? 0.95 : 0.42)));
+      zoomFx = (gx + 640) * 0.5; zoomFy = (gy + 350) * 0.5;
+      const pm = (g.isHeavy ? 1.18 : 0.82) * fatPow;
+      if (hb.zone === 'UPPER_ABDOMEN') queueAbContraction(0.96*pm, 0.18*pm, 0.18*pm, 0.92*pm, 0.22*pm, 0.05, 0.52);
+      else if (hb.zone === 'STOMACH') queueAbContraction(0.62*pm, 0, 0.62*pm, 0.66*pm, 0.32*pm, 0.05, 0.56);
+      else if (hb.zone === 'LOWER_ABDOMEN') queueAbContraction(0.50*pm, 0, 0, -0.15*pm, 1.05*pm, 0.05, 0.48);
+      else if (hb.zone === 'LIVER_FLANK') queueAbContraction(0.24*pm, 0.72*pm, 0, 0.32*pm, 0.24*pm, 0.05, 0.42);
+      else if (hb.zone === 'SPLEEN_FLANK') queueAbContraction(0.24*pm, 0, 0.92*pm, 0.28*pm, 0.22*pm, 0.05, 0.50);
       if (opp.flushes.length > 4) opp.flushes.shift();
       opp.impactTint = g.isHeavy ? 0.9 : 0.5;
     } else if (hb.zone === 'GUARD_RIGHT' || hb.zone === 'SHOULDER_RIGHT') {
@@ -1761,12 +1792,14 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
         spawnCallout('COUNTER! ' + callout, gx, gy - 34, '#ffeb47', true);
       } else {
         playPunch(g.isHeavy ? 0.20 : 0.11, g.isHeavy ? 155 : 210, g.isHeavy ? 38 : 65, g.isHeavy ? 0.72 : 0.45, g.isHeavy ? 0.28 : 0.22);
-        hs.trigger(hb.zone === 'LIVER_FLANK' ? 'liver_hit' : (g.isHeavy ? (isBodyZ ? 'heavy_body' : 'heavy_head') : 'light'));
+        const hsTier = hb.zone === 'LIVER_FLANK' ? (g.punchType === 'uppercut' ? 'uppercut' : 'liver_hit')
+          : (g.punchType === 'uppercut' ? 'uppercut' : (g.isHeavy ? (isBodyZ ? 'heavy_body' : 'heavy_head') : 'light'));
+        hs.trigger(hsTier);
         shake = Math.max(shake, g.isHeavy ? 10 : 4.5);
         spawnSpark(gx, gy, z.color, g.isHeavy ? 1.15 : 0.85); spawnSweat(gx, gy, g.isHeavy ? 12 : 6);
         spawnCallout(callout, gx, gy - 26, z.color, g.isHeavy);
       }
-      opp.state = 'HITSTUN'; opp.stateTimer = g.punchType === 'uppercut' ? 0.72 : (g.isHeavy ? 0.62 : 0.38);
+      opp.state = 'HITSTUN'; opp.stateTimer = g.punchType === 'uppercut' ? 0.78 : (g.isHeavy ? 0.66 : 0.42);
       let reactPose = z.pose;
       if (g.punchType === 'uppercut') {
         if (hb.zone === 'CHIN' || hb.zone === 'FACE_CENTER') reactPose = 'uppercut_chin';
@@ -1775,6 +1808,12 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
         else if (hb.zone === 'LOWER_ABDOMEN') reactPose = 'uppercut_gut';
       }
       setPose(reactPose, 22);
+      // Frame-0 Pose Snap-In (62%) + Physics Pre-Burst BEFORE Hitstop locks dt=0!
+      // Ensures the frozen manga panel ALREADY shows peak folded/snapped posture & deep 1/2-body cavity!
+      const snapK = g.isHeavy ? 0.65 : 0.50;
+      for (const k in BASE_POSE) opp.pose[k] += (opp.targetPose[k] - opp.pose[k]) * snapK;
+      phys.step(0.028, opp.pose.bodyX, opp.pose.bodyY + opp.pose.headDip);
+      shadowRag.step(0.028, opp.lucidity, opp.isKO);
       // Physiologically deep multi-beat expression routing (Zone + Intensity + Breath + Willpower!)
       const highWill = shadowRag.willpower >= 55 && opp.lucidity >= 55;
       opp.exhaleBeatTimer = 0; opp.exhaleNextFace = '';
@@ -1935,7 +1974,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     hs.step(realDt);
     const frozen = hs.isFrozen();
     if (shake > 0.1) shake *= Math.max(0, 1 - realDt * 14); else shake = 0;
-    if (zoomPulse > 0) zoomPulse = Math.max(0, zoomPulse - realDt * 3.8);
+    if (zoomPulse > 0 && !hs.isFrozen()) zoomPulse = Math.max(0, zoomPulse - Math.max(realDt * 0.35, realDt * hs.worldScale() * 2.2));
 
     // VFX (sparks, sweat, callouts) keep drifting at 0.18x cinematic slow-mo during hitstop!
     const vfxDt = realDt * hs.vfxScale();
@@ -2337,7 +2376,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
 
     gl.uniform2f(gl.getUniformLocation(progSprite, 'uRes'), W, H);
     gl.uniform2f(gl.getUniformLocation(progSprite, 'uShake'), shakeX, shakeY);
-    gl.uniform3f(gl.getUniformLocation(progSprite, 'uZoom'), zoomFx, zoomFy, 1.0 + zoomPulse * 0.075);
+    gl.uniform3f(gl.getUniformLocation(progSprite, 'uZoom'), zoomFx, zoomFy, 1.0 + zoomPulse * 0.14);
     gl.uniform1f(gl.getUniformLocation(progSprite, 'uTint'), tint);
     gl.uniform1f(gl.getUniformLocation(progSprite, 'uGloveAlpha'), oppGloveTranslucent ? 0.38 : 1.0);
     gl.uniform2f(gl.getUniformLocation(progSprite, 'uGloveUv'), glU, glV);
@@ -2407,7 +2446,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       gl.uniform1f(gl.getUniformLocation(progBody, 'uImpactTint'), opp.impactTint);
       gl.uniform1f(gl.getUniformLocation(progBody, 'uAspect'), BODY_W / BODY_H);
 
-      gl.uniform3f(gl.getUniformLocation(progBody, 'uZoom'), zoomFx, zoomFy, 1.0 + zoomPulse * 0.075);
+      gl.uniform3f(gl.getUniformLocation(progBody, 'uZoom'), zoomFx, zoomFy, 1.0 + zoomPulse * 0.14);
       gl.uniform1f(gl.getUniformLocation(progBody, 'uAbBrace'), Math.min(1.2, Math.max(phys.mCenter, phys.mRight, phys.mLeft)));
       gl.uniform1f(gl.getUniformLocation(progBody, 'uCostalRelief'), Math.min(1.2, phys.ribDrop / 28.0 + phys.ribPitch * 0.65));
       gl.uniform1f(gl.getUniformLocation(progBody, 'uPhysActive'), 1.0);
@@ -2770,11 +2809,14 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
      [rx, ry, rsc, rsq, false, player.punchActive && !player.punchLeft && player.punchHeavy]].forEach(([gx, gy, sc, sq, isLeft, glow]) => {
       const r = activeGlove.visualR * sc;
       const side = isLeft ? 1 : -1;
+      const isPunchingGlove = player.punchActive && (isLeft === player.punchLeft);
+      const clearImpactView = isPunchingGlove && (hs.isFrozen() || hs.worldScale() < 0.78 || isLodged);
       hud.save();
+      if (clearImpactView) hud.globalAlpha = 0.20;
       hud.translate(gx, gy);
       hud.scale(1 + sq * 0.12, 1 - sq * 0.10);
       // Buried-in-skin contact occlusion ring when fist sinks & lodges deep into soft abdomen!
-      if (sq > 0.05) {
+      if (sq > 0.05 && !clearImpactView) {
         const lodgeBoost = isLodged ? 1.18 : 1.0;
         const pocketG = hud.createRadialGradient(0, -r * 0.06, r * 0.52, 0, 0, r * 1.44 * lodgeBoost);
         pocketG.addColorStop(0, isLodged ? 'rgba(24, 6, 16, 0.84)' : 'rgba(32, 12, 22, 0.72)');
@@ -2809,6 +2851,19 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       hud.beginPath(); hud.ellipse(-r * 0.28, -r * 0.30, r * 0.36, r * 0.22, -0.45, 0, Math.PI * 2); hud.fill();
       hud.restore();
     });
+
+    // Dramatic Spotlight Vignette during Hitstop Freeze & Slow-Mo Appreciation!
+    const foc = hs.focusStrength();
+    if (foc > 0.04) {
+      hud.save();
+      const vg = hud.createRadialGradient(zoomFx, zoomFy, 175, 640, 360, 740);
+      vg.addColorStop(0, 'rgba(0, 0, 0, 0.0)');
+      vg.addColorStop(0.58, `rgba(6, 4, 16, ${0.14 * foc})`);
+      vg.addColorStop(1, `rgba(4, 2, 12, ${0.46 * foc})`);
+      hud.fillStyle = vg;
+      hud.fillRect(-20, -20, W + 40, H + 40);
+      hud.restore();
+    }
 
     // Subtle Creed Fatigue / Hurt Tunnel Vignette
     if (fatNow > 0.35 || player.realignActive) {

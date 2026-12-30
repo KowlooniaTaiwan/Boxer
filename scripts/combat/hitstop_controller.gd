@@ -9,17 +9,19 @@ extends Node
 ## - 0.14s Hitstop Input Buffer so rapid combos never eat player clicks
 
 const TIERS: Dictionary = {
-	"guard_light": { "freeze": 0.032, "ramp_from": 1.00, "ramp_dur": 0.00, "tremor": 3.0, "flash": 0.000, "col": Color(0.55, 0.85, 1.0) },
-	"guard_heavy": { "freeze": 0.062, "ramp_from": 0.55, "ramp_dur": 0.08, "tremor": 5.2, "flash": 0.000, "col": Color(0.55, 0.85, 1.0) },
-	"light":       { "freeze": 0.044, "ramp_from": 0.72, "ramp_dur": 0.06, "tremor": 4.2, "flash": 0.000, "col": Color(1.0, 0.92, 0.70) },
-	"heavy_head":  { "freeze": 0.105, "ramp_from": 0.28, "ramp_dur": 0.15, "tremor": 8.2, "flash": 0.020, "col": Color(1.0, 0.55, 0.70) },
-	"heavy_body":  { "freeze": 0.135, "ramp_from": 0.20, "ramp_dur": 0.20, "tremor": 9.6, "flash": 0.024, "col": Color(1.0, 0.76, 0.28) },
-	"liver_hit":   { "freeze": 0.058, "ramp_from": 0.65, "ramp_dur": 0.08, "tremor": 5.0, "flash": 0.000, "col": Color(1.0, 0.25, 0.28) },
-	"liver_erupt": { "freeze": 0.185, "ramp_from": 0.14, "ramp_dur": 0.30, "tremor": 11.5, "flash": 0.044, "col": Color(1.0, 0.18, 0.24) },
-	"counter":     { "freeze": 0.165, "ramp_from": 0.16, "ramp_dur": 0.26, "tremor": 10.5, "flash": 0.038, "col": Color(1.0, 0.90, 0.25) },
-	"ko":          { "freeze": 0.240, "ramp_from": 0.10, "ramp_dur": 0.45, "tremor": 12.0, "flash": 0.052, "col": Color(1.0, 0.96, 0.85) },
+	"guard_light": { "freeze": 0.045, "ramp_from": 0.85, "ramp_dur": 0.05, "tremor": 3.2, "flash": 0.000, "col": Color(0.55, 0.85, 1.0) },
+	"guard_heavy": { "freeze": 0.115, "ramp_from": 0.42, "ramp_dur": 0.18, "tremor": 5.5, "flash": 0.000, "col": Color(0.55, 0.85, 1.0) },
+	"light":       { "freeze": 0.078, "ramp_from": 0.45, "ramp_dur": 0.15, "tremor": 4.5, "flash": 0.000, "col": Color(1.0, 0.92, 0.70) },
+	"heavy_head":  { "freeze": 0.220, "ramp_from": 0.18, "ramp_dur": 0.46, "tremor": 7.5, "flash": 0.022, "col": Color(1.0, 0.55, 0.70) },
+	"heavy_body":  { "freeze": 0.260, "ramp_from": 0.15, "ramp_dur": 0.58, "tremor": 8.4, "flash": 0.026, "col": Color(1.0, 0.76, 0.28) },
+	"uppercut":    { "freeze": 0.285, "ramp_from": 0.14, "ramp_dur": 0.64, "tremor": 9.0, "flash": 0.032, "col": Color(1.0, 0.67, 0.20) },
+	"liver_hit":   { "freeze": 0.105, "ramp_from": 0.38, "ramp_dur": 0.18, "tremor": 5.2, "flash": 0.000, "col": Color(1.0, 0.25, 0.28) },
+	"liver_erupt": { "freeze": 0.320, "ramp_from": 0.12, "ramp_dur": 0.75, "tremor": 10.5, "flash": 0.044, "col": Color(1.0, 0.18, 0.24) },
+	"counter":     { "freeze": 0.300, "ramp_from": 0.14, "ramp_dur": 0.68, "tremor": 9.8, "flash": 0.038, "col": Color(1.0, 0.90, 0.25) },
+	"ko":          { "freeze": 0.380, "ramp_from": 0.10, "ramp_dur": 0.85, "tremor": 11.0, "flash": 0.052, "col": Color(1.0, 0.96, 0.85) },
 }
 
+var hitstop_scale: float = 1.0
 var freeze_timer: float = 0.0
 var freeze_duration: float = 0.0
 var ramp_timer: float = 0.0
@@ -51,12 +53,13 @@ func reset() -> void:
 
 func trigger(tier_name: String) -> void:
 	var cfg: Dictionary = TIERS.get(tier_name, TIERS["light"])
-	var f_dur: float = float(cfg["freeze"])
+	var f_dur: float = float(cfg["freeze"]) * hitstop_scale
+	var r_dur: float = float(cfg["ramp_dur"]) * hitstop_scale
 	if f_dur >= freeze_timer:
 		freeze_timer = f_dur
 		freeze_duration = f_dur
 		ramp_from = float(cfg["ramp_from"])
-		ramp_duration = float(cfg["ramp_dur"])
+		ramp_duration = r_dur
 		ramp_timer = ramp_duration
 		tremor_amp = float(cfg["tremor"])
 		var fl: float = float(cfg["flash"])
@@ -69,7 +72,7 @@ func buffer_punch(target_pos: Vector2, is_heavy: bool) -> void:
 	_has_buffered_punch = true
 	_buffered_pos = target_pos
 	_buffered_heavy = is_heavy
-	_buffer_ttl = 0.22
+	_buffer_ttl = 0.42
 
 func has_buffered_punch() -> bool:
 	return _has_buffered_punch and _buffer_ttl > 0.0
@@ -101,7 +104,9 @@ func get_victim_tremor_offset() -> Vector2:
 	if freeze_timer <= 0.0 or freeze_duration <= 0.0 or tremor_amp <= 0.0:
 		return Vector2.ZERO
 	var ratio := clampf(freeze_timer / freeze_duration, 0.0, 1.0)
-	var amp := tremor_amp * ratio
+	if ratio <= 0.70:
+		return Vector2.ZERO
+	var amp := tremor_amp * ((ratio - 0.70) / 0.30)
 	return Vector2(sin(_tremor_phase * 95.0) * amp, cos(_tremor_phase * 118.0) * amp * 0.55)
 
 func get_impact_frame_alpha() -> float:

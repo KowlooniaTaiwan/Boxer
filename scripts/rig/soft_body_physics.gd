@@ -200,13 +200,12 @@ func reset() -> void:
 	_has_prev_head = false
 
 func apply_abdominal_impulse(uv: Vector2, punch_dir: Vector2, is_heavy: bool, softness_mult: float = 1.0, foot_mult: float = 1.0, pressure_mult: float = 1.0) -> void:
-	# 3D Cylindrical Normal-Projected Impulse:
-	# Each node on the curved 3D abdomen receives inward radial penetration along -N(alpha, v)
-	# modulated by the 3D dot product between incoming punch direction and the curved body surface!
-	var radius_u := (0.195 if is_heavy else 0.142) * softness_mult * foot_mult
-	var radius_v := (0.092 if is_heavy else 0.068) * softness_mult * foot_mult
-	var imp_z := -(28.0 if is_heavy else 16.5) * softness_mult * pressure_mult
-	var imp_xy := (165.0 if is_heavy else 95.0) * softness_mult * pressure_mult
+	# Invisible Thick Blunt-Rod / Piston Impact: wide flat-headed core (dist <= 0.52) drives deep
+	# into the soft abdomen — ~35% body thickness on Jabs, up to 50% (1/2) body thickness on Heavy/Uppercut!
+	var radius_u := (0.225 if is_heavy else 0.168) * softness_mult * foot_mult
+	var radius_v := (0.108 if is_heavy else 0.082) * softness_mult * foot_mult
+	var imp_z := -(46.0 if is_heavy else 28.0) * softness_mult * pressure_mult
+	var imp_xy := (210.0 if is_heavy else 128.0) * softness_mult * pressure_mult
 	var p3 := Vector3(punch_dir.x * 0.85, punch_dir.y * 0.35, -0.85).normalized()
 
 	for iy in range(1, NY - 1):
@@ -220,23 +219,24 @@ func apply_abdominal_impulse(uv: Vector2, punch_dir: Vector2, is_heavy: bool, so
 			var nv := (pv - uv.y) / radius_v
 			var d2 := nu * nu + nv * nv
 			if d2 < 1.0:
-				var w := pow(cos(sqrt(d2) * PI * 0.5), 1.35)
+				var dist := sqrt(d2)
+				var w := 1.0 if dist <= 0.52 else cos(((dist - 0.52) / 0.48) * PI * 0.5)
+				w = w * w
 				var cid := _comp[idx]
 				var nx := _node_nx[idx]
 				var nz := _node_nz[idx]
-				var align := clampf(-(p3.x * nx + p3.z * nz), 0.35, 1.15)
-				var z_mod := (1.0 - core_tension * 0.52) if cid == COMP_ABS else (0.78 if cid == COMP_LIVER else 1.05)
+				var align := clampf(-(p3.x * nx + p3.z * nz), 0.45, 1.20)
+				var z_mod := (1.0 - core_tension * 0.42) if cid == COMP_ABS else (0.85 if cid == COMP_LIVER else 1.15)
 				var lat_mod := _node_lat[idx]
-				# Project inward sink along curved 3D normal: deep Z on front belly, inward silhouette carve on flanks!
 				vz[idx] += imp_z * w * z_mod * align
-				vx[idx] += (-nx * absf(imp_z) * 5.2 * (0.35 + 0.65 * lat_mod) + punch_dir.x * imp_xy * lat_mod * 0.45) * w * align
+				dz[idx] = maxf(-_node_max_z[idx] * 1.25, dz[idx] + (imp_z * 0.024) * w * z_mod * align)
+				vx[idx] += (-nx * absf(imp_z) * 5.6 * (0.35 + 0.65 * lat_mod) + punch_dir.x * imp_xy * lat_mod * 0.45) * w * align
 				vy[idx] += punch_dir.y * imp_xy * w * (0.35 + 0.65 * lat_mod)
 
 func apply_lodge_hold(uv: Vector2, hold_strength: float, foot_mult: float, dt: float) -> void:
-	# Creed-style Phantom Melee flesh-lodge: while the glove remains embedded inside the
-	# 3D abdomen before retracting, it actively holds the soft tissue pocket depressed!
-	var radius_u := 0.145 * foot_mult
-	var radius_v := 0.072 * foot_mult
+	# Creed-style Phantom Melee flesh-lodge: holds thick-rod 50%-thickness pocket depressed!
+	var radius_u := 0.175 * foot_mult
+	var radius_v := 0.088 * foot_mult
 	for iy in range(1, NY - 1):
 		for ix in range(NX):
 			var idx := iy * NX + ix
@@ -246,8 +246,10 @@ func apply_lodge_hold(uv: Vector2, hold_strength: float, foot_mult: float, dt: f
 			var nv := (_node_v[idx] - uv.y) / radius_v
 			var d2 := nu * nu + nv * nv
 			if d2 < 1.0:
-				var w := pow(cos(sqrt(d2) * PI * 0.5), 1.4)
-				var target_z := -1.45 * hold_strength * w
+				var dist := sqrt(d2)
+				var w := 1.0 if dist <= 0.50 else cos(((dist - 0.50) / 0.50) * PI * 0.5)
+				w = w * w
+				var target_z := -2.35 * hold_strength * w
 				if dz[idx] > target_z:
 					vz[idx] += (target_z - dz[idx]) * 48.0 * dt
 					dz[idx] = maxf(-_node_max_z[idx], dz[idx] + (target_z - dz[idx]) * minf(1.0, 14.0 * dt))
