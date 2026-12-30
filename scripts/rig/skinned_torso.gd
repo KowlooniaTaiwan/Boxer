@@ -328,18 +328,7 @@ func deform_uv_to_local(u: float, v: float) -> Vector2:
 			var rl := Vector2(x - piv_l.x, y - piv_l.y).rotated(ang_l)
 			x = piv_l.x + rl.x; y = piv_l.y + rl.y
 
-	# 2. Anti-Turtle Rigid Head Rotation ONLY (strictly zero downward sink into shoulders!)
-	var w_head_rigid := 1.0 - smoothstep(0.435, 0.475, v)
-	if w_head_rigid > 0.001:
-		var nx := (0.48 - 0.5) * BODY_W
-		var ny := (0.465 - 0.5) * BODY_H
-		var proc_head_rot_keep := 1.0 - head_swap_active * 0.85
-		var h_lift := clampf(head_dip, -14.0, 0.0) * (1.0 - head_swap_active * 0.5)
-		var rel_h := Vector2(x - nx, y - ny).rotated(head_rot * proc_head_rot_keep * w_head_rigid)
-		x = nx + rel_h.x
-		y = ny + rel_h.y + h_lift * w_head_rigid
-
-	# 3. Pure Rigid Whole-Body Rotation (uniform angle across entire sprite -> zero mesh stretch!)
+	# 2. Head, Neck & Torso are 100% WELDED as ONE single rigid solid piece (zero face warp, zero neck detachment!)
 	var body_rot := clampf(torso_rot * 0.65, -0.18, 0.18)
 	if absf(body_rot) > 0.0005:
 		var rel_r := Vector2(x - lumbar_pivot.x, y - lumbar_pivot.y).rotated(body_rot)

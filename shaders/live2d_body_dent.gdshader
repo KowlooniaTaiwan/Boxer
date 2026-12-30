@@ -153,11 +153,12 @@ void fragment() {
 		discard;
 	}
 
-	// 3. Seamless facial expression overlay + autonomic pallor/flush physiology layer
+	// 3. Seamless facial expression overlay (ZERO UV scaling/shifting -> zero face distortion!)
 	vec2 fuv = (uv - face_rect.xy) / face_rect.zw;
 	if (fuv.x > 0.0 && fuv.x < 1.0 && fuv.y > 0.0 && fuv.y < 1.0) {
 		if (!head_swapped && face_blend > 0.01) {
-			vec4 fcol = texture(face_tex, clamp(fuv + face_tremor, vec2(0.0), vec2(1.0)));
+			vec4 fcol = texture(face_tex, clamp(fuv, vec2(0.0), vec2(1.0)));
+			fcol.rgb *= face_var_tint;
 			col.rgb = mix(col.rgb, fcol.rgb, clamp(fcol.a * face_blend, 0.0, 1.0));
 		}
 		float fmask = sin(fuv.x * 3.1415926) * sin(fuv.y * 3.1415926);
