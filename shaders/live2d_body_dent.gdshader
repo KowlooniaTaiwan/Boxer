@@ -11,7 +11,7 @@ uniform sampler2D face_tex : filter_linear;
 uniform sampler2D phys_field : filter_linear; // Live 13x9 SoftBodyPhysics (dx, dy, dz) heightfield!
 uniform float phys_active = 0.0;
 uniform float face_blend : hint_range(0.0, 1.0) = 0.0;
-uniform vec4 face_rect = vec4(0.34259, 0.23090, 0.25463, 0.17361);
+uniform vec4 face_rect = vec4(0.26157, 0.15278, 0.41667, 0.28646);
 uniform float face_pallor : hint_range(0.0, 1.0) = 0.0;  // Vagal shock / nausea sudden pallor!
 uniform float face_flush : hint_range(0.0, 1.0) = 0.0;   // Hypoxia / panting cheek flush!
 uniform vec2 face_tremor = vec2(0.0);                    // Micro eye/expression tremor on low lucidity!
