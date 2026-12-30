@@ -127,8 +127,9 @@ func _process(_delta: float) -> bool:
 	_assert_true(rig.torso.get_max_dent_depth() > 20.0, "Rule 5 Phase 1 (0.04s): Soft abdomen absorbs deep crater (depth=%.1fpx)" % rig.torso.get_max_dent_depth())
 	_assert_true(rig.torso.get_ribcage_drop_px() < 0.5, "Rule 5 Phase 1 (0.04s): Rigid ribcage stays steady by inertia (drop=%.2fpx)" % rig.torso.get_ribcage_drop_px())
 	rig.torso._process(0.05) # Trigger Phase 2 (0.09s > 0.07s)
-	rig.torso._process(0.08) # Let abdominal contraction pull the rigid ribcage down
-	_assert_true(rig.torso.get_ribcage_drop_px() > 15.0, "Rule 5 Phase 2 (0.17s): Abdominal contraction pulls rigid ribcage down (drop=%.1fpx)" % rig.torso.get_ribcage_drop_px())
+	for _p2 in range(6): # 0.096s of real 60fps Newtonian ribcage acceleration
+		rig.torso._process(0.016)
+	_assert_true(rig.torso.get_ribcage_drop_px() > 15.0, "Rule 5 Phase 2 (0.18s): Abdominal contraction pulls rigid ribcage down (drop=%.1fpx)" % rig.torso.get_ribcage_drop_px())
 
 	# 9. Selective Sakuga Hitstop Gate: Tiered freeze, tremor, time-scale ramp & input buffer!
 	var hs: HitstopController = _arena.hitstop
@@ -148,6 +149,21 @@ func _process(_delta: float) -> bool:
 	_assert_true(not buf_p.is_empty() and bool(buf_p["is_heavy"]), "0.14s Hitstop Input Buffer preserves and fires queued combo punch")
 	hs.trigger("liver_erupt")
 	_assert_true(hs.get_impact_frame_alpha() > 0.9, "Liver eruption triggers Sakuga Impact Frame flash")
+
+	# 10. Real 13x9 Soft-Body Mass-Spring-Pressure Abdomen & 2-Link Twintail Physics Gate!
+	var sb: SoftBodyPhysics = rig.torso.phys
+	_assert_true(sb != null, "SoftBodyPhysics 13x9 mass-spring solver initialized on SkinnedTorso")
+	sb.reset()
+	sb.apply_abdominal_impulse(Vector2(0.50, 0.76), Vector2(0.0, -1.0), true, 1.05)
+	for _f in range(6): # 0.096s of real mass-spring wave propagation
+		sb.step(0.016, Vector2.ZERO)
+	_assert_true(sb.get_max_depth_z() > 0.35, "Soft-body abdomen caves deeply inward (-Z=%.2f)" % sb.get_max_depth_z())
+	_assert_true(sb.get_max_bulge_z() > 0.01, "Hydrostatic internal pressure creates volume-preserving outward bulge (+Z=%.3f)" % sb.get_max_bulge_z())
+	_assert_true(sb.get_boundary_wave_energy() > 0.05, "Real spring wave propagates to ribcage/pelvis boundary (energy=%.3f)" % sb.get_boundary_wave_energy())
+	sb.apply_hair_impulse(8.5, -7.6)
+	for _h in range(4):
+		sb.step(0.016, Vector2.ZERO)
+	_assert_true(absf(sb.hair_r_ang1) > 0.05 and absf(sb.hair_r_ang2) > 0.05, "2-Link twintail hair responds dynamically to impact impulse (ang1=%.2f, ang2=%.2f)" % [sb.hair_r_ang1, sb.hair_r_ang2])
 
 	if _failures == 0:
 		print("=== ALL VERIFICATION CHECKS PASSED ===")

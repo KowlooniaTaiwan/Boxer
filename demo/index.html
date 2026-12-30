@@ -137,6 +137,8 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
     varying vec2 vUv;
     uniform sampler2D uBaseTex;
     uniform sampler2D uFaceTex;
+    uniform sampler2D uPhysField; // Live 13x9 SoftBodyPhysics (dx, dy, dz) heightfield!
+    uniform float uPhysActive;
     uniform float uFaceBlend;
     uniform vec4 uFaceRect;
     uniform float uImpactTint;
@@ -202,6 +204,21 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
             }
           }
         }
+      }
+
+      // Live 13x9 Soft-Body Mass-Spring Heightfield Normal & Depth Lighting!
+      if (uPhysActive > 0.5 && vUv.x > 0.24 && vUv.x < 0.76 && vUv.y > 0.675 && vUv.y < 0.875) {
+        vec2 puv = vec2((vUv.x - 0.24) / 0.52, (vUv.y - 0.675) / 0.20);
+        vec2 texel = vec2(1.0 / 12.0, 1.0 / 8.0);
+        float zC = (texture2D(uPhysField, puv).b - 0.5) * 2.9;
+        float zL = (texture2D(uPhysField, clamp(puv - vec2(texel.x, 0.0), 0.0, 1.0)).b - 0.5) * 2.9;
+        float zR = (texture2D(uPhysField, clamp(puv + vec2(texel.x, 0.0), 0.0, 1.0)).b - 0.5) * 2.9;
+        float zU = (texture2D(uPhysField, clamp(puv - vec2(0.0, texel.y), 0.0, 1.0)).b - 0.5) * 2.9;
+        float zD = (texture2D(uPhysField, clamp(puv + vec2(0.0, texel.y), 0.0, 1.0)).b - 0.5) * 2.9;
+        vec2 grad = vec2(zR - zL, zD - zU);
+        normalOff += grad * 1.15;
+        dentDepth += max(0.0, -zC) * 0.78;
+        uv += grad * vec2(0.008, 0.006);
       }
 
       vec4 col = texture2D(uBaseTex, clamp(uv, 0.0, 1.0));
@@ -385,6 +402,241 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
   }
   assetKeys.forEach(k => loadTex(k, SPRITES_DATA[k]));
 
+  // Live 13x9 Soft-Body Mass-Spring-Pressure Physics Solver + Newtonian Rigid Ribcage + 2-Link Twintails!
+  const PHYS_NX = 13, PHYS_NY = 9;
+  const PHYS_N = PHYS_NX * PHYS_NY;
+  const physPixels = new Uint8Array(PHYS_N * 4);
+  for (let i = 0; i < PHYS_N; i++) {
+    physPixels[i * 4] = 128; physPixels[i * 4 + 1] = 128; physPixels[i * 4 + 2] = 128; physPixels[i * 4 + 3] = 255;
+  }
+  const physTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, physTex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, PHYS_NX, PHYS_NY, 0, gl.RGBA, gl.UNSIGNED_BYTE, physPixels);
+
+  const phys = {
+    NX: PHYS_NX, NY: PHYS_NY,
+    U_MIN: 0.24, U_MAX: 0.76, V_MIN: 0.675, V_MAX: 0.875,
+    K_RESTORE: 46.0, K_NEIGHBOR: 165.0, K_PRESSURE: 0.42, DAMPING: 3.8,
+    MAX_DISP_XY: 34.0, MAX_DISP_Z: 1.45,
+    dx: new Float32Array(PHYS_N), dy: new Float32Array(PHYS_N), dz: new Float32Array(PHYS_N),
+    vx: new Float32Array(PHYS_N), vy: new Float32Array(PHYS_N), vz: new Float32Array(PHYS_N),
+    fx: new Float32Array(PHYS_N), fy: new Float32Array(PHYS_N), fz: new Float32Array(PHYS_N),
+    ribDrop: 0, ribVDrop: 0, ribPitch: 0, ribVPitch: 0, ribRoll: 0, ribVRoll: 0,
+    pelTilt: 0, pelVTilt: 0,
+    mCenter: 0, mRight: 0, mLeft: 0, mPitch: 0, mPelvis: 0, mHold: 0,
+    hairRAng1: 0, hairRVel1: 0, hairRAng2: 0, hairRVel2: 0,
+    hairLAng1: 0, hairLVel1: 0, hairLAng2: 0, hairLVel2: 0,
+    prevHeadX: 0, prevHeadY: 0, prevHeadVx: 0, prevHeadVy: 0, hasPrevHead: false,
+    reset() {
+      this.dx.fill(0); this.dy.fill(0); this.dz.fill(0);
+      this.vx.fill(0); this.vy.fill(0); this.vz.fill(0);
+      this.ribDrop = 0; this.ribVDrop = 0; this.ribPitch = 0; this.ribVPitch = 0;
+      this.ribRoll = 0; this.ribVRoll = 0; this.pelTilt = 0; this.pelVTilt = 0;
+      this.mCenter = 0; this.mRight = 0; this.mLeft = 0; this.mPitch = 0; this.mPelvis = 0; this.mHold = 0;
+      this.hairRAng1 = 0; this.hairRVel1 = 0; this.hairRAng2 = 0; this.hairRVel2 = 0;
+      this.hairLAng1 = 0; this.hairLVel1 = 0; this.hairLAng2 = 0; this.hairLVel2 = 0;
+      this.hasPrevHead = false;
+    },
+    applyAbdominalImpulse(u, v, dirX, dirY, isHeavy, softMult = 1.0) {
+      const rU = (isHeavy ? 0.145 : 0.105) * softMult;
+      const rV = (isHeavy ? 0.072 : 0.054) * softMult;
+      const impZ = -(isHeavy ? 11.5 : 7.2) * softMult;
+      const impXY = (isHeavy ? 290.0 : 185.0) * softMult;
+      for (let iy = 1; iy < this.NY - 1; iy++) {
+        const pv = this.V_MIN + (this.V_MAX - this.V_MIN) * (iy / (this.NY - 1));
+        for (let ix = 0; ix < this.NX; ix++) {
+          const pu = this.U_MIN + (this.U_MAX - this.U_MIN) * (ix / (this.NX - 1));
+          const nu = (pu - u) / rU, nv = (pv - v) / rV;
+          const d2 = nu * nu + nv * nv;
+          if (d2 < 1.0) {
+            const w = Math.pow(Math.cos(Math.sqrt(d2) * Math.PI * 0.5), 1.4);
+            const idx = iy * this.NX + ix;
+            this.vz[idx] += impZ * w;
+            this.vx[idx] += dirX * impXY * w;
+            this.vy[idx] += dirY * impXY * w;
+          }
+        }
+      }
+    },
+    applyMuscleReflex(center, rightF, leftF, pitch, pel, holdS) {
+      this.mCenter = Math.max(this.mCenter, center);
+      this.mRight = Math.max(this.mRight, rightF);
+      this.mLeft = Math.max(this.mLeft, leftF);
+      this.mPitch = pitch;
+      this.mPelvis = Math.max(this.mPelvis, pel);
+      this.mHold = Math.max(this.mHold, holdS);
+    },
+    applyHairImpulse(impR, impL) {
+      this.hairRVel1 += impR; this.hairRVel2 += impR * 1.35;
+      this.hairLVel1 += impL; this.hairLVel2 += impL * 1.35;
+    },
+    step(delta, headX, headY) {
+      const dt = Math.min(delta, 0.033);
+      if (dt <= 0.0001) return;
+      const subDt = dt * 0.5;
+      for (let s = 0; s < 2; s++) {
+        this._stepAbdomen(subDt);
+        this._stepRibcageAndPelvis(subDt);
+      }
+      this._stepTwintails(dt, headX, headY);
+    },
+    _stepAbdomen(dt) {
+      let totalInZ = 0, active = 0;
+      for (let iy = 1; iy < this.NY - 1; iy++) {
+        const row = iy * this.NX;
+        for (let ix = 0; ix < this.NX; ix++) {
+          const z = this.dz[row + ix];
+          if (z < 0) totalInZ += -z;
+          active++;
+        }
+      }
+      const pressureZ = (totalInZ / Math.max(active, 1)) * this.K_PRESSURE * 195.0;
+      this.fx.fill(0); this.fy.fill(0); this.fz.fill(0);
+      for (let iy = 1; iy < this.NY - 1; iy++) {
+        const row = iy * this.NX;
+        const edgeSoft = Math.sin((iy / (this.NY - 1)) * Math.PI);
+        for (let ix = 0; ix < this.NX; ix++) {
+          const i = row + ix;
+          let fx = -this.K_RESTORE * this.dx[i] - this.DAMPING * this.vx[i];
+          let fy = -this.K_RESTORE * this.dy[i] - this.DAMPING * this.vy[i];
+          let fz = -this.K_RESTORE * this.dz[i] - this.DAMPING * this.vz[i];
+          if (this.dz[i] > -0.25) {
+            fz += pressureZ * edgeSoft;
+            const uRel = (ix / (this.NX - 1)) - 0.5;
+            fx += uRel * pressureZ * 2.2 * edgeSoft;
+          }
+          let sdx = 0, sdy = 0, sdz = 0, wSum = 0;
+          for (let oy = -1; oy <= 1; oy++) {
+            const ny = iy + oy;
+            if (ny < 0 || ny >= this.NY) continue;
+            for (let ox = -1; ox <= 1; ox++) {
+              if (ox === 0 && oy === 0) continue;
+              const nx = ix + ox;
+              if (nx < 0 || nx >= this.NX) continue;
+              const w = (ox === 0 || oy === 0) ? 1.0 : 0.5;
+              const ni = ny * this.NX + nx;
+              sdx += (this.dx[ni] - this.dx[i]) * w;
+              sdy += (this.dy[ni] - this.dy[i]) * w;
+              sdz += (this.dz[ni] - this.dz[i]) * w;
+              wSum += w;
+            }
+          }
+          if (wSum > 0) {
+            const invW = this.K_NEIGHBOR / wSum;
+            fx += sdx * invW; fy += sdy * invW; fz += sdz * invW;
+          }
+          this.fx[i] = fx; this.fy[i] = fy; this.fz[i] = fz;
+        }
+      }
+      for (let iy = 1; iy < this.NY - 1; iy++) {
+        const row = iy * this.NX;
+        for (let ix = 0; ix < this.NX; ix++) {
+          const i = row + ix;
+          this.vx[i] += this.fx[i] * dt;
+          this.vy[i] += this.fy[i] * dt;
+          this.vz[i] += this.fz[i] * dt;
+          this.dx[i] = Math.max(-this.MAX_DISP_XY, Math.min(this.MAX_DISP_XY, this.dx[i] + this.vx[i] * dt));
+          this.dy[i] = Math.max(-this.MAX_DISP_XY, Math.min(this.MAX_DISP_XY, this.dy[i] + this.vy[i] * dt));
+          this.dz[i] = Math.max(-this.MAX_DISP_Z, Math.min(0.65, this.dz[i] + this.vz[i] * dt));
+        }
+      }
+    },
+    _stepRibcageAndPelvis(dt) {
+      if (this.mHold > 0) this.mHold = Math.max(0, this.mHold - dt);
+      else {
+        const dec = Math.min(1, dt * 4.5);
+        this.mCenter += (0 - this.mCenter) * dec;
+        this.mRight += (0 - this.mRight) * dec;
+        this.mLeft += (0 - this.mLeft) * dec;
+        this.mPitch += (0 - this.mPitch) * dec;
+        this.mPelvis += (0 - this.mPelvis) * dec;
+      }
+      let avgC = 0, avgR = 0, avgL = 0;
+      for (let iy = 1; iy < this.NY - 1; iy++) {
+        const row = iy * this.NX;
+        for (let ix = 0; ix < this.NX; ix++) {
+          const zIn = Math.max(0, -this.dz[row + ix]);
+          if (ix < 4) avgR += zIn;
+          else if (ix >= this.NX - 4) avgL += zIn;
+          else avgC += zIn;
+        }
+      }
+      avgC /= (this.NY - 2) * (this.NX - 8);
+      avgR /= (this.NY - 2) * 4;
+      avgL /= (this.NY - 2) * 4;
+
+      const tDrop = (this.mCenter * 32.0 + (this.mRight + this.mLeft) * 14.0) + avgC * 18.0;
+      this.ribVDrop += (((tDrop - this.ribDrop) * 240.0 - this.ribVDrop * 22.0) / 1.7) * dt;
+      this.ribDrop = Math.max(-8, Math.min(48, this.ribDrop + this.ribVDrop * dt));
+
+      const tPitch = this.mPitch + avgC * 0.35;
+      this.ribVPitch += (((tPitch - this.ribPitch) * 140.0 - this.ribVPitch * 19.0) / 2.2) * dt;
+      this.ribPitch = Math.max(-0.30, Math.min(1.05, this.ribPitch + this.ribVPitch * dt));
+
+      const tRoll = Math.max(-0.22, Math.min(0.22, (this.mLeft - this.mRight) * 0.21 + (avgL - avgR) * 0.12));
+      this.ribVRoll += (((tRoll - this.ribRoll) * 150.0 - this.ribVRoll * 18.0) / 2.0) * dt;
+      this.ribRoll = Math.max(-0.24, Math.min(0.24, this.ribRoll + this.ribVRoll * dt));
+
+      const tPel = this.mPelvis + avgC * 0.22;
+      this.pelVTilt += (((tPel - this.pelTilt) * 155.0 - this.pelVTilt * 20.0) / 2.1) * dt;
+      this.pelTilt = Math.max(0, Math.min(1.05, this.pelTilt + this.pelVTilt * dt));
+    },
+    _stepTwintails(dt, headX, headY) {
+      let ax = 0, ay = 0;
+      if (this.hasPrevHead) {
+        const inv = 1 / Math.max(dt, 0.008);
+        const vx = (headX - this.prevHeadX) * inv, vy = (headY - this.prevHeadY) * inv;
+        ax = (vx - this.prevHeadVx) * inv; ay = (vy - this.prevHeadVy) * inv;
+        const mag = Math.hypot(ax, ay);
+        if (mag > 2400) { ax *= 2400 / mag; ay *= 2400 / mag; }
+        this.prevHeadVx = vx; this.prevHeadVy = vy;
+      } else {
+        this.hasPrevHead = true; this.prevHeadVx = 0; this.prevHeadVy = 0;
+      }
+      this.prevHeadX = headX; this.prevHeadY = headY;
+      const extR = -ax * 0.0038 + ay * 0.0022;
+      const extL = -ax * 0.0038 - ay * 0.0022;
+
+      this.hairRVel1 += (-62.0 * this.hairRAng1 - 5.2 * this.hairRVel1 + extR) * dt;
+      this.hairRAng1 = Math.max(-0.55, Math.min(0.55, this.hairRAng1 + this.hairRVel1 * dt));
+      this.hairRVel2 += (-44.0 * (this.hairRAng2 - this.hairRAng1 * 1.15) - 4.0 * this.hairRVel2 + extR * 1.2) * dt;
+      this.hairRAng2 = Math.max(-0.78, Math.min(0.78, this.hairRAng2 + this.hairRVel2 * dt));
+
+      this.hairLVel1 += (-62.0 * this.hairLAng1 - 5.2 * this.hairLVel1 + extL) * dt;
+      this.hairLAng1 = Math.max(-0.55, Math.min(0.55, this.hairLAng1 + this.hairLVel1 * dt));
+      this.hairLVel2 += (-44.0 * (this.hairLAng2 - this.hairLAng1 * 1.15) - 4.0 * this.hairLVel2 + extL * 1.2) * dt;
+      this.hairLAng2 = Math.max(-0.78, Math.min(0.78, this.hairLAng2 + this.hairLVel2 * dt));
+    },
+    sampleDisp(u, v) {
+      if (u < this.U_MIN || u > this.U_MAX || v < this.V_MIN || v > this.V_MAX) return [0, 0, 0];
+      const gx = Math.max(0, Math.min(this.NX - 1.001, ((u - this.U_MIN) / (this.U_MAX - this.U_MIN)) * (this.NX - 1)));
+      const gy = Math.max(0, Math.min(this.NY - 1.001, ((v - this.V_MIN) / (this.V_MAX - this.V_MIN)) * (this.NY - 1)));
+      const x0 = gx | 0, y0 = gy | 0;
+      const x1 = Math.min(x0 + 1, this.NX - 1), y1 = Math.min(y0 + 1, this.NY - 1);
+      const fx = gx - x0, fy = gy - y0;
+      const i00 = y0 * this.NX + x0, i10 = y0 * this.NX + x1, i01 = y1 * this.NX + x0, i11 = y1 * this.NX + x1;
+      const ox = (this.dx[i00]*(1-fx) + this.dx[i10]*fx)*(1-fy) + (this.dx[i01]*(1-fx) + this.dx[i11]*fx)*fy;
+      const oy = (this.dy[i00]*(1-fx) + this.dy[i10]*fx)*(1-fy) + (this.dy[i01]*(1-fx) + this.dy[i11]*fx)*fy;
+      const oz = (this.dz[i00]*(1-fx) + this.dz[i10]*fx)*(1-fy) + (this.dz[i01]*(1-fx) + this.dz[i11]*fx)*fy;
+      return [ox, oy, oz];
+    },
+    uploadTexture() {
+      for (let i = 0; i < PHYS_N; i++) {
+        const p4 = i * 4;
+        physPixels[p4]     = Math.max(0, Math.min(255, Math.round((this.dx[i] / this.MAX_DISP_XY * 0.5 + 0.5) * 255)));
+        physPixels[p4 + 1] = Math.max(0, Math.min(255, Math.round((this.dy[i] / this.MAX_DISP_XY * 0.5 + 0.5) * 255)));
+        physPixels[p4 + 2] = Math.max(0, Math.min(255, Math.round((this.dz[i] / this.MAX_DISP_Z  * 0.5 + 0.5) * 255)));
+        physPixels[p4 + 3] = 255;
+      }
+      gl.bindTexture(gl.TEXTURE_2D, physTex);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, PHYS_NX, PHYS_NY, gl.RGBA, gl.UNSIGNED_BYTE, physPixels);
+    }
+  };
+
   // --- Anatomical Zones & Exact Normalized UV Coordinates on Sakura's Body (864x1152 reference) ---
   // Face patch UV rect: x=296..516 / 864, y=266..466 / 1152
   const FACE_UV_RECT = [296/864, 266/1152, 220/864, 200/1152];
@@ -545,6 +797,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       shiver: 0, impactTint: 0, arTint: 0, alTint: 0, dents: [], flushes: [], abC:0, abR:0, abL:0, ribPitch:0, pelTilt:0, tAbC:0, tAbR:0, tAbL:0, tRibPitch:0, tPelTilt:0, cHold:0, pendingC:[], teleFlash: 0
     });
     setPose('idle_balanced', 18);
+    phys.reset();
     Object.assign(player, { hp: 100, stamina: 100, isKO: false, defState: 'NEUTRAL', defTimer: 0, punchActive: false, hurtFlash: 0 });
     sparks = []; sweat = []; callouts = [];
     combo = 0; comboTimer = 0; hs.reset(); shake = 0; zoomPulse = 0; overlayMsg = '';
@@ -587,33 +840,30 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
     const cx = BODY_BASE_X + 0.50 * BODY_W;
     const lumbarX = cx, lumbarY = BODY_BASE_Y + 0.76 * BODY_H;
 
-    // Physical Ribcage drop & asymmetric lateral roll derived ONLY from soft-abdomen contraction!
-    const ribDrop = opp.abC * 32.0 + (opp.abR + opp.abL) * 14.0;
-    const ribRoll = Math.max(-0.24, Math.min(0.24, p.torsoRot + (opp.abL - opp.abR) * 0.20));
+    // Newtonian Rigid Ribcage & Pelvis state solved by SoftBodyPhysics!
+    const ribDrop = phys.ribDrop * VIEW_ZOOM;
+    const ribPitch = phys.ribPitch;
+    const ribRoll = Math.max(-0.24, Math.min(0.24, p.torsoRot + phys.ribRoll));
+    const pelTilt = phys.pelTilt;
 
     if (v >= V_PEL_TOP) {
       // === ZONE C: RIGID PELVIS (Anchored to stance; responds via posterior pelvic tilt!) ===
       const pelU = 1.0 - smoothstep(V_PEL_TOP, 0.96, v);
-      y -= opp.pelTilt * 11.0 * pelU;
-      x = cx + (x - cx) * (1.0 - opp.pelTilt * 0.048 * pelU);
+      y -= pelTilt * 11.0 * VIEW_ZOOM * pelU;
+      x = cx + (x - cx) * (1.0 - pelTilt * 0.048 * pelU);
     } else if (v > V_RIB_BOT) {
-      // === ZONE B: SOFT ABDOMINAL CAVITY (Lumbar spine only — compresses & contracts!) ===
+      // === ZONE B: REAL 13x9 MASS-SPRING SOFT ABDOMINAL CAVITY ===
       const s = Math.max(0, Math.min(1, (V_PEL_TOP - v) / (V_PEL_TOP - V_RIB_BOT)));
-      const rightW = 1.0 - smoothstep(0.32, 0.52, u);
-      const leftW = smoothstep(0.48, 0.68, u);
-      const centerW = 1.0 - Math.max(rightW, leftW) * 0.5;
-
-      const localDrop = (opp.abC * 32.0 * centerW + opp.abR * 28.0 * rightW + opp.abL * 28.0 * leftW) * s;
-      const pelPull = opp.pelTilt * 11.0 * (1.0 - s);
+      const localDrop = ribDrop * s;
+      const pelPull = pelTilt * 11.0 * VIEW_ZOOM * (1.0 - s);
       y += localDrop - pelPull;
 
-      const bellyMid = Math.sin(s * Math.PI);
-      const totC = Math.min(1.2, opp.abC * 0.7 + opp.abR * rightW + opp.abL * leftW);
-      x = cx + (x - cx) * (1.0 - totC * 0.068 * bellyMid);
-      if (totC > 0.15) {
-        x += Math.sin(tNow * 44.0 + v * 28.0) * totC * 2.2 * bellyMid;
-        y += Math.cos(tNow * 38.0 + u * 22.0) * totC * 1.4 * bellyMid;
-      }
+      // Sample real simulated 3D soft-body mass-spring displacement (dx, dy, dz)!
+      const [sdx, sdy, sdz] = phys.sampleDisp(u, v);
+      x += sdx * VIEW_ZOOM;
+      y += sdy * VIEW_ZOOM;
+      // Hydrostatic outward bulge (+dz) widens waist slightly; deep cave-in (-dz) pinches inward!
+      x = cx + (x - cx) * (1.0 + 0.065 * sdz);
 
       const ang = ribRoll * smoothstep(0, 1, s);
       const c = Math.cos(ang), sn = Math.sin(ang);
@@ -621,21 +871,34 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       x = lumbarX + dx * c - dy * sn;
       y = lumbarY + dx * sn + dy * c;
     } else {
-      // === ZONE A: RIGID RIBCAGE + HEAD + HAIR (Preserves bony cage; pulled by contracting abdomen!) ===
+      // === ZONE A: RIGID RIBCAGE + HEAD + 2-LINK SPRING-DAMPER TWINTAILS ===
       if (v > 0.44) {
         const bw = Math.sin(Math.max(0, Math.min(1, (v - 0.44) / (V_RIB_BOT - 0.44))) * Math.PI);
         x = cx + (x - cx) * (1.0 + (breathExp - 0.5) * 0.032 * bw);
         y -= breathExp * 4.5 * bw;
       }
       const ribCy = BODY_BASE_Y + 0.57 * BODY_H;
-      x = cx + (x - cx) * (1.0 + opp.ribPitch * 0.042);
-      y = ribCy + (y - ribCy) * (1.0 - opp.ribPitch * 0.055) + ribDrop;
+      x = cx + (x - cx) * (1.0 + ribPitch * 0.042);
+      y = ribCy + (y - ribCy) * (1.0 - ribPitch * 0.055) + ribDrop;
 
+      // Real 2-link spring-damper twintail hair physics driven by head acceleration!
       if (v < 0.48) {
-        const hw = 1.0 - smoothstep(0.10, 0.48, v);
-        const sideW = Math.max(1.0 - smoothstep(0.14, 0.32, u), smoothstep(0.68, 0.86, u));
-        x += Math.sin(tNow * 4.2 + v * 5.0) * 6.0 * hw * sideW;
-        y += Math.cos(tNow * 3.8 + u * 6.0) * 4.0 * hw * sideW;
+        const tipW = smoothstep(0.14, 0.46, v);
+        const rSide = 1.0 - smoothstep(0.12, 0.31, u);
+        const lSide = smoothstep(0.69, 0.88, u);
+        if (rSide > 0.01) {
+          const angR = (phys.hairRAng1 + (phys.hairRAng2 - phys.hairRAng1) * tipW) * rSide;
+          const pivX = BODY_BASE_X + 0.32 * BODY_W, pivY = BODY_BASE_Y + 0.16 * BODY_H + ribDrop;
+          const cH = Math.cos(angR), sH = Math.sin(angR);
+          const dx = x - pivX, dy = y - pivY;
+          x = pivX + dx * cH - dy * sH; y = pivY + dx * sH + dy * cH;
+        } else if (lSide > 0.01) {
+          const angL = (phys.hairLAng1 + (phys.hairLAng2 - phys.hairLAng1) * tipW) * lSide;
+          const pivX = BODY_BASE_X + 0.68 * BODY_W, pivY = BODY_BASE_Y + 0.16 * BODY_H + ribDrop;
+          const cH = Math.cos(angL), sH = Math.sin(angL);
+          const dx = x - pivX, dy = y - pivY;
+          x = pivX + dx * cH - dy * sH; y = pivY + dx * sH + dy * cH;
+        }
       }
       const headW = 1.0 - smoothstep(0.36, 0.48, v);
       if (headW > 0.001) {
@@ -768,6 +1031,15 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
         dirX, dirY, isAb: isAb ? 1 : 0, time: 0, dur: isHeavy ? 0.70 : 0.46
       });
       if (opp.dents.length > 4) opp.dents.shift();
+
+      // Inject real 3D momentum impulse into the 13x9 soft-body abdomen grid!
+      if (isAb) {
+        phys.applyAbdominalImpulse(du, dv, dirX, dirY, isHeavy, isFlank ? 1.15 : 1.05);
+      } else if (hb.zone === 'CHIN' || hb.zone === 'FACE_CENTER' || hb.zone === 'TEMPLE_LEFT' || hb.zone === 'TEMPLE_RIGHT') {
+        const hPow = isHeavy ? 8.5 : 5.0;
+        const hSign = hb.zone === 'TEMPLE_LEFT' ? -1.0 : (hb.zone === 'TEMPLE_RIGHT' ? 1.0 : 0.75);
+        phys.applyHairImpulse(hPow * hSign, hPow * hSign * (hb.zone === 'CHIN' ? -0.9 : 0.85));
+      }
 
       opp.flushes.push({ u: du, v: dv, r: isHeavy ? 0.115 : 0.082, alpha: isHeavy ? 0.85 : 0.55, age: 0 });
       if (isHeavy || isCounter) { zoomPulse = isCounter ? 1.0 : 0.82; zoomFx = gx; zoomFy = gy; }
@@ -951,6 +1223,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
           setPose('liver_agony', 16); setFace('face_agony'); opp.shiver = 1.0; queueAbContraction(0.45, 1.0, 0, 0.55, 0.40, 0.0, 1.45);
           // Secondary deep spasm dent right at the liver!
           opp.dents.push({ u: 336/864, v: 875/1152, r: 0.14, strength: 1.25, pxDepth: 34, dirX: 0.94, dirY: -0.34, isAb: 1, time: 0, dur: 0.85 }); zoomPulse = 1.0; zoomFx = 540; zoomFy = 560;
+          phys.applyAbdominalImpulse(336/864, 875/1152, 0.94, -0.34, true, 1.25);
           if (opp.dents.length > 4) opp.dents.shift();
           playPunch(0.38, 105, 25, 0.85, 0.34);
           hs.trigger('liver_erupt'); shake = 16;
@@ -1031,17 +1304,15 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       opp.pendingC[i].timer -= dt;
       if (opp.pendingC[i].timer <= 0) {
         const pc = opp.pendingC[i];
-        opp.tAbC = Math.max(opp.tAbC, pc.c); opp.tAbR = Math.max(opp.tAbR, pc.r); opp.tAbL = Math.max(opp.tAbL, pc.l);
-        opp.tRibPitch = pc.pitch; opp.tPelTilt = Math.max(opp.tPelTilt, pc.pel);
-        opp.cHold = Math.max(opp.cHold, pc.hold);
+        phys.applyMuscleReflex(pc.c, pc.r, pc.l, pc.pitch, pc.pel, pc.hold);
         opp.pendingC.splice(i, 1);
       }
     }
-    if (opp.cHold > 0) opp.cHold -= dt;
-    else { opp.tAbC = 0; opp.tAbR = 0; opp.tAbL = 0; opp.tRibPitch = 0; opp.tPelTilt = 0; }
-    const cr = Math.min(1, dt * (opp.cHold > 0 ? 18 : 7.5));
-    opp.abC += (opp.tAbC - opp.abC) * cr; opp.abR += (opp.tAbR - opp.abR) * cr; opp.abL += (opp.tAbL - opp.abL) * cr;
-    opp.ribPitch += (opp.tRibPitch - opp.ribPitch) * cr; opp.pelTilt += (opp.tPelTilt - opp.pelTilt) * cr;
+
+    // Step real 13x9 Soft-Body Mass-Spring Abdomen + Newtonian Ribcage + 2-Link Twintails!
+    const headX = opp.pose.bodyX + Math.sin(opp.pose.headRot) * 55 + Math.sin(opp.pose.torsoRot + phys.ribRoll) * 90;
+    const headY = opp.pose.bodyY + phys.ribDrop + opp.pose.headDip;
+    phys.step(dt, headX, headY);
 
     for (let i = opp.dents.length - 1; i >= 0; i--) {
       opp.dents[i].time += dt;
@@ -1178,8 +1449,9 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       gl.uniform1f(gl.getUniformLocation(progBody, 'uAspect'), BODY_W / BODY_H);
 
       gl.uniform3f(gl.getUniformLocation(progBody, 'uZoom'), zoomFx, zoomFy, 1.0 + zoomPulse * 0.075);
-      gl.uniform1f(gl.getUniformLocation(progBody, 'uAbBrace'), Math.min(1.2, Math.max(opp.abC, opp.abR, opp.abL)));
-      gl.uniform1f(gl.getUniformLocation(progBody, 'uCostalRelief'), Math.min(1.2, opp.abC + opp.ribPitch * 0.65));
+      gl.uniform1f(gl.getUniformLocation(progBody, 'uAbBrace'), Math.min(1.2, Math.max(phys.mCenter, phys.mRight, phys.mLeft)));
+      gl.uniform1f(gl.getUniformLocation(progBody, 'uCostalRelief'), Math.min(1.2, phys.ribDrop / 28.0 + phys.ribPitch * 0.65));
+      gl.uniform1f(gl.getUniformLocation(progBody, 'uPhysActive'), 1.0);
 
       const dFlat = new Float32Array(16), mFlat = new Float32Array(16);
       for (let i = 0; i < Math.min(4, opp.dents.length); i++) {
@@ -1204,6 +1476,9 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, textures[opp.faceName] || textures.face_winded);
       gl.uniform1i(gl.getUniformLocation(progBody, 'uFaceTex'), 1);
+      gl.activeTexture(gl.TEXTURE2);
+      phys.uploadTexture();
+      gl.uniform1i(gl.getUniformLocation(progBody, 'uPhysField'), 2);
 
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bufIdx);
       gl.drawElements(gl.TRIANGLES, idxArray.length, gl.UNSIGNED_SHORT, 0);

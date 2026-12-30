@@ -1,13 +1,11 @@
 class_name SkinnedTorso
 extends Node2D
 
-## Live2D-grade 3-Zone Biomechanical Torso Mesh (enforces RIGGING_RULES.md Rule 5):
-##   Zone A (v <= 0.695): RIGID RIBCAGE (preserves bony cage shape; pitches, rolls & drops ONLY via abdominal contraction!)
-##   Zone B (0.695 < v < 0.855): SOFT ABDOMINAL CAVITY (no ribcage, lumbar spine only — absorbs impact craters & contracts!)
-##   Zone C (v >= 0.855): RIGID PELVIS (anchored to stance; responds via posterior pelvic tilt, NOT fake whole-body drop!)
-## Implements Two-Phase Inertial Coupling:
-##   Phase 1 (0..0.07s): Soft abdomen caves in deeply while ribcage & pelvis hold still by inertia.
-##   Phase 2 (0.07s+):   Abdominal muscles contract, pulling the rigid ribcage & pelvis together around the lumbar spine!
+## Live2D-grade 3-Zone Biomechanical Torso Mesh powered by REAL 2D/2.5D SoftBodyPhysics:
+##   Zone A (v <= 0.695): RIGID RIBCAGE with real Newtonian mass & inertia (SoftBodyPhysics)
+##   Zone B (0.695 < v < 0.855): REAL 13x9 MASS-SPRING-PRESSURE SOFT ABDOMEN (real wave reflection & hydrostatic bulge!)
+##   Zone C (v >= 0.855): RIGID PELVIS anchored to stance with spring-damper posterior tilt
+##   Hair (v < 0.48): REAL 2-link spring-damper twintails driven by head acceleration!
 
 const GX := 28
 const GY := 38
@@ -15,11 +13,14 @@ const BODY_W := 540.0
 const BODY_H := 720.0
 const BODY_ASPECT := BODY_W / BODY_H
 
-const V_RIB_BOTTOM := 0.695    # Costal arch (bottom of rigid ribcage)
-const V_PELVIS_TOP := 0.855    # Top of pelvis / boxing shorts gold waistband
+const V_RIB_BOTTOM := 0.695
+const V_PELVIS_TOP := 0.855
 
 var mesh_poly: Polygon2D
 var shader_mat: ShaderMaterial
+var phys: SoftBodyPhysics
+var _phys_img: Image
+var _phys_tex: ImageTexture
 
 var tex_body: Texture2D
 var face_textures: Dictionary = {}
@@ -31,22 +32,7 @@ var head_dip: float = 0.0
 var breath_exp: float = 0.5
 var anim_time: float = 0.0
 
-# 3-Zone Biomechanical Contraction State (smoothly driven by Phase-2 delayed muscle contraction!)
-var ab_contract_center: float = 0.0
-var ab_contract_right: float = 0.0  # Liver side (screen-left, u < 0.5)
-var ab_contract_left: float = 0.0   # Spleen side (screen-right, u > 0.5)
-var ribcage_pitch: float = 0.0      # Forward pitch of rigid ribcage around lumbar spine
-var pelvis_tilt: float = 0.0        # Posterior pelvic tilt (waistband curls inward/upward)
-
-# Target contraction values (updated after 0.07s inertial delay!)
-var _tgt_contract_center: float = 0.0
-var _tgt_contract_right: float = 0.0
-var _tgt_contract_left: float = 0.0
-var _tgt_ribcage_pitch: float = 0.0
-var _tgt_pelvis_tilt: float = 0.0
-var _contraction_hold_timer: float = 0.0
-
-# Phase-1 -> Phase-2 delayed inertial triggers: [{ "timer": float, "center": float, "right": float, "left": float, "pitch": float, "pelvis": float, "hold": float }]
+# Phase-1 -> Phase-2 delayed muscle reflex triggers (for neurological pain reflex!)
 var _pending_contractions: Array[Dictionary] = []
 
 var face_blend: float = 0.0
@@ -59,6 +45,10 @@ var _base_uvs: PackedVector2Array = PackedVector2Array()
 var _verts: PackedVector2Array = PackedVector2Array()
 
 func _ready() -> void:
+	phys = SoftBodyPhysics.new()
+	_phys_img = Image.create(SoftBodyPhysics.NX, SoftBodyPhysics.NY, false, Image.FORMAT_RGBA8)
+	phys.write_heightfield_rgba(_phys_img)
+	_phys_tex = ImageTexture.create_from_image(_phys_img)
 	_load_textures()
 	_build_mesh()
 
@@ -80,6 +70,8 @@ func _build_mesh() -> void:
 		shader_mat = ShaderMaterial.new()
 		shader_mat.shader = sh
 		shader_mat.set_shader_parameter("body_aspect", BODY_ASPECT)
+		shader_mat.set_shader_parameter("phys_field", _phys_tex)
+		shader_mat.set_shader_parameter("phys_active", 1.0)
 		if face_textures.has("winded"):
 			shader_mat.set_shader_parameter("face_tex", face_textures["winded"])
 		mesh_poly.material = shader_mat
@@ -122,17 +114,8 @@ func clear_dents() -> void:
 	active_dents.clear()
 	flush_marks.clear()
 	_pending_contractions.clear()
-	ab_contract_center = 0.0
-	ab_contract_right = 0.0
-	ab_contract_left = 0.0
-	ribcage_pitch = 0.0
-	pelvis_tilt = 0.0
-	_tgt_contract_center = 0.0
-	_tgt_contract_right = 0.0
-	_tgt_contract_left = 0.0
-	_tgt_ribcage_pitch = 0.0
-	_tgt_pelvis_tilt = 0.0
-	_contraction_hold_timer = 0.0
+	if phys != null:
+		phys.reset()
 	impact_tint = 0.0
 	_sync_shader_uniforms()
 
@@ -143,7 +126,6 @@ func screen_to_uv(global_pt: Vector2) -> Vector2:
 	return Vector2(u, v)
 
 func queue_abdominal_contraction(center: float, right_flank: float, left_flank: float, pitch: float, p_tilt: float, delay_s: float = 0.07, hold_s: float = 0.42) -> void:
-	# Phase 1 holds ribcage & pelvis steady for delay_s (0.07s) while soft belly absorbs impact!
 	_pending_contractions.append({
 		"timer": delay_s,
 		"center": center,
@@ -159,12 +141,16 @@ func apply_dent(global_hit_pos: Vector2, is_heavy: bool, punch_dir_global: Vecto
 	var dir := punch_dir_global.normalized() if punch_dir_global.length_squared() > 0.01 else Vector2(0.5 - uv.x, -0.35).normalized()
 	var is_ab := 1.0 if (uv.y > V_RIB_BOTTOM - 0.04 and uv.y < V_PELVIS_TOP + 0.04) else 0.0
 
+	# Inject REAL 3D momentum impulse into the 13x9 SoftBodyPhysics mass-spring grid!
+	if phys != null and is_ab > 0.5:
+		phys.apply_abdominal_impulse(uv, dir, is_heavy, softness)
+
 	active_dents.append({
 		"u": uv.x,
 		"v": uv.y,
 		"r": (0.125 if is_heavy else 0.092) * clampf(softness, 0.6, 1.3),
-		"strength": (1.20 if is_heavy else 0.80) * clampf(softness, 0.6, 1.3),
-		"px_depth": (29.5 if is_heavy else 18.0) * softness,
+		"strength": (1.15 if is_heavy else 0.78) * clampf(softness, 0.6, 1.3),
+		"px_depth": (28.0 if is_heavy else 17.5) * softness,
 		"dir_x": dir.x,
 		"dir_y": dir.y,
 		"is_ab": is_ab,
@@ -191,11 +177,12 @@ func get_max_dent_depth() -> float:
 	var best := 0.0
 	for d in active_dents:
 		best = maxf(best, absf(_dent_env(d)) * float(d["px_depth"]))
+	if phys != null:
+		best = maxf(best, phys.get_max_depth_z() * 32.0)
 	return best
 
 func get_ribcage_drop_px() -> float:
-	# Derived physically from how much the soft abdominal cavity contracted!
-	return ab_contract_center * 32.0 + (ab_contract_right + ab_contract_left) * 14.0
+	return phys.rib_drop if phys != null else 0.0
 
 func _dent_env(d: Dictionary) -> float:
 	var t := float(d["time"])
@@ -211,40 +198,36 @@ func deform_uv_to_local(u: float, v: float) -> Vector2:
 	var x := (u - 0.5) * BODY_W
 	var y := (v - 0.5) * BODY_H
 
-	var rib_drop := get_ribcage_drop_px()
-	var rib_roll := clampf(torso_rot + (ab_contract_left - ab_contract_right) * 0.20, -0.24, 0.24)
+	var rib_drop := phys.rib_drop if phys != null else 0.0
+	var rib_pitch := phys.rib_pitch if phys != null else 0.0
+	var rib_roll := clampf(torso_rot + (phys.rib_roll if phys != null else 0.0), -0.24, 0.24)
+	var pel_tilt := phys.pel_tilt if phys != null else 0.0
 	var lumbar_pivot := Vector2(0.0, (0.76 - 0.5) * BODY_H)
 
 	# === ZONE C: RIGID PELVIS (v >= 0.855) ===
 	if v >= V_PELVIS_TOP:
 		var pel_u := 1.0 - smoothstep(V_PELVIS_TOP, 0.96, v)
-		y -= pelvis_tilt * 11.0 * pel_u
-		x *= (1.0 - pelvis_tilt * 0.048 * pel_u)
-	# === ZONE B: SOFT ABDOMINAL CAVITY (0.695 < v < 0.855) ===
+		y -= pel_tilt * 11.0 * pel_u
+		x *= (1.0 - pel_tilt * 0.048 * pel_u)
+	# === ZONE B: REAL 13x9 MASS-SPRING SOFT ABDOMEN (0.695 < v < 0.855) ===
 	elif v > V_RIB_BOTTOM:
 		var s := clampf((V_PELVIS_TOP - v) / (V_PELVIS_TOP - V_RIB_BOTTOM), 0.0, 1.0)
-		var right_w := 1.0 - smoothstep(0.32, 0.52, u)
-		var left_w := smoothstep(0.48, 0.68, u)
-		var center_w := 1.0 - maxf(right_w, left_w) * 0.5
-
-		var local_drop := (ab_contract_center * 32.0 * center_w + ab_contract_right * 28.0 * right_w + ab_contract_left * 28.0 * left_w) * s
-		var pel_pull := pelvis_tilt * 11.0 * (1.0 - s)
+		var local_drop := rib_drop * s
+		var pel_pull := pel_tilt * 11.0 * (1.0 - s)
 		y += local_drop - pel_pull
 
-		var belly_mid := sin(s * PI)
-		var total_c := clampf(ab_contract_center * 0.7 + ab_contract_right * right_w + ab_contract_left * left_w, 0.0, 1.2)
-		x *= (1.0 - total_c * 0.068 * belly_mid)
-
-		# Post-hit abdominal muscle spasm micro-tremor during contraction!
-		if total_c > 0.15:
-			var spasm := sin(anim_time * 44.0 + v * 28.0) * total_c * 2.2 * belly_mid
-			x += spasm
-			y += cos(anim_time * 38.0 + u * 22.0) * total_c * 1.4 * belly_mid
+		# Sample real simulated 3D soft-body mass-spring displacement (dx, dy, dz)!
+		if phys != null:
+			var disp := phys.sample_displacement(u, v)
+			x += disp.x
+			y += disp.y
+			# Hydrostatic outward bulge (+dz) widens waist slightly; deep cave-in (-dz) pinches inward!
+			x += (x * 0.065) * disp.z
 
 		var rel := Vector2(x - lumbar_pivot.x, y - lumbar_pivot.y).rotated(rib_roll * smoothstep(0.0, 1.0, s))
 		x = lumbar_pivot.x + rel.x
 		y = lumbar_pivot.y + rel.y
-	# === ZONE A: RIGID RIBCAGE + HEAD + HAIR (v <= 0.695) ===
+	# === ZONE A: RIGID RIBCAGE + HEAD + REAL SPRING-DAMPER TWINTAILS (v <= 0.695) ===
 	else:
 		if v > 0.44:
 			var bw := sin(clampf((v - 0.44) / (V_RIB_BOTTOM - 0.44), 0.0, 1.0) * PI)
@@ -252,15 +235,25 @@ func deform_uv_to_local(u: float, v: float) -> Vector2:
 			y -= breath_exp * 4.5 * bw
 
 		var rib_center_y := (0.57 - 0.5) * BODY_H
-		x *= (1.0 + ribcage_pitch * 0.042)
-		y = rib_center_y + (y - rib_center_y) * (1.0 - ribcage_pitch * 0.055)
+		x *= (1.0 + rib_pitch * 0.042)
+		y = rib_center_y + (y - rib_center_y) * (1.0 - rib_pitch * 0.055)
 		y += rib_drop
 
-		if v < 0.48:
-			var hw := 1.0 - smoothstep(0.10, 0.48, v)
-			var side_w := maxf(1.0 - smoothstep(0.14, 0.32, u), smoothstep(0.68, 0.86, u))
-			x += sin(anim_time * 4.2 + v * 5.0) * 6.0 * hw * side_w
-			y += cos(anim_time * 3.8 + u * 6.0) * 4.0 * hw * side_w
+		# REAL 2-Link Spring-Damper Twintail Hair Physics (driven by head acceleration!)
+		if v < 0.48 and phys != null:
+			var tip_w := smoothstep(0.14, 0.46, v)
+			var r_side := 1.0 - smoothstep(0.12, 0.31, u)
+			var l_side := smoothstep(0.69, 0.88, u)
+			if r_side > 0.01:
+				var ang_r := lerpf(phys.hair_r_ang1, phys.hair_r_ang2, tip_w) * r_side
+				var piv_r := Vector2((0.32 - 0.5) * BODY_W, (0.16 - 0.5) * BODY_H + rib_drop)
+				var rr := Vector2(x - piv_r.x, y - piv_r.y).rotated(ang_r)
+				x = piv_r.x + rr.x; y = piv_r.y + rr.y
+			elif l_side > 0.01:
+				var ang_l := lerpf(phys.hair_l_ang1, phys.hair_l_ang2, tip_w) * l_side
+				var piv_l := Vector2((0.68 - 0.5) * BODY_W, (0.16 - 0.5) * BODY_H + rib_drop)
+				var rl := Vector2(x - piv_l.x, y - piv_l.y).rotated(ang_l)
+				x = piv_l.x + rl.x; y = piv_l.y + rl.y
 
 		var head_w := 1.0 - smoothstep(0.36, 0.48, v)
 		if head_w > 0.001:
@@ -274,9 +267,9 @@ func deform_uv_to_local(u: float, v: float) -> Vector2:
 		x = lumbar_pivot.x + rel_r.x
 		y = lumbar_pivot.y + rel_r.y
 
-	# === SOFT-BODY ANISOTROPIC INDENTATION + CLOTHING-EDGE COUPLING (Crop-Top Hem & Gold Waistband!) ===
-	var zone_softness := 1.0 if (v > V_RIB_BOTTOM - 0.01 and v < V_PELVIS_TOP + 0.01) else (
-		0.58 if (v > V_RIB_BOTTOM - 0.045 and v < V_PELVIS_TOP + 0.045) else 0.34
+	# Clothing-edge & fine anisotropic crater vertex coupling
+	var zone_softness := 0.55 if (v > V_RIB_BOTTOM - 0.01 and v < V_PELVIS_TOP + 0.01) else (
+		0.48 if (v > V_RIB_BOTTOM - 0.045 and v < V_PELVIS_TOP + 0.045) else 0.28
 	)
 	for d in active_dents:
 		var env := _dent_env(d)
@@ -284,21 +277,15 @@ func deform_uv_to_local(u: float, v: float) -> Vector2:
 			continue
 		var du := (u - float(d["u"])) * BODY_ASPECT
 		var dv := v - float(d["v"])
-		# Anisotropic glove-shaped pocket (wider horizontally across knuckles!)
 		var aniso_dist := sqrt((du / 1.22) * (du / 1.22) + (dv / 0.86) * (dv / 0.86))
 		var r := float(d["r"])
 		var px_depth := float(d["px_depth"]) * env * zone_softness
 		if aniso_dist < r:
 			var w := pow(cos((aniso_dist / r) * PI * 0.5), 1.5)
-			var rx := -(du / maxf(aniso_dist, 0.001)) * px_depth * 0.40 * w
-			var ry := -(dv / maxf(aniso_dist, 0.001)) * px_depth * 0.40 * w
+			var rx := -(du / maxf(aniso_dist, 0.001)) * px_depth * 0.36 * w
+			var ry := -(dv / maxf(aniso_dist, 0.001)) * px_depth * 0.36 * w
 			x += float(d["dir_x"]) * px_depth * w + rx
 			y += float(d["dir_y"]) * px_depth * w + ry
-		elif aniso_dist < r * 1.75:
-			var rim_u := (aniso_dist - r) / (r * 0.75)
-			var bulge := sin(rim_u * PI) * 0.34 * px_depth
-			x += (du / maxf(aniso_dist, 0.001)) * bulge
-			y += (dv / maxf(aniso_dist, 0.001)) * bulge
 
 	return Vector2(x, y)
 
@@ -314,10 +301,15 @@ func update_mesh() -> void:
 func _sync_shader_uniforms() -> void:
 	if shader_mat == null:
 		return
+	if phys != null and _phys_img != null and _phys_tex != null:
+		phys.write_heightfield_rgba(_phys_img)
+		_phys_tex.update(_phys_img)
+		shader_mat.set_shader_parameter("phys_field", _phys_tex)
+		shader_mat.set_shader_parameter("phys_active", 1.0)
 	shader_mat.set_shader_parameter("impact_tint", impact_tint)
-	var brace := clampf(maxf(ab_contract_center, maxf(ab_contract_right, ab_contract_left)), 0.0, 1.2)
+	var brace := clampf(maxf(phys.muscle_center_drive, maxf(phys.muscle_right_drive, phys.muscle_left_drive)) if phys != null else 0.0, 0.0, 1.2)
 	shader_mat.set_shader_parameter("ab_brace", brace)
-	shader_mat.set_shader_parameter("costal_relief", clampf(ab_contract_center + ribcage_pitch * 0.65, 0.0, 1.2))
+	shader_mat.set_shader_parameter("costal_relief", clampf((phys.rib_drop / 32.0) + (phys.rib_pitch * 0.55) if phys != null else 0.0, 0.0, 1.2))
 	for i in range(4):
 		var key := "dent%d" % i
 		var mkey := "dent_meta%d" % i
@@ -352,29 +344,13 @@ func _process(delta: float) -> void:
 		_pending_contractions[i]["timer"] = float(_pending_contractions[i]["timer"]) - delta
 		if float(_pending_contractions[i]["timer"]) <= 0.0:
 			var pc := _pending_contractions[i]
-			_tgt_contract_center = maxf(_tgt_contract_center, float(pc["center"]))
-			_tgt_contract_right = maxf(_tgt_contract_right, float(pc["right"]))
-			_tgt_contract_left = maxf(_tgt_contract_left, float(pc["left"]))
-			_tgt_ribcage_pitch = float(pc["pitch"])
-			_tgt_pelvis_tilt = maxf(_tgt_pelvis_tilt, float(pc["pelvis"]))
-			_contraction_hold_timer = maxf(_contraction_hold_timer, float(pc["hold"]))
+			if phys != null:
+				phys.apply_muscle_reflex(float(pc["center"]), float(pc["right"]), float(pc["left"]), float(pc["pitch"]), float(pc["pelvis"]), float(pc["hold"]))
 			_pending_contractions.remove_at(i)
 
-	if _contraction_hold_timer > 0.0:
-		_contraction_hold_timer -= delta
-	else:
-		_tgt_contract_center = 0.0
-		_tgt_contract_right = 0.0
-		_tgt_contract_left = 0.0
-		_tgt_ribcage_pitch = 0.0
-		_tgt_pelvis_tilt = 0.0
-
-	var c_rate := clampf(delta * (18.0 if _contraction_hold_timer > 0.0 else 7.5), 0.0, 1.0)
-	ab_contract_center = lerpf(ab_contract_center, _tgt_contract_center, c_rate)
-	ab_contract_right = lerpf(ab_contract_right, _tgt_contract_right, c_rate)
-	ab_contract_left = lerpf(ab_contract_left, _tgt_contract_left, c_rate)
-	ribcage_pitch = lerpf(ribcage_pitch, _tgt_ribcage_pitch, c_rate)
-	pelvis_tilt = lerpf(pelvis_tilt, _tgt_pelvis_tilt, c_rate)
+	if phys != null:
+		var head_local := Vector2(sin(head_rot) * 45.0, phys.rib_drop + head_dip)
+		phys.step(delta, head_local)
 
 	for i in range(active_dents.size() - 1, -1, -1):
 		active_dents[i]["time"] = float(active_dents[i]["time"]) + delta

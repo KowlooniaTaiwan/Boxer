@@ -155,6 +155,10 @@ func trigger_zone_impact(zone_id: int, global_hit_pos: Vector2 = Vector2.ZERO, i
 			BodyZone.ZoneId.SPLEEN_FLANK:
 				# Left oblique contracts -> ribcage folds asymmetrically LEFT toward left hip!
 				torso.queue_abdominal_contraction(0.18 * p_mult, 0.0, 0.85 * p_mult, 0.22 * p_mult, 0.18 * p_mult, 0.07, 0.46)
+			BodyZone.ZoneId.CHIN, BodyZone.ZoneId.FACE_CENTER, BodyZone.ZoneId.TEMPLE_LEFT, BodyZone.ZoneId.TEMPLE_RIGHT:
+				if torso.phys != null:
+					var h_imp := 7.5 if is_heavy else 4.5
+					torso.phys.apply_hair_impulse(h_imp, -h_imp)
 
 func trigger_telegraph_flash(local_pos: Vector2, color: Color = Color(1.0, 0.88, 0.22)) -> void:
 	_telegraph_pos = local_pos

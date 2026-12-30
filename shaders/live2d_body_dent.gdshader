@@ -8,6 +8,8 @@ shader_type canvas_item;
 // 5. Seamless Live2D facial expression blending
 
 uniform sampler2D face_tex : filter_linear;
+uniform sampler2D phys_field : filter_linear; // Live 13x9 SoftBodyPhysics (dx, dy, dz) heightfield!
+uniform float phys_active = 0.0;
 uniform float face_blend : hint_range(0.0, 1.0) = 0.0;
 uniform vec4 face_rect = vec4(0.34259, 0.23090, 0.25463, 0.17361);
 uniform float impact_tint : hint_range(0.0, 1.0) = 0.0;
@@ -114,6 +116,22 @@ void fragment() {
 	apply_dent_detail(dent1, dent_meta1, UV, uv, normal_off, dent_depth, fold_shade);
 	apply_dent_detail(dent2, dent_meta2, UV, uv, normal_off, dent_depth, fold_shade);
 	apply_dent_detail(dent3, dent_meta3, UV, uv, normal_off, dent_depth, fold_shade);
+
+	// Live 13x9 Soft-Body Mass-Spring Heightfield Normal & Depth Lighting!
+	if (phys_active > 0.5 && UV.x > 0.24 && UV.x < 0.76 && UV.y > 0.675 && UV.y < 0.875) {
+		vec2 puv = vec2((UV.x - 0.24) / 0.52, (UV.y - 0.675) / 0.20);
+		vec2 texel = vec2(1.0 / 12.0, 1.0 / 8.0);
+		float z_c = (texture(phys_field, puv).b - 0.5) * 2.9;
+		float z_l = (texture(phys_field, clamp(puv - vec2(texel.x, 0.0), vec2(0.0), vec2(1.0))).b - 0.5) * 2.9;
+		float z_r = (texture(phys_field, clamp(puv + vec2(texel.x, 0.0), vec2(0.0), vec2(1.0))).b - 0.5) * 2.9;
+		float z_u = (texture(phys_field, clamp(puv - vec2(0.0, texel.y), vec2(0.0), vec2(1.0))).b - 0.5) * 2.9;
+		float z_d = (texture(phys_field, clamp(puv + vec2(0.0, texel.y), vec2(0.0), vec2(1.0))).b - 0.5) * 2.9;
+		vec2 grad = vec2(z_r - z_l, z_d - z_u);
+		// Real physical wave slope & hydrostatic outward bulge (+z_c) vs deep cave-in (-z_c)!
+		normal_off += grad * 1.15;
+		dent_depth += max(0.0, -z_c) * 0.78;
+		uv += grad * vec2(0.008, 0.006);
+	}
 
 	vec4 col = texture(TEXTURE, clamp(uv, vec2(0.0), vec2(1.0)));
 	if (col.a < 0.02) {
