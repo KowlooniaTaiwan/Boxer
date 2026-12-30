@@ -443,7 +443,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
         chestSwapMask = clamp(ccol.a * uChestBlend, 0.0, 1.0);
         col.rgb = mix(col.rgb, ccol.rgb, chestSwapMask);
       }
-      float procAbKeep = 1.0 - max(abSwapMask, chestSwapMask) * 0.80;
+      float procAbKeep = 1.0 - max(abSwapMask, chestSwapMask);
 
       // Dynamic 3D Forward-Lean Ribcage Overhang AO & Soft Rectus Abdominis Relief (zero hard paper crease!)
       if (uv.y > 0.64 && uv.y < 0.88) {
@@ -1384,7 +1384,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       opp.abAnimFrame = 'f1';
       // In scaled world dt (~0.16x during slow-mo), 0.032s = ~0.18s real time -> F1 (dig-in) smoothly swaps to F2 (peak deep pocket) inside slow-mo!
       opp.abAnimF1Dur = isHeavy ? 0.032 : 0.026;
-      opp.abAnimF2Dur = isHeavy ? 0.72 : 0.48;
+      opp.abAnimF2Dur = isHeavy ? 1.05 : 0.72;
     }
   }
   function triggerHeadAngle(name, dur = 0.48) {
@@ -1537,8 +1537,8 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       }
     }
 
-    // 4. Volume-preserving soft-tissue abdomen (dampened when Whole-Abdomen Manga Swap is active!)
-    const mangaAbKeep = 1.0 - (opp.abAnimZone ? opp.abAnimBlend * 0.85 : 0.0);
+    // 4. Volume-preserving soft-tissue abdomen (100% disabled while Whole-Abdomen Manga Swap is active!)
+    const mangaAbKeep = 1.0 - (opp.abAnimZone ? opp.abAnimBlend : 0.0);
     if (wBelly > 0.005) {
       const volBulge = Math.max(0, ribDrop / (42 * VIEW_ZOOM)) * 0.034 * wBelly * mangaAbKeep;
       x = cx + (x - cx) * (1.0 + volBulge);
@@ -2596,12 +2596,14 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       gl.uniform3f(gl.getUniformLocation(progBody, 'uZoom'), 640, 360, 1.0);
       gl.uniform1f(gl.getUniformLocation(progBody, 'uAbBrace'), Math.min(1.2, Math.max(phys.mCenter, phys.mRight, phys.mLeft)));
       gl.uniform1f(gl.getUniformLocation(progBody, 'uCostalRelief'), Math.min(1.2, phys.ribDrop / 28.0 + phys.ribPitch * 0.65));
-      gl.uniform1f(gl.getUniformLocation(progBody, 'uPhysActive'), 1.0);
+      // Pure 2D Hand-Drawn Fighting-Manga Abdomen: disable procedural 3D crater shader on abdomen!
+      gl.uniform1f(gl.getUniformLocation(progBody, 'uPhysActive'), 0.0);
 
       const dFlat = new Float32Array(16), mFlat = new Float32Array(16);
       for (let i = 0; i < Math.min(4, opp.dents.length); i++) {
         const d = opp.dents[i];
-        dFlat[i*4] = d.u; dFlat[i*4+1] = d.v; dFlat[i*4+2] = d.r; dFlat[i*4+3] = dentEnv(d) * d.strength;
+        dFlat[i*4] = d.u; dFlat[i*4+1] = d.v; dFlat[i*4+2] = d.r;
+        dFlat[i*4+3] = d.isAb ? 0.0 : (dentEnv(d) * d.strength);
         mFlat[i*4] = d.dirX; mFlat[i*4+1] = d.dirY; mFlat[i*4+2] = Math.min(1, d.time / Math.max(0.01, d.dur)); mFlat[i*4+3] = d.isAb || 0;
       }
       gl.uniform4fv(gl.getUniformLocation(progBody, 'uDents'), dFlat);

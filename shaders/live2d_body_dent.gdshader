@@ -204,7 +204,7 @@ void fragment() {
 		chest_swap_mask = clamp(ccol.a * chest_blend, 0.0, 1.0);
 		col.rgb = mix(col.rgb, ccol.rgb, chest_swap_mask);
 	}
-	float proc_ab_keep = 1.0 - max(ab_swap_mask, chest_swap_mask) * 0.80;
+	float proc_ab_keep = 1.0 - max(ab_swap_mask, chest_swap_mask);
 
 	// Dynamic Abdominal Micro-Anatomy (Real Inverted-V Costal Arch Bony Ledge + Rectus Abdominis Brace!)
 	if (uv.y > 0.65 && uv.y < 0.87) {
