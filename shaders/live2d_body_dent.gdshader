@@ -9,12 +9,15 @@ shader_type canvas_item;
 
 uniform sampler2D face_tex : filter_linear;
 uniform sampler2D ab_tex : filter_linear;
+uniform sampler2D head_angle_tex : filter_linear;
 uniform sampler2D phys_field : filter_linear; // Live 13x9 SoftBodyPhysics (dx, dy, dz) heightfield!
 uniform float phys_active = 0.0;
 uniform float face_blend : hint_range(0.0, 1.0) = 0.0;
 uniform vec4 face_rect = vec4(0.26157, 0.15278, 0.41667, 0.28646);
 uniform float ab_blend : hint_range(0.0, 1.0) = 0.0;
 uniform vec4 ab_rect = vec4(0.28009, 0.60590, 0.43981, 0.32986);
+uniform float head_angle_blend : hint_range(0.0, 1.0) = 0.0;
+uniform vec4 head_angle_rect = vec4(0.03704, 0.01736, 0.92593, 0.46875);
 uniform float face_pallor : hint_range(0.0, 1.0) = 0.0;  // Vagal shock / nausea sudden pallor!
 uniform float face_flush : hint_range(0.0, 1.0) = 0.0;   // Hypoxia / panting cheek flush!
 uniform vec2 face_tremor = vec2(0.0);                    // Micro eye/expression tremor on low lucidity!
@@ -60,9 +63,10 @@ void apply_dent_detail(vec4 d, vec4 meta, vec2 base_uv, inout vec2 uv, inout vec
 			vec2 dir = dist > 0.0005 ? (aniso / dist) : vec2(0.0);
 			float slope = sin(q * 3.1415926) * d.w;
 			normal_off += dir * (slope * 0.85);
-			// Gentle depth parallax (no harsh origami UV pinching)
-			vec2 drag = meta.xy * (0.006 * profile * d.w);
-			uv += (vec2(dir.x / body_aspect, dir.y) * (0.0085 * profile * d.w) - drag);
+			// Gentle depth parallax on soft tissue only (rigid bony skull NEVER warps!)
+			float soft_uv_mask = smoothstep(0.43, 0.50, base_uv.y);
+			vec2 drag = meta.xy * (0.006 * profile * d.w * soft_uv_mask);
+			uv += (vec2(dir.x / body_aspect, dir.y) * (0.0085 * profile * d.w) - drag) * soft_uv_mask;
 		}
 		// Plush volume-preserving torus lip around sunken fist (no radial paper folds!)
 		if (dist > r * 0.68 && dist < r * 1.72) {
@@ -146,6 +150,17 @@ void fragment() {
 	}
 
 	vec4 col = texture(TEXTURE, clamp(uv, vec2(0.0), vec2(1.0)));
+
+	// Full-Head 3D-Angle Redrawn Keyframe Swap (replaces RGB+Alpha above collarbone seam so zero double-head!)
+	vec2 huv = (UV - head_angle_rect.xy) / head_angle_rect.zw;
+	bool head_swapped = false;
+	if (head_angle_blend > 0.01 && huv.x > 0.0 && huv.x < 1.0 && huv.y > 0.0 && huv.y < 1.0) {
+		vec4 hcol = texture(head_angle_tex, huv);
+		float h_seam = 1.0 - smoothstep(0.90, 1.0, huv.y);
+		float h_w = clamp(head_angle_blend * h_seam, 0.0, 1.0);
+		col = mix(col, hcol, h_w);
+		head_swapped = (h_w > 0.5);
+	}
 	if (col.a < 0.02) {
 		discard;
 	}
@@ -153,7 +168,7 @@ void fragment() {
 	// Seamless facial expression overlay + autonomic pallor/flush/eye-tremor physiology layer!
 	vec2 fuv = (uv - face_rect.xy) / face_rect.zw;
 	if (fuv.x > 0.0 && fuv.x < 1.0 && fuv.y > 0.0 && fuv.y < 1.0) {
-		if (face_blend > 0.01) {
+		if (!head_swapped && face_blend > 0.01) {
 			vec4 fcol = texture(face_tex, clamp(fuv + face_tremor, vec2(0.0), vec2(1.0)));
 			col.rgb = mix(col.rgb, fcol.rgb, clamp(fcol.a * face_blend, 0.0, 1.0));
 		}

@@ -25,6 +25,7 @@ var _phys_tex: ImageTexture
 var tex_body: Texture2D
 var face_textures: Dictionary = {}
 var ab_textures: Dictionary = {}
+var head_angle_textures: Dictionary = {}
 
 # Pose inputs from BishoujoRig
 var torso_rot: float = 0.0
@@ -46,6 +47,12 @@ var ab_anim_timer: float = 0.0
 var ab_anim_f1_dur: float = 0.26
 var ab_anim_f2_dur: float = 0.72
 var ab_anim_blend: float = 0.0
+
+# Redrawn 3D-Angle Head Keyframe swap state (rigid skull + true 3D perspective!)
+var head_angle_name: String = ""
+var head_angle_timer: float = 0.0
+var head_angle_dur: float = 0.48
+var head_angle_blend: float = 0.0
 
 var active_dents: Array[Dictionary] = []
 var flush_marks: Array[Dictionary] = []
@@ -79,6 +86,8 @@ func _load_textures() -> void:
 		for f in ["f1", "f2"]:
 			var k := "%s_%s" % [z, f]
 			ab_textures[k] = load("res://assets/sprites/sakura_ab_%s.png" % k)
+	for hk in ["head_up", "head_turn_left", "head_turn_right", "head_down_exhale", "head_down_gag", "head_down_shock"]:
+		head_angle_textures[hk] = load("res://assets/sprites/sakura_%s.png" % hk)
 
 func _build_mesh() -> void:
 	mesh_poly = Polygon2D.new()
@@ -97,6 +106,8 @@ func _build_mesh() -> void:
 			shader_mat.set_shader_parameter("face_tex", face_textures["winded"])
 		if ab_textures.has("solar_f1"):
 			shader_mat.set_shader_parameter("ab_tex", ab_textures["solar_f1"])
+		if head_angle_textures.has("head_up"):
+			shader_mat.set_shader_parameter("head_angle_tex", head_angle_textures["head_up"])
 		mesh_poly.material = shader_mat
 
 	var tex_size := tex_body.get_size() if tex_body != null else Vector2(864.0, 1152.0)
@@ -149,6 +160,17 @@ func trigger_ab_manga_anim(zone_key: String, is_heavy: bool = false, start_at_f2
 		ab_anim_f2_dur = 0.85 if is_heavy else 0.58
 	_sync_shader_uniforms()
 
+func trigger_head_angle(angle_key: String, dur: float = 0.48) -> void:
+	if angle_key == "" or not head_angle_textures.has(angle_key):
+		head_angle_name = ""
+		head_angle_blend = 0.0
+		return
+	head_angle_name = angle_key
+	head_angle_timer = 0.0
+	head_angle_dur = dur
+	head_angle_blend = 1.0
+	_sync_shader_uniforms()
+
 func clear_dents() -> void:
 	active_dents.clear()
 	flush_marks.clear()
@@ -157,6 +179,9 @@ func clear_dents() -> void:
 	ab_anim_frame = "f1"
 	ab_anim_timer = 0.0
 	ab_anim_blend = 0.0
+	head_angle_name = ""
+	head_angle_timer = 0.0
+	head_angle_blend = 0.0
 	if phys != null:
 		phys.reset()
 	impact_tint = 0.0
@@ -274,41 +299,47 @@ func deform_uv_to_local(u: float, v: float) -> Vector2:
 		var rel := Vector2(x - lumbar_pivot.x, y - lumbar_pivot.y).rotated(rib_roll * smoothstep(0.0, 1.0, s))
 		x = lumbar_pivot.x + rel.x
 		y = lumbar_pivot.y + rel.y
-	# === ZONE A: REAL RIGID BONY RIBCAGE + HEAD + 2-LINK SPRING-DAMPER TWINTAILS (v <= costal_arch_v(u)) ===
+	# === ZONE A: REAL RIGID BONY RIBCAGE + 100% RIGID SKULL + 2-LINK TWINTAILS ===
 	else:
-		if v > 0.44:
-			var bw := sin(clampf((v - 0.44) / maxf(rib_edge_v - 0.44, 0.05), 0.0, 1.0) * PI)
+		var w_head_rigid := 1.0 - smoothstep(0.445, 0.505, v)
+		var w_chest_only := 1.0 - w_head_rigid
+		if v > 0.47:
+			var bw := sin(clampf((v - 0.47) / maxf(rib_edge_v - 0.47, 0.05), 0.0, 1.0) * PI) * w_chest_only
 			x *= (1.0 + (breath_exp - 0.5) * 0.032 * bw)
 			y -= breath_exp * 4.5 * bw
 
 		var rib_center_y := (0.57 - 0.5) * BODY_H
-		x *= (1.0 + rib_pitch * 0.042)
-		y = rib_center_y + (y - rib_center_y) * (1.0 - rib_pitch * 0.055)
-		y += rib_drop
+		var persp_x := 1.0 + rib_pitch * (0.042 * w_chest_only + 0.032 * w_head_rigid)
+		var persp_y := 1.0 + rib_pitch * (-0.048 * w_chest_only + 0.032 * w_head_rigid)
+		x *= persp_x
+		y = rib_center_y + (y - rib_center_y) * persp_y + rib_drop
 
+		var head_swap_active := head_angle_blend if head_angle_name != "" else 0.0
+		var hair_keep := 1.0 - head_swap_active * 0.78
 		# REAL 2-Link Spring-Damper Twintail Hair Physics (driven by head acceleration!)
-		if v < 0.48 and phys != null:
+		if v < 0.48 and phys != null and hair_keep > 0.05:
 			var tip_w := smoothstep(0.14, 0.46, v)
 			var r_side := 1.0 - smoothstep(0.12, 0.31, u)
 			var l_side := smoothstep(0.69, 0.88, u)
 			if r_side > 0.01:
-				var ang_r := lerpf(phys.hair_r_ang1, phys.hair_r_ang2, tip_w) * r_side
+				var ang_r := lerpf(phys.hair_r_ang1, phys.hair_r_ang2, tip_w) * r_side * hair_keep
 				var piv_r := Vector2((0.32 - 0.5) * BODY_W, (0.16 - 0.5) * BODY_H + rib_drop)
 				var rr := Vector2(x - piv_r.x, y - piv_r.y).rotated(ang_r)
 				x = piv_r.x + rr.x; y = piv_r.y + rr.y
 			elif l_side > 0.01:
-				var ang_l := lerpf(phys.hair_l_ang1, phys.hair_l_ang2, tip_w) * l_side
+				var ang_l := lerpf(phys.hair_l_ang1, phys.hair_l_ang2, tip_w) * l_side * hair_keep
 				var piv_l := Vector2((0.68 - 0.5) * BODY_W, (0.16 - 0.5) * BODY_H + rib_drop)
 				var rl := Vector2(x - piv_l.x, y - piv_l.y).rotated(ang_l)
 				x = piv_l.x + rl.x; y = piv_l.y + rl.y
 
-		var head_w := 1.0 - smoothstep(0.36, 0.48, v)
+		var head_w := w_head_rigid
 		if head_w > 0.001:
 			var nx := (0.48 - 0.5) * BODY_W
-			var ny := (0.43 - 0.5) * BODY_H + rib_drop
-			var rel_h := Vector2(x - nx, y - ny).rotated(head_rot * head_w)
+			var ny := (0.465 - 0.5) * BODY_H + rib_drop
+			var proc_head_keep := 1.0 - head_swap_active * 0.82
+			var rel_h := Vector2(x - nx, y - ny).rotated(head_rot * proc_head_keep * head_w)
 			x = nx + rel_h.x
-			y = ny + rel_h.y + head_dip * head_w
+			y = ny + rel_h.y + head_dip * proc_head_keep * head_w
 
 		var rel_r := Vector2(x - lumbar_pivot.x, y - lumbar_pivot.y).rotated(rib_roll)
 		x = lumbar_pivot.x + rel_r.x
@@ -369,6 +400,11 @@ func _sync_shader_uniforms() -> void:
 		shader_mat.set_shader_parameter("ab_blend", ab_anim_blend)
 	else:
 		shader_mat.set_shader_parameter("ab_blend", 0.0)
+	if head_angle_name != "" and head_angle_textures.has(head_angle_name) and head_angle_textures[head_angle_name] != null:
+		shader_mat.set_shader_parameter("head_angle_tex", head_angle_textures[head_angle_name])
+		shader_mat.set_shader_parameter("head_angle_blend", head_angle_blend)
+	else:
+		shader_mat.set_shader_parameter("head_angle_blend", 0.0)
 	var brace := clampf(maxf(phys.muscle_center_drive, maxf(phys.muscle_right_drive, phys.muscle_left_drive)) if phys != null else 0.0, 0.0, 1.2)
 	shader_mat.set_shader_parameter("ab_brace", brace)
 	shader_mat.set_shader_parameter("costal_relief", clampf((phys.rib_drop / 32.0) + (phys.rib_pitch * 0.55) if phys != null else 0.0, 0.0, 1.2))
@@ -419,6 +455,13 @@ func _process(delta: float) -> void:
 				if fade_t >= 1.0:
 					ab_anim_zone = ""
 					ab_anim_blend = 0.0
+	if head_angle_name != "":
+		head_angle_timer += delta
+		if head_angle_timer >= head_angle_dur:
+			head_angle_name = ""
+			head_angle_blend = 0.0
+		else:
+			head_angle_blend = 1.0
 
 	for i in range(_pending_contractions.size() - 1, -1, -1):
 		_pending_contractions[i]["timer"] = float(_pending_contractions[i]["timer"]) - delta
