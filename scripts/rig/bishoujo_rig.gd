@@ -179,38 +179,42 @@ func trigger_zone_impact(zone_id: int, global_hit_pos: Vector2 = Vector2.ZERO, i
 		match zone_id:
 			BodyZone.ZoneId.UPPER_ABDOMEN:
 				torso.trigger_ab_manga_anim("solar", is_heavy, false)
-				torso.trigger_head_angle("head_down_exhale", 0.72 if is_heavy else 0.48)
+				torso.trigger_head_angle("", 0.0)
 				torso.queue_abdominal_contraction(0.92 * p_mult, 0.15 * p_mult, 0.15 * p_mult, 0.85 * p_mult, 0.18 * p_mult, 0.07, 0.48)
 			BodyZone.ZoneId.STOMACH:
 				torso.trigger_ab_manga_anim("stomach", is_heavy, false)
-				torso.trigger_head_angle("head_down_gag", 0.62 if is_heavy else 0.42)
+				torso.trigger_head_angle("", 0.0)
 				torso.queue_abdominal_contraction(0.55 * p_mult, 0.0, 0.55 * p_mult, 0.58 * p_mult, 0.28 * p_mult, 0.07, 0.52)
 			BodyZone.ZoneId.LOWER_ABDOMEN:
 				torso.trigger_ab_manga_anim("lower", is_heavy, false)
-				if is_heavy:
-					torso.trigger_head_angle("head_down_exhale", 0.48)
+				torso.trigger_head_angle("", 0.0)
 				torso.queue_abdominal_contraction(0.42 * p_mult, 0.0, 0.0, -0.18 * p_mult, 0.95 * p_mult, 0.07, 0.45)
 			BodyZone.ZoneId.LIVER_FLANK:
 				torso.trigger_ab_manga_anim("liver", is_heavy, false)
-				torso.trigger_head_angle("head_down_shock", 0.52 if is_heavy else 0.36)
+				torso.trigger_head_angle("", 0.0)
 				torso.queue_abdominal_contraction(0.18 * p_mult, 0.62 * p_mult, 0.0, 0.25 * p_mult, 0.20 * p_mult, 0.07, 0.36)
 			BodyZone.ZoneId.SPLEEN_FLANK:
 				torso.trigger_ab_manga_anim("stomach", is_heavy, false)
+				torso.trigger_head_angle("", 0.0)
 				torso.queue_abdominal_contraction(0.18 * p_mult, 0.0, 0.85 * p_mult, 0.22 * p_mult, 0.18 * p_mult, 0.07, 0.46)
 			BodyZone.ZoneId.CHEST_STERNUM:
 				torso.trigger_chest_anim("chest_sternum", 0.56 if is_heavy else 0.38, 0.0)
 				if is_heavy:
-					torso.trigger_head_angle("head_up", 0.42)
+					torso.trigger_head_angle("head_up", 0.22)
+				else:
+					torso.trigger_head_angle("", 0.0)
 			BodyZone.ZoneId.CHEST_SOFT_R:
 				torso.trigger_chest_anim("chest_r", 0.56 if is_heavy else 0.38, 13.5 if is_heavy else 8.5)
-				if is_heavy:
-					torso.trigger_head_angle("head_up", 0.36)
+				torso.trigger_head_angle("", 0.0)
 			BodyZone.ZoneId.CHEST_SOFT_L:
 				torso.trigger_chest_anim("chest_l", 0.56 if is_heavy else 0.38, 13.5 if is_heavy else 8.5)
-				if is_heavy:
-					torso.trigger_head_angle("head_up", 0.36)
-			BodyZone.ZoneId.CHIN, BodyZone.ZoneId.FACE_CENTER:
-				torso.trigger_head_angle("head_up", 0.58 if is_heavy else 0.40)
+				torso.trigger_head_angle("", 0.0)
+			BodyZone.ZoneId.CHIN:
+				torso.trigger_head_angle("head_up", 0.30 if is_heavy else 0.22)
+				if torso.phys != null:
+					var h_imp := 7.5 if is_heavy else 4.5
+			BodyZone.ZoneId.FACE_CENTER:
+				torso.trigger_head_angle("", 0.0)
 				if torso.phys != null:
 					var h_imp := 7.5 if is_heavy else 4.5
 					torso.phys.apply_hair_impulse(h_imp, -h_imp)

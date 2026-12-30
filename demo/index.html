@@ -1055,7 +1055,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     state: 'IDLE', stateTimer: 0, attackCd: 1.7, currentAttack: '',
     currentGuardPose: 'idle_balanced', guardShiftTimer: 0,
     pose: { ...BASE_POSE }, targetPose: { ...BASE_POSE }, blendSpeed: 13,
-    faceName: 'none', faceBlend: 0, targetFaceBlend: 0,
+    faceName: 'none', faceBlend: 0, targetFaceBlend: 0, faceHoldTimer: 0,
     abAnimZone: '', abAnimFrame: 'f1', abAnimTimer: 0, abAnimF1Dur: 0.28, abAnimF2Dur: 0.72, abAnimBlend: 0,
     headAngleName: '', headAngleTimer: 0, headAngleDur: 0.45, headAngleBlend: 0,
     chestAnimName: '', chestAnimTimer: 0, chestAnimDur: 0.42, chestAnimBlend: 0,
@@ -1086,7 +1086,8 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     opp.kdCount = (opp.kdCount || 0) + 1;
     opp.kdReason = reason;
     opp.shiver = 0; opp.liverPending = false; opp.stomachPending = false;
-    setPose('ko_down', 7); setFace('face_dizzy');
+    opp.headAngleName = ''; opp.headAngleBlend = 0;
+    setPose('ko_down', 7); setFace('face_dizzy', 2.4);
     playChime(0.55, 659.25, 987.77, 0.24);
     hs.trigger('ko'); shake = 18; zoomPulse = 1.0;
     if (opp.kdCount >= 3) {
@@ -1358,9 +1359,12 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     opp.targetPose = { ...BASE_POSE, ...(POSES[name] || {}) };
     opp.blendSpeed = speed;
   }
-  function setFace(name) {
-    if (name === 'none') { opp.targetFaceBlend = 0; }
-    else { opp.faceName = name; opp.targetFaceBlend = 1.0; opp.faceBlend = 1.0; }
+  function setFace(name, holdSec = 0) {
+    if (name === 'none') { opp.targetFaceBlend = 0; opp.faceHoldTimer = 0; }
+    else {
+      opp.faceName = name; opp.targetFaceBlend = 1.0; opp.faceBlend = 1.0;
+      if (holdSec > 0) opp.faceHoldTimer = Math.max(opp.faceHoldTimer, holdSec);
+    }
   }
   function triggerAbMangaAnim(zoneKey, isHeavy = false, startAtF2 = false) {
     let z = '';
@@ -1760,28 +1764,22 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       else if (hb.zone === 'CHEST_SOFT_R') triggerChestAnim('chest_r', g.isHeavy ? 0.56 : 0.38);
       else if (hb.zone === 'CHEST_SOFT_L') triggerChestAnim('chest_l', g.isHeavy ? 0.56 : 0.38);
 
-      // Redrawn 3D-Angle Head Keyframes (replaces flat 2D head rotation with true 3D perspective art!)
+      // Redrawn 3D-Angle Head Keyframes: reserved strictly for brief CHIN / TEMPLE / STERNUM whip snaps!
+      // All abdomen, soft-chest, and face hits clear headAngleName so our 12 expressive whole-face paintings render at 100%!
       const isUp = g.punchType === 'uppercut';
-      if (hb.zone === 'CHIN' || hb.zone === 'FACE_CENTER') {
-        if (g.punchType === 'hook_left') triggerHeadAngle('head_turn_right', g.isHeavy ? 0.56 : 0.38);
-        else if (g.punchType === 'hook_right') triggerHeadAngle('head_turn_left', g.isHeavy ? 0.56 : 0.38);
-        else triggerHeadAngle('head_up', isUp ? (hb.zone === 'CHIN' ? 0.72 : 0.62) : (g.isHeavy ? 0.58 : 0.40));
+      if (hb.zone === 'CHIN') {
+        if (g.punchType === 'hook_left') triggerHeadAngle('head_turn_right', 0.28);
+        else if (g.punchType === 'hook_right') triggerHeadAngle('head_turn_left', 0.28);
+        else triggerHeadAngle('head_up', isUp ? 0.34 : 0.24);
       } else if (hb.zone === 'TEMPLE_RIGHT') {
-        triggerHeadAngle('head_turn_right', isUp ? 0.66 : (g.isHeavy ? 0.56 : 0.38));
+        triggerHeadAngle('head_turn_right', 0.28);
       } else if (hb.zone === 'TEMPLE_LEFT') {
-        triggerHeadAngle('head_turn_left', isUp ? 0.66 : (g.isHeavy ? 0.56 : 0.38));
-      } else if (hb.zone === 'CHEST_STERNUM') {
-        if (g.isHeavy || isUp) triggerHeadAngle('head_up', 0.42);
-      } else if (hb.zone === 'CHEST_SOFT_R' || hb.zone === 'CHEST_SOFT_L') {
-        if (g.isHeavy || isUp) triggerHeadAngle('head_up', 0.36);
-      } else if (hb.zone === 'UPPER_ABDOMEN') {
-        triggerHeadAngle('head_down_exhale', isUp ? 0.84 : (g.isHeavy ? 0.72 : 0.48));
-      } else if (hb.zone === 'STOMACH') {
-        triggerHeadAngle('head_down_gag', isUp ? 0.78 : (g.isHeavy ? 0.62 : 0.42));
-      } else if (hb.zone === 'LIVER_FLANK') {
-        triggerHeadAngle('head_down_shock', isUp ? 0.68 : (g.isHeavy ? 0.52 : 0.36));
-      } else if (hb.zone === 'LOWER_ABDOMEN' || hb.zone === 'SPLEEN_FLANK') {
-        if (isUp || g.isHeavy) triggerHeadAngle('head_down_exhale', isUp ? 0.64 : 0.48);
+        triggerHeadAngle('head_turn_left', 0.28);
+      } else if (hb.zone === 'CHEST_STERNUM' && (g.isHeavy || isUp)) {
+        triggerHeadAngle('head_up', 0.22);
+      } else {
+        opp.headAngleName = '';
+        opp.headAngleBlend = 0;
       }
 
       // Creed Phantom Melee Flesh-Lodge Dwell: glove embeds & pauses inside soft tissue before pullback!
@@ -1913,63 +1911,54 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       shadowRag.step(0.008, opp.lucidity, opp.isKO);
       // Physiologically deep multi-beat expression routing (Zone + Intensity + Breath + Willpower!)
       const highWill = shadowRag.willpower >= 55 && opp.lucidity >= 55;
+      const fHold = g.isHeavy ? 1.55 : 1.05;
       opp.exhaleBeatTimer = 0; opp.exhaleNextFace = '';
       if (hb.zone === 'UPPER_ABDOMEN') {
-        if (g.isHeavy || isCounter || inhalingAtk) {
-          // Beat 1 (0..0.26s): explosive lung-air burst + mist!
-          setFace('face_ab_exhale_burst');
-          opp.breathMist = 1.15;
-          // Beat 2: transition into diaphragm spasm wheeze, hollow empty-lung gasp, or acute gasp!
-          opp.exhaleBeatTimer = 0.26;
-          if (inhalingAtk || opp.diaphragmSpasm > 0.75) opp.exhaleNextFace = 'face_ab_wheeze_lock';
-          else if (opp.breath < 32 || !highWill) opp.exhaleNextFace = 'face_ab_hollow_gasp';
-          else opp.exhaleNextFace = 'face_ab_gasp';
-        } else if (opp.breath < 32 || !highWill) {
-          setFace('face_ab_hollow_gasp');
-        } else if (opp.breath < 68) {
-          setFace('face_ab_gasp');
-        } else {
-          setFace('face_ab_grit');
-        }
+        // Beat 1: explosive wide-eyed lung-air burst + mist!
+        setFace('face_ab_exhale_burst', fHold);
+        opp.breathMist = Math.max(opp.breathMist, g.isHeavy ? 1.15 : 0.70);
+        // Beat 2: transition into diaphragm spasm wheeze, hollow empty-lung gasp, or acute gasp!
+        opp.exhaleBeatTimer = 0.28;
+        if (inhalingAtk || opp.diaphragmSpasm > 0.75) opp.exhaleNextFace = 'face_ab_wheeze_lock';
+        else if (opp.breath < 40 || !highWill) opp.exhaleNextFace = 'face_ab_hollow_gasp';
+        else opp.exhaleNextFace = 'face_ab_gasp';
       } else if (hb.zone === 'STOMACH') {
-        // Unrestrained stomach nausea / dry-heave on heavy hit or active nausea!
+        // Unrestrained stomach nausea / pale-green tongue-out dry-heave!
         if (g.isHeavy || opp.nausea > 0 || !highWill) {
-          setFace('face_ab_gag_heave');
-          opp.breathMist = Math.max(opp.breathMist, 0.85);
+          setFace('face_ab_gag_heave', fHold + 0.35);
+          opp.breathMist = Math.max(opp.breathMist, 0.90);
         } else {
-          setFace('face_ab_nausea');
+          setFace('face_ab_nausea', fHold);
         }
       } else if (hb.zone === 'LOWER_ABDOMEN') {
         if (g.isHeavy || isCounter) {
-          setFace('face_ab_exhale_burst');
-          opp.exhaleBeatTimer = 0.24;
-          opp.exhaleNextFace = opp.balance < 45 ? 'face_ab_nausea' : 'face_ab_wheeze_lock';
-        } else if (opp.balance < 50) {
-          setFace('face_ab_nausea');
+          setFace('face_ab_exhale_burst', fHold);
+          opp.exhaleBeatTimer = 0.26;
+          opp.exhaleNextFace = opp.balance < 55 ? 'face_ab_nausea' : 'face_ab_wheeze_lock';
         } else {
-          setFace('face_ab_grit');
+          setFace('face_ab_nausea', fHold);
         }
       } else if (hb.zone === 'LIVER_FLANK') {
-        // Beat 1 deceptive dry thud: grits teeth fiercely before 0.38s vagal shock hits!
-        setFace(highWill ? 'face_ab_grit' : 'face_ab_shock');
+        // Beat 1: sudden blank-eyed visceral shock before 0.38s vagal collapse!
+        setFace('face_ab_shock', fHold);
       } else if (hb.zone === 'SPLEEN_FLANK') {
         if (g.isHeavy) {
-          setFace('face_ab_exhale_burst');
-          opp.exhaleBeatTimer = 0.24;
-          opp.exhaleNextFace = highWill ? 'face_ab_wheeze_lock' : 'face_ab_shock';
+          setFace('face_ab_exhale_burst', fHold);
+          opp.exhaleBeatTimer = 0.26;
+          opp.exhaleNextFace = 'face_ab_wheeze_lock';
         } else {
-          setFace(highWill ? 'face_ab_grit' : 'face_ab_hollow_gasp');
+          setFace('face_ab_hollow_gasp', fHold);
         }
       } else if (hb.zone === 'CHEST_STERNUM') {
-        setFace(g.isHeavy ? 'face_ab_gasp' : 'face_ab_grit');
+        setFace(g.isHeavy ? 'face_ab_exhale_burst' : 'face_ab_gasp', fHold);
       } else if (hb.zone === 'CHEST_SOFT_R' || hb.zone === 'CHEST_SOFT_L') {
-        setFace(g.isHeavy ? 'face_ab_gasp' : 'face_ab_grit');
+        setFace(g.isHeavy ? 'face_ab_gasp' : 'face_ab_shock', fHold);
       } else if (hb.zone === 'FACE_CENTER') {
-        setFace('face_teary');
+        setFace('face_teary', fHold + 0.3);
       } else if (hb.zone === 'CHIN' || hb.zone === 'TEMPLE_LEFT' || hb.zone === 'TEMPLE_RIGHT') {
-        setFace('face_dizzy');
+        setFace('face_dizzy', fHold + 0.4);
       } else {
-        setFace('face_ab_grit');
+        setFace('face_ab_gasp', fHold);
       }
 
       if (aiMode !== 'free') {
@@ -2188,9 +2177,10 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
           opp.diaphragmSpasm = Math.max(opp.diaphragmSpasm, 1.4);
           opp.winded = Math.max(opp.winded, 2.0); opp.stagger = Math.max(opp.stagger, 1.8);
           opp.state = 'LIVER_AGONY'; opp.stateTimer = 1.75;
-          setPose('liver_agony', 16); setFace('face_ab_shock'); triggerAbMangaAnim('LIVER_FLANK', true, true); triggerHeadAngle('head_down_shock', 1.15); opp.shiver = 1.0; queueAbContraction(0.45, 1.0, 0, 0.55, 0.40, 0.0, 1.45);
+          opp.headAngleName = ''; opp.headAngleBlend = 0;
+          setPose('liver_agony', 16); setFace('face_ab_shock', 1.8); triggerAbMangaAnim('LIVER_FLANK', true, true); opp.shiver = 1.0; queueAbContraction(0.45, 1.0, 0, 0.55, 0.40, 0.0, 1.45);
           // Secondary deep spasm dent right at the liver!
-          opp.dents.push({ u: 336/864, v: 875/1152, r: 0.14, strength: 1.25, pxDepth: 34, dirX: 0.94, dirY: -0.34, isAb: 1, time: 0, dur: 0.85 }); zoomPulse = 1.0; zoomFx = 540; zoomFy = 560;
+          opp.dents.push({ u: 336/864, v: 875/1152, r: 0.14, strength: 1.25, pxDepth: 34, dirX: 0.94, dirY: -0.34, isAb: 1, time: 0, dur: 0.85 });
           phys.applyAbdominalImpulse(336/864, 875/1152, 0.94, -0.34, true, 1.25);
           shadowRag.triggerVisceralShock(inten);
           if (opp.dents.length > 4) opp.dents.shift();
@@ -2206,7 +2196,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       if (opp.exhaleBeatTimer > 0) {
         opp.exhaleBeatTimer -= dt;
         if (opp.exhaleBeatTimer <= 0 && opp.exhaleNextFace && opp.state !== 'TELEGRAPH' && !opp.isKO) {
-          setFace(opp.exhaleNextFace);
+          setFace(opp.exhaleNextFace, 0.95);
           opp.exhaleNextFace = '';
         }
       }
@@ -2222,7 +2212,8 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
           opp.nausea = Math.max(opp.nausea, 2.6 * inten);
           opp.breathFreeze = Math.max(opp.breathFreeze, 1.3);
           opp.state = 'STUNNED'; opp.stateTimer = 1.25;
-          setPose('stomach_cramp', 15); setFace('face_ab_gag_heave'); triggerAbMangaAnim('STOMACH', true, true); triggerHeadAngle('head_down_gag', 0.92); opp.shiver = 0.65;
+          opp.headAngleName = ''; opp.headAngleBlend = 0;
+          setPose('stomach_cramp', 15); setFace('face_ab_gag_heave', 1.8); triggerAbMangaAnim('STOMACH', true, true); opp.shiver = 0.65;
           opp.breathMist = Math.max(opp.breathMist, 0.9);
           queueAbContraction(0.65, 0, 0.65, 0.68, 0.32, 0.0, 1.15);
           phys.applyAbdominalImpulse(494/864, 845/1152, -0.35, -0.65, true, 1.15);
@@ -2252,6 +2243,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       phys.diaphragmSpasm = Math.min(1, opp.diaphragmSpasm);
       phys.nauseaSpasm = Math.min(1, opp.nausea * 0.5);
 
+      if (opp.faceHoldTimer > 0) opp.faceHoldTimer = Math.max(0, opp.faceHoldTimer - dt);
       if (opp.guardShiftTimer > 0) {
         opp.guardShiftTimer -= dt;
         if (opp.guardShiftTimer <= 0 && opp.guardBroken <= 0) opp.currentGuardPose = 'idle_balanced';
@@ -2265,6 +2257,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
         else if (opp.nausea > 0) setFace('face_ab_nausea');
         else if (opp.diaphragmSpasm > 0.4) setFace('face_ab_wheeze_lock');
         else if (opp.winded > 0) setFace(opp.breath < 30 ? 'face_ab_hollow_gasp' : 'face_ab_gasp');
+        else if (opp.faceHoldTimer > 0) { /* Keep active impact expression clearly visible! */ }
         else if (wear > 0.3) setFace('face_ab_grit');
         else if (opp.visionBlur > 0) setFace('face_teary');
         else setFace('none');
