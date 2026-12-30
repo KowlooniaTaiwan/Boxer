@@ -42,7 +42,7 @@ func _process(_delta: float) -> bool:
 	var head_pos := h.get_joint_world_pos("head")
 	_assert_true(rib_pos.y > 1.15 and head_pos.y > 1.48, "Active Ragdoll maintains upright 3D boxing stance (rib.y=%.2fm, head.y=%.2fm)" % [rib_pos.y, head_pos.y])
 
-	# 2. Pure-Physics Chin Hook (zero canned pose -> real 3D angular velocity whip on head & neck!)
+	# 2. Pure-Physics Chin Hook (zero canned pose -> real 3D angular velocity whip, athlete stays upright!)
 	h.reset_body()
 	var head_hit := h.get_joint_world_pos("head") + Vector3(0.07, 0.04, 0.08)
 	var rep_chin := h.apply_3d_punch(head_hit, Vector3(-11.0, 2.5, -6.5), 0.34, 0.075)
@@ -53,7 +53,7 @@ func _process(_delta: float) -> bool:
 		h.step_physics(0.016)
 		peak_yaw = maxf(peak_yaw, absf(j_head.rot.y - j_head.rest_rot.y))
 	_assert_true(peak_yaw > 0.25, "3D Skull rotates physically on yaw axis after hook (peak_delta_yaw=%.2f rad)" % peak_yaw)
-	_assert_true(h.stun_timer > 0.5 and h.posture_stiffness < 0.85, "High rotational head G drains Active Ragdoll posture stiffness (stiff=%.2f)" % h.posture_stiffness)
+	_assert_true(h.poise < 95.0 and h.posture_stiffness > 0.60, "Athlete absorbs single Chin Hook without instant collapse (poise=%.1f, stiff=%.2f)" % [h.poise, h.posture_stiffness])
 
 	# 3. 3D Volumetric Soft Abdomen Solar Plexus Impact (indents soft 3D belly + flexor torque folds lumbar spine!)
 	h.reset_body()
@@ -69,18 +69,26 @@ func _process(_delta: float) -> bool:
 	for _s2 in range(18):
 		h.step_physics(0.016)
 	var j_lum: BiomechHuman3D.BodyJoint3D = h.joints["lumbar_upper"]
-	_assert_true(j_lum.rot.x > 0.22, "Diaphragm flexor torque physically folds 3D lumbar spine forward (pitch=%.2f rad)" % j_lum.rot.x)
+	_assert_true(j_lum.rot.x > 0.14, "Diaphragm flexor torque physically folds 3D lumbar spine forward (pitch=%.2f rad)" % j_lum.rot.x)
 
-	# 4. 3D Liver Hook -> 0.38s Delayed Vagal Collapse drops Active Ragdoll balance & folds right-forward!
+	# 4. 3D Liver Hook -> Athlete stays standing on 1st hit; Fragile / broken poise collapses under gravity!
 	h.reset_body()
+	h.toughness_mode = "athlete"
 	var liver_world := pel.world_pos + pel.world_basis * Vector3(-0.085, 0.19, 0.075)
 	var liver_dir := (pel.world_basis * Vector3(0.75, 0.20, -0.65)).normalized()
 	var rep_liv := h.apply_3d_punch(liver_world, liver_dir * 13.0, 0.34, 0.080)
 	_assert_true(rep_liv["zone"] == "liver" and h.liver_shock_pending, "3D Liver Hook compresses right-flank liver chamber and queues 0.38s vagal shock")
-	for _l in range(50): # 0.80s -> 0.38s delay + 0.42s vagal collapse under gravity!
+	for _l1 in range(40):
 		h.step_physics(0.016)
-	_assert_true(not h.liver_shock_pending and h.liver_collapse_timer > 0.5 and h.posture_stiffness < 0.55, "Delayed Liver Vagal Shock collapses Active Ragdoll muscle stiffness (stiff=%.2f)" % h.posture_stiffness)
-	_assert_true(h.root_pos.y < h.root_rest.y - 0.06, "Active Ragdoll physically drops/buckles knees under gravity (pelvis_drop=%.3fm)" % (h.root_rest.y - h.root_pos.y))
+	_assert_true((h.root_rest.y - h.root_pos.y) < 0.09, "Athlete mode resists 1-shot liver knockdown for smooth testing (drop=%.3fm)" % (h.root_rest.y - h.root_pos.y))
+
+	h.reset_body()
+	h.toughness_mode = "fragile"
+	h.apply_3d_punch(liver_world, liver_dir * 13.0, 0.34, 0.080)
+	for _l2 in range(52):
+		h.step_physics(0.016)
+	_assert_true(not h.liver_shock_pending and h.posture_stiffness < 0.55 and (h.root_rest.y - h.root_pos.y) > 0.10, "Fragile / broken-poise Liver Vagal Shock collapses Active Ragdoll under gravity (stiff=%.2f, drop=%.3fm)" % [h.posture_stiffness, h.root_rest.y - h.root_pos.y])
+	h.toughness_mode = "athlete"
 
 	# 5. View Modes: Bishoujo 3D / X-Ray Anatomy / Crash-Test Dummy
 	h.set_view_mode("xray")

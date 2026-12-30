@@ -87,13 +87,15 @@ var _prev_head_vel: Vector3 = Vector3.ZERO
 var _has_prev_head: bool = false
 
 # Real-time Biomechanical & Physiological State (drives PD muscle stiffness & reflex torques directly!)
-var core_tension: float = 0.82        # 0.0 = relaxed/compromised belly, 1.0 = braced athlete core
-var posture_stiffness: float = 1.0    # Scales overall Active Ragdoll PD muscle gain (drops on stun/liver shock!)
-var lucidity: float = 100.0           # 0..100
-var breath: float = 100.0             # 0..100
-var visceral_pain: float = 0.0        # 0..1
-var diaphragm_spasm: float = 0.0      # >0 = active abdominal flexor torque pulling ribcage forward/down!
-var liver_shock_timer: float = 0.0    # 0.38s delayed vagal collapse
+var toughness_mode: String = "athlete" # "athlete" (default durable boxer), "iron" (never collapses), "fragile" (easy knockdown)
+var poise: float = 100.0               # 0..100 cumulative stance durability (only buckles when poise breaks!)
+var core_tension: float = 0.82         # 0.0 = relaxed/compromised belly, 1.0 = braced athlete core
+var posture_stiffness: float = 1.0     # Scales overall Active Ragdoll PD muscle gain
+var lucidity: float = 100.0            # 0..100
+var breath: float = 100.0              # 0..100
+var visceral_pain: float = 0.0         # 0..1
+var diaphragm_spasm: float = 0.0       # >0 = active abdominal flexor torque pulling ribcage forward/down!
+var liver_shock_timer: float = 0.0     # 0.38s delayed vagal collapse
 var liver_shock_pending: bool = false
 var liver_shock_intensity: float = 0.0
 var liver_collapse_timer: float = 0.0
@@ -234,6 +236,7 @@ func reset_body() -> void:
 	for i in range(AB_N):
 		ab_disp[i] = Vector3.ZERO
 		ab_vel[i] = Vector3.ZERO
+	poise = 100.0
 	core_tension = 0.82
 	posture_stiffness = 1.0
 	lucidity = 100.0
@@ -349,15 +352,18 @@ func apply_3d_punch(hit_world: Vector3, punch_vel_3d: Vector3, glove_mass_kg: fl
 		chain_decay *= 0.72
 		cur = joints.get(cur.parent, null) as BodyJoint3D
 
-	# 3. Trigger real 3D Physiological Reflexes (which drive real muscle PD gains & flexor torques!)
+	# 3. Trigger real 3D Physiological Reflexes scaled by toughness_mode ("athlete" / "iron" / "fragile")
 	var zone_tag := best_j.name
 	var pow_norm := clampf((speed * eff_mass) / 14.0, 0.35, 2.0)
+	var dmg_scale := 0.0 if toughness_mode == "iron" else (2.35 if toughness_mode == "fragile" else 0.42)
 	if best_j.name in ["head", "neck"]:
 		var head_g := (joints["head"] as BodyJoint3D).ang_vel.length() * 2.8
 		organ_pressure["brain_g"] = maxf(organ_pressure["brain_g"], clampf(head_g / 35.0, 0.0, 1.0))
 		if head_g > 14.0:
-			stun_timer = maxf(stun_timer, clampf(head_g * 0.08, 0.6, 2.6))
-			lucidity = maxf(0.0, lucidity - head_g * 0.95)
+			poise = maxf(0.0, poise - head_g * 0.65 * dmg_scale)
+			lucidity = maxf(0.0, lucidity - head_g * 0.45 * dmg_scale)
+			if poise < 42.0 or toughness_mode == "fragile":
+				stun_timer = maxf(stun_timer, clampf(head_g * 0.05 * dmg_scale, 0.35, 2.2))
 			zone_tag = "head_whiplash"
 	elif hit_abdomen:
 		var best_org := ""
@@ -370,26 +376,31 @@ func apply_3d_punch(hit_world: Vector3, punch_vel_3d: Vector3, glove_mass_kg: fl
 			"solar_plexus":
 				zone_tag = "solar_plexus"
 				organ_pressure["solar_plexus"] = minf(1.0, organ_pressure["solar_plexus"] + solar_hit * pow_norm * 0.85)
-				breath = maxf(0.0, breath - 32.0 * solar_hit * pow_norm)
-				diaphragm_spasm = maxf(diaphragm_spasm, 1.45 * pow_norm)
-				lucidity = maxf(0.0, lucidity - 12.0 * solar_hit * pow_norm)
+				breath = maxf(0.0, breath - 24.0 * solar_hit * pow_norm * maxf(0.25, dmg_scale))
+				poise = maxf(0.0, poise - 26.0 * solar_hit * pow_norm * dmg_scale)
+				diaphragm_spasm = maxf(diaphragm_spasm, 0.95 * pow_norm)
+				lucidity = maxf(0.0, lucidity - 10.0 * solar_hit * pow_norm * dmg_scale)
 			"liver":
 				zone_tag = "liver"
 				organ_pressure["liver"] = minf(1.0, organ_pressure["liver"] + liver_hit * pow_norm * 0.90)
+				poise = maxf(0.0, poise - 22.0 * liver_hit * pow_norm * dmg_scale)
 				liver_shock_pending = true
 				liver_shock_timer = 0.38
 				liver_shock_intensity = minf(2.0, liver_shock_intensity + liver_hit * pow_norm)
 			"stomach":
 				zone_tag = "stomach"
 				organ_pressure["stomach"] = minf(1.0, organ_pressure["stomach"] + stomach_hit * pow_norm * 0.85)
+				poise = maxf(0.0, poise - 20.0 * stomach_hit * pow_norm * dmg_scale)
 				stomach_cramp_pending = true
 				stomach_cramp_timer = 0.25
 				stomach_cramp_intensity = minf(1.8, stomach_cramp_intensity + stomach_hit * pow_norm)
 			"lower_gut":
 				zone_tag = "lower_gut"
 				organ_pressure["lower_gut"] = minf(1.0, organ_pressure["lower_gut"] + lower_hit * pow_norm * 0.85)
-				stun_timer = maxf(stun_timer, 1.1 * pow_norm)
-				visceral_pain = minf(1.0, visceral_pain + 0.28 * pow_norm)
+				poise = maxf(0.0, poise - 24.0 * lower_hit * pow_norm * dmg_scale)
+				if poise < 48.0 or toughness_mode == "fragile":
+					stun_timer = maxf(stun_timer, 0.85 * pow_norm)
+				visceral_pain = minf(1.0, visceral_pain + 0.22 * pow_norm)
 
 	var report := {
 		"zone": zone_tag,
@@ -409,16 +420,20 @@ func step_physics(delta: float) -> void:
 
 	# Update physiological timers & delayed visceral reflexes
 	breath_phase = fmod(breath_phase + dt * (4.2 if breath < 35.0 else 2.5), TAU)
-	breath = minf(100.0, breath + dt * (0.0 if diaphragm_spasm > 0.0 else 9.0))
-	visceral_pain = maxf(0.0, visceral_pain - dt * 0.28)
+	breath = minf(100.0, breath + dt * (0.0 if diaphragm_spasm > 0.0 else 14.0))
+	visceral_pain = maxf(0.0, visceral_pain - dt * 0.42)
 	if diaphragm_spasm > 0.0: diaphragm_spasm = maxf(0.0, diaphragm_spasm - dt)
 	if liver_collapse_timer > 0.0: liver_collapse_timer = maxf(0.0, liver_collapse_timer - dt)
 	if nausea_timer > 0.0: nausea_timer = maxf(0.0, nausea_timer - dt)
 	if stun_timer > 0.0: stun_timer = maxf(0.0, stun_timer - dt)
-	else: lucidity = minf(100.0, lucidity + dt * 5.5)
+	else:
+		lucidity = minf(100.0, lucidity + dt * 10.0)
+		poise = minf(100.0, poise + dt * 15.0)
 
 	for ok in organ_pressure.keys():
 		organ_pressure[ok] = maxf(0.0, float(organ_pressure[ok]) - dt * 0.45)
+
+	var dmg_scale := 0.0 if toughness_mode == "iron" else (2.35 if toughness_mode == "fragile" else 0.42)
 
 	if liver_shock_pending:
 		liver_shock_timer -= dt
@@ -426,9 +441,10 @@ func step_physics(delta: float) -> void:
 			liver_shock_pending = false
 			var inten := liver_shock_intensity
 			liver_shock_intensity = 0.0
-			liver_collapse_timer = 1.8 * inten
-			visceral_pain = minf(1.0, visceral_pain + 0.85 * inten)
-			lucidity = maxf(0.0, lucidity - 28.0 * inten)
+			poise = maxf(0.0, poise - 32.0 * inten * dmg_scale)
+			liver_collapse_timer = (1.6 if poise < 42.0 or toughness_mode == "fragile" else 0.85) * minf(1.4, inten)
+			visceral_pain = minf(1.0, visceral_pain + 0.65 * inten)
+			lucidity = maxf(0.0, lucidity - 22.0 * inten * dmg_scale)
 			delayed_reflex_triggered.emit("liver", inten)
 
 	if stomach_cramp_pending:
@@ -437,16 +453,23 @@ func step_physics(delta: float) -> void:
 			stomach_cramp_pending = false
 			var inten := stomach_cramp_intensity
 			stomach_cramp_intensity = 0.0
-			nausea_timer = 2.0 * inten
-			visceral_pain = minf(1.0, visceral_pain + 0.55 * inten)
+			poise = maxf(0.0, poise - 20.0 * inten * dmg_scale)
+			nausea_timer = 1.3 * minf(1.4, inten)
+			visceral_pain = minf(1.0, visceral_pain + 0.45 * inten)
 			delayed_reflex_triggered.emit("stomach", inten)
 
-	# Physiology -> Real Active Ragdoll Muscle Stiffness & Involuntary Flexor Torques!
-	var compromise := 1.0
-	if liver_collapse_timer > 0.0: compromise *= 0.26
-	if stun_timer > 0.0: compromise *= 0.42
-	if diaphragm_spasm > 0.0: compromise *= 0.55
-	posture_stiffness = lerpf(posture_stiffness, clampf(compromise * (0.35 + 0.65 * (lucidity / 100.0)), 0.18, 1.0), clampf(dt * 8.0, 0.0, 1.0))
+	# Physiology + Poise -> Real Active Ragdoll Muscle Stiffness (stays athletic until poise breaks!)
+	if toughness_mode == "iron":
+		posture_stiffness = 0.96
+	else:
+		var poise_broken := poise < 36.0
+		var comp := 1.0
+		if liver_collapse_timer > 0.0: comp *= (0.30 if poise_broken else 0.78)
+		if stun_timer > 0.0: comp *= (0.45 if poise_broken else 0.82)
+		if diaphragm_spasm > 0.0: comp *= (0.62 if poise_broken else 0.86)
+		var poise_f := clampf(0.42 + 0.58 * (poise / 100.0), 0.25, 1.0)
+		var target_stiff := clampf(comp * poise_f * (0.55 + 0.45 * (lucidity / 100.0)), 0.20, 1.0)
+		posture_stiffness = lerpf(posture_stiffness, target_stiff, clampf(dt * 8.0, 0.0, 1.0))
 
 	# Sub-step 3D physics 2x for unconditional spring stability
 	var sub_dt := dt * 0.5
@@ -458,55 +481,52 @@ func step_physics(delta: float) -> void:
 	_sync_visuals()
 
 func _step_ragdoll(dt: float) -> void:
-	# 1. Root Pelvis Stance Balance Spring + Real Gravity Knee-Buckle when compromised!
-	var stance_kp := 280.0 * posture_stiffness
-	var stance_kd := 26.0
-	var knee_sag := (1.0 - posture_stiffness) * 0.22 + (0.18 if liver_collapse_timer > 0.0 else 0.0)
+	# 1. Root Pelvis Stance Balance Spring + Real Gravity Knee-Buckle ONLY when poise/stiffness truly breaks!
+	var stance_kp := 320.0 * posture_stiffness
+	var stance_kd := 28.0
+	var knee_sag := (1.0 - posture_stiffness) * 0.16 + (0.14 if (liver_collapse_timer > 0.0 and poise < 36.0) else 0.0)
 	var target_root := root_rest + Vector3(0.0, -knee_sag, 0.0)
 	var f_root := (target_root - root_pos) * stance_kp - root_vel * stance_kd
-	# Real gravity pull when leg/core balance stiffness collapses (e.g. liver vagal shock / lower gut stun)!
-	f_root.y -= 52.0 * 9.81 * maxf(0.0, 0.72 - posture_stiffness) * 1.45
+	# Gravity knee-buckle only engages once posture_stiffness drops below 0.58 (broken poise / fragile KO)!
+	f_root.y -= 52.0 * 9.81 * maxf(0.0, 0.58 - posture_stiffness) * 1.65
 	root_vel += (f_root / 52.0) * dt
 	root_pos += root_vel * dt
-	root_pos.y = clampf(root_pos.y, 0.48, 1.08)
-	root_pos.x = clampf(root_pos.x, -0.45, 0.45)
-	root_pos.z = clampf(root_pos.z, -0.55, 0.35)
+	root_pos.y = clampf(root_pos.y, 0.52, 1.08)
+	root_pos.x = clampf(root_pos.x, -0.42, 0.42)
+	root_pos.z = clampf(root_pos.z, -0.48, 0.35)
 
 	# 2. Per-Joint 3D PD Muscle Controller + Real Involuntary Reflex Torques + Unconditionally Stable Damping!
 	var breath_pitch := sin(breath_phase) * 0.025
+	var broken_mult := 1.0 if (poise < 36.0 or toughness_mode == "fragile") else 0.56
 	for k in joint_order:
 		var j: BodyJoint3D = joints[k]
 		var target := j.rest_rot
 		var local_stiff := posture_stiffness
 
-		# Involuntary physiological muscle torques (NO canned poses — real torque forces!)
+		# Involuntary physiological muscle torques (crisp wince on single hit; deep fold when poise broken!)
 		var ext_torque := Vector3.ZERO
 		if k in ["lumbar_lower", "lumbar_upper"]:
-			# Diaphragm spasm / nausea fires abdominal rectus flexors -> folds 3D spine forward (+X pitch)!
 			if diaphragm_spasm > 0.0:
-				ext_torque.x += 54.0 * minf(1.2, diaphragm_spasm)
+				ext_torque.x += 42.0 * minf(1.2, diaphragm_spasm) * broken_mult
 			if nausea_timer > 0.0:
-				ext_torque.x += 34.0 * minf(1.0, nausea_timer)
-				ext_torque.z += -16.0 * minf(1.0, nausea_timer) # curl slightly left over stomach
+				ext_torque.x += 26.0 * minf(1.0, nausea_timer) * broken_mult
+				ext_torque.z += -12.0 * minf(1.0, nausea_timer) * broken_mult
 			if liver_collapse_timer > 0.0:
-				# Right-side oblique spasm + torso folds right-forward over liver!
-				ext_torque.x += 56.0 * minf(1.2, liver_collapse_timer)
-				ext_torque.z += 44.0 * minf(1.2, liver_collapse_timer)
-				ext_torque.y += -18.0 * minf(1.0, liver_collapse_timer)
+				ext_torque.x += 48.0 * minf(1.2, liver_collapse_timer) * broken_mult
+				ext_torque.z += 38.0 * minf(1.2, liver_collapse_timer) * broken_mult
+				ext_torque.y += -14.0 * minf(1.0, liver_collapse_timer) * broken_mult
 		elif k == "ribcage":
 			target.x += breath_pitch
 			if diaphragm_spasm > 0.0:
-				ext_torque.x += 16.0 * minf(1.2, diaphragm_spasm)
+				ext_torque.x += 12.0 * minf(1.2, diaphragm_spasm) * broken_mult
 		elif k == "arm_r_upper" and liver_collapse_timer > 0.0:
-			# Reflexively drops right elbow inward to clamp liver
-			target.x += 0.25; target.z += 0.42
+			target.x += 0.22; target.z += 0.36
 		elif k in ["arm_r_upper", "arm_l_upper"] and (diaphragm_spasm > 0.0 or nausea_timer > 0.0):
-			# Arms sag slightly forward/down when winded
-			target.x -= 0.28
+			target.x -= 0.20
 
 		# Gravity droop torque on upper body & head when muscle stiffness drops!
 		if k in ["lumbar_lower", "lumbar_upper", "neck", "head"]:
-			ext_torque.x += (1.0 - local_stiff) * j.mass * 1.45
+			ext_torque.x += (1.0 - local_stiff) * j.mass * 1.35
 
 		var kp_eff := j.kp * (0.28 + 0.72 * local_stiff)
 		var kd_eff := j.kd * (0.45 + 0.55 * local_stiff)
