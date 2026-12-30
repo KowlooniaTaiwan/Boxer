@@ -487,6 +487,8 @@
     prevHeadPos: null, prevHeadVel: [0,0,0],
 
     toughnessMode: 'athlete',
+    willpower: 100,   // 0..100 fighting spirit (drives anti-droop righting reflex, gaze lock & grit!)
+    gazeLock: 1.0,    // 0..1 live cervical + ocular lock strength onto opponent
     poise: 100,
     coreTension: 0.84,
     manualCoreBraced: true,
@@ -507,8 +509,8 @@
       J.lumbar_lower = makeJoint('lumbar_lower', 'pelvis', [0,0.06,0], [0.04,0.02,0], [-0.35,-0.32,-0.36], [0.72,0.32,0.36], 4.5, 0.105, 0.08, 145, 14.5);
       J.lumbar_upper = makeJoint('lumbar_upper', 'lumbar_lower', [0,0.11,0], [0.05,0.02,0], [-0.30,-0.34,-0.36], [0.75,0.34,0.36], 4.2, 0.108, 0.11, 140, 14.0);
       J.ribcage      = makeJoint('ribcage', 'lumbar_upper', [0,0.11,0], [0.05,0.04,0], [-0.22,-0.30,-0.25], [0.45,0.30,0.25], 13.5, 0.132, 0.19, 210, 22.0);
-      J.neck         = makeJoint('neck', 'ribcage', [0,0.10,0], [-0.06,-0.20,0], [-0.55,-0.85,-0.50], [0.65,0.85,0.50], 1.4, 0.048, 0.07, 18, 0.75);
-      J.head         = makeJoint('head', 'neck', [0,0.07,0], [0.04,-0.14,0.02], [-0.52,-0.75,-0.45], [0.58,0.75,0.45], 3.6, 0.098, 0.18, 22, 0.88);
+      J.neck         = makeJoint('neck', 'ribcage', [0,0.10,0], [-0.06,-0.20,0], [-0.72,-0.85,-0.50], [0.65,0.85,0.50], 1.4, 0.048, 0.07, 24, 0.95);
+      J.head         = makeJoint('head', 'neck', [0,0.07,0], [0.04,-0.14,0.02], [-0.72,-0.75,-0.45], [0.58,0.75,0.45], 3.6, 0.098, 0.18, 28, 1.15);
       J.clavicle_r    = makeJoint('clavicle_r', 'ribcage', [-0.02,0.08,0], [0,0,0], [-0.25,-0.25,-0.25], [0.25,0.25,0.25], 1.2, 0.04, 0.06, 90, 9.0);
       J.arm_r_upper   = makeJoint('arm_r_upper', 'clavicle_r', [-0.06,-0.01,0], [0,0,0], [-1.4,-1.0,-1.2], [1.4,1.0,1.2], 2.1, 0.044, 0.24, 52, 5.8);
       J.arm_r_forearm = makeJoint('arm_r_forearm', 'arm_r_upper', [-0.24,-0.01,0], [0,0,0], [-1.8,-1.8,-1.8], [1.8,1.8,1.8], 1.8, 0.056, 0.23, 48, 5.2);
@@ -557,6 +559,7 @@
         j.rot = [...j.rest]; j.angVel = [0,0,0]; j.stress = 0;
       }
       for (let i = 0; i < AB_N; i++) { this.abDisp[i] = [0,0,0]; this.abVel[i] = [0,0,0]; }
+      this.willpower = 100; this.gazeLock = 1.0;
       this.poise = 100; this.coreTension = 0.84; this.postureStiffness = 1.0;
       this.lucidity = 100; this.breath = 100; this.visceralPain = 0;
       this.diaphragmSpasm = 0;
@@ -682,6 +685,8 @@
       const dmgScale = this.toughnessMode === 'iron' ? 0.0 : (this.toughnessMode === 'fragile' ? 1.25 : 0.42);
       const poiseDrainBase = Math.min(22, V3.len(imp) * 0.85) * dmgScale;
       this.poise = Math.max(0, this.poise - poiseDrainBase);
+      // Willpower (fighting spirit) drains slower than physical poise — a trained boxer fights through pain!
+      this.willpower = Math.max(0, this.willpower - Math.min(12, V3.len(imp) * 0.42) * dmgScale);
 
       if (bestJ.name === 'head' || bestJ.name === 'neck') {
         zoneZh = headG > 16 ? '下巴 / 頭部旋轉甩擊 (Chin Whip!)' : '頭部打擊 (Head)';
@@ -689,6 +694,7 @@
         if (headG > 14) {
           this.poise = Math.max(0, this.poise - headG * 0.62 * dmgScale);
           this.lucidity = Math.max(0, this.lucidity - headG * 0.44 * dmgScale);
+          this.willpower = Math.max(0, this.willpower - headG * 0.30 * dmgScale);
           if (this.toughnessMode !== 'iron') {
             this.stunTimer = Math.max(this.stunTimer, Math.max(0.35, Math.min(2.0, headG * 0.05 * dmgScale)));
           }
@@ -706,19 +712,23 @@
             this.liverPending = true; this.liverTimer = 0.38;
             this.liverInt = Math.max(this.liverInt, Math.min(1.3, lHit));
             this.poise = Math.max(0, this.poise - 26 * Math.min(1.1, lHit) * dmgScale);
+            this.willpower = Math.max(0, this.willpower - 18 * Math.min(1.1, lHit) * dmgScale);
           } else if (sHit >= peak - 0.02) {
             zoneZh = '太陽神經叢 / 橫膈膜痙攣 (Solar Plexus!)'; isOrgan = true;
             this.diaphragmSpasm = Math.max(this.diaphragmSpasm, Math.min(1.3, sHit));
             this.breath = Math.max(0, this.breath - 28 * sHit * (this.toughnessMode === 'iron' ? 0.35 : dmgScale));
             this.poise = Math.max(0, this.poise - 20 * sHit * dmgScale);
+            this.willpower = Math.max(0, this.willpower - 13 * sHit * dmgScale);
           } else if (stHit >= peak - 0.02) {
             zoneZh = '左腹胃部腔室壓迫 (Stomach Cramp)'; isOrgan = true;
             this.stomachPending = true; this.stomachTimer = 0.22;
             this.stomachInt = Math.max(this.stomachInt, Math.min(1.2, stHit));
             this.poise = Math.max(0, this.poise - 16 * stHit * dmgScale);
+            this.willpower = Math.max(0, this.willpower - 10 * stHit * dmgScale);
           } else {
             zoneZh = '下腹軟組織深陷 (Lower Gut Deep Sink)';
             this.poise = Math.max(0, this.poise - 14 * loHit * dmgScale);
+            this.willpower = Math.max(0, this.willpower - 8 * loHit * dmgScale);
           }
         } else {
           zoneZh = '腹直肌核心吸收 (Rectus Abdominis)';
@@ -743,6 +753,7 @@
       this.flushAlpha = Math.max(0, this.flushAlpha - dt * 0.45);
       if (this.lastImpact.timer > 0) this.lastImpact.timer = Math.max(0, this.lastImpact.timer - dt);
 
+      this.willpower = Math.min(100, this.willpower + dt * (this.toughnessMode === 'iron' ? 80 : 9.5));
       this.poise = Math.min(100, this.poise + dt * (this.toughnessMode === 'iron' ? 80 : 15));
       this.breath = Math.min(100, this.breath + dt * 9.5);
       this.lucidity = Math.min(100, this.lucidity + dt * 8.0);
@@ -759,7 +770,7 @@
           this.liverPending = false;
           this.liverCollapse = Math.max(this.liverCollapse, 1.35 * this.liverInt);
           this.visceralPain = Math.min(1, this.visceralPain + 0.55);
-          if (this.toughnessMode === 'fragile') this.poise = Math.min(this.poise, 18);
+          if (this.toughnessMode === 'fragile') { this.poise = Math.min(this.poise, 18); this.willpower = Math.min(this.willpower, 24); }
           playImpactSfx(true, true);
         }
       }
@@ -772,16 +783,24 @@
         }
       }
 
+      // Compute active Fighting Spirit / Gaze-Lock Reflex!
+      // A trained boxer keeps eyes locked on the opponent and fights to hold posture unless willpower or lucidity breaks.
+      const concussPen = this.stunTimer > 0.45 ? 0.30 : (this.stunTimer > 0.15 ? 0.65 : 1.0);
+      const grit = this.toughnessMode === 'iron' ? 1.0 : Math.max(0, Math.min(1, (this.willpower / 100) * (this.lucidity / 100) * concussPen));
+      const tgtGaze = Math.max(0, Math.min(1, (grit - 0.22) / 0.52));
+      this.gazeLock += (tgtGaze - this.gazeLock) * Math.min(1, dt * 10);
+
       if (this.toughnessMode === 'iron') {
         this.postureStiffness = 0.96;
       } else {
         const poiseBroken = this.poise < 36;
         let comp = 1.0;
-        if (this.liverCollapse > 0) comp *= (poiseBroken ? 0.32 : 0.80);
-        if (this.stunTimer > 0) comp *= (poiseBroken ? 0.48 : 0.84);
-        if (this.diaphragmSpasm > 0) comp *= (poiseBroken ? 0.64 : 0.88);
-        const poiseF = Math.max(0.26, Math.min(1.0, 0.44 + 0.56 * (this.poise / 100)));
-        const targetStiff = Math.max(0.22, Math.min(1.0, comp * poiseF * (0.56 + 0.44 * (this.lucidity / 100))));
+        if (this.liverCollapse > 0) comp *= (poiseBroken ? 0.34 : 0.84);
+        if (this.stunTimer > 0) comp *= (poiseBroken ? 0.50 : 0.86);
+        if (this.diaphragmSpasm > 0) comp *= (poiseBroken ? 0.66 : 0.90);
+        const poiseF = Math.max(0.26, Math.min(1.0, 0.46 + 0.54 * (this.poise / 100)));
+        const willFloor = 0.22 + 0.34 * grit; // Fighting spirit resists passive collapse!
+        const targetStiff = Math.max(willFloor, Math.min(1.0, comp * poiseF * (0.56 + 0.44 * (this.lucidity / 100))));
         this.postureStiffness += (targetStiff - this.postureStiffness) * Math.min(1, dt * 8);
       }
 
@@ -796,12 +815,13 @@
 
     _stepRagdoll(dt) {
       const ps = this.postureStiffness;
-      const stanceKp = 320 * ps, stanceKd = 28;
-      const kneeSag = (1 - ps) * 0.14 + (this.liverCollapse > 0 && this.poise < 36 ? 0.12 : 0);
+      const glk = this.gazeLock;
+      const stanceKp = 340 * ps, stanceKd = 30;
+      const kneeSag = (1 - ps) * (0.14 - 0.05 * glk) + (this.liverCollapse > 0 && this.poise < 36 ? 0.12 : 0);
       const tRoot = [this.rootRest[0], this.rootRest[1] - kneeSag, this.rootRest[2]];
       const fR = [
         (tRoot[0] - this.rootPos[0]) * stanceKp - this.rootVel[0] * stanceKd,
-        (tRoot[1] - this.rootPos[1]) * stanceKp - this.rootVel[1] * stanceKd - 52 * 9.81 * Math.max(0, 0.58 - ps) * 1.55,
+        (tRoot[1] - this.rootPos[1]) * stanceKp - this.rootVel[1] * stanceKd - 52 * 9.81 * Math.max(0, 0.54 - ps) * 1.55,
         (tRoot[2] - this.rootPos[2]) * stanceKp - this.rootVel[2] * stanceKd,
       ];
       for (let a = 0; a < 3; a++) {
@@ -812,9 +832,17 @@
       this.rootPos[0] = Math.max(-0.35, Math.min(0.35, this.rootPos[0]));
       this.rootPos[2] = Math.max(-0.38, Math.min(0.32, this.rootPos[2]));
 
+      // Compute cumulative torso pitch/yaw/roll deviation below the neck so cervical extensors
+      // actively counter-pitch & counter-yaw to keep her eyes LOCKED on the opponent (Anti-Droop Reflex)!
+      const J = this.joints;
+      const torsoDPitch = (J.pelvis.rot[0]-J.pelvis.rest[0]) + (J.lumbar_lower.rot[0]-J.lumbar_lower.rest[0]) + (J.lumbar_upper.rot[0]-J.lumbar_upper.rest[0]) + (J.ribcage.rot[0]-J.ribcage.rest[0]);
+      const torsoDYaw   = (J.pelvis.rot[1]-J.pelvis.rest[1]) + (J.lumbar_lower.rot[1]-J.lumbar_lower.rest[1]) + (J.lumbar_upper.rot[1]-J.lumbar_upper.rest[1]) + (J.ribcage.rot[1]-J.ribcage.rest[1]);
+      const torsoDRoll  = (J.pelvis.rot[2]-J.pelvis.rest[2]) + (J.lumbar_lower.rot[2]-J.lumbar_lower.rest[2]) + (J.lumbar_upper.rot[2]-J.lumbar_upper.rest[2]) + (J.ribcage.rot[2]-J.ribcage.rest[2]);
+
       const breathP = Math.sin(this.breathPhase) * 0.022;
       const guardBob = Math.sin(this.breathPhase * 2.0) * 0.040 * ps * ps;
-      const brokenMult = (this.poise < 36 || this.toughnessMode === 'fragile') ? 1.0 : 0.54;
+      // Fighting spirit resists involuntary torso collapse (tug-of-war between pain & willpower!)
+      const brokenMult = (this.poise < 36 || this.toughnessMode === 'fragile') ? (1.0 - 0.18 * glk) : (0.50 - 0.12 * glk);
       for (const k of ORDER) {
         const j = this.joints[k];
         const target = [...j.rest];
@@ -827,25 +855,41 @@
             ext[2] += 32 * Math.min(1.2, this.liverCollapse) * brokenMult;
             ext[1] -= 12 * Math.min(1, this.liverCollapse) * brokenMult;
           }
+          // Torso gravity sag only hits hard when posture stiffness actually drops
+          ext[0] += (1 - ps) * j.mass * 1.05;
         } else if (k === 'ribcage') {
           target[0] += breathP;
           if (this.diaphragmSpasm > 0) ext[0] += 10 * Math.min(1.2, this.diaphragmSpasm) * brokenMult;
+        } else if (k === 'neck') {
+          // ACTIVE CERVICAL RIGHTING REFLEX: counter-pitch UP & counter-yaw toward opponent when torso folds!
+          target[0] -= torsoDPitch * 0.48 * glk;
+          target[1] -= torsoDYaw   * 0.45 * glk;
+          target[2] -= torsoDRoll  * 0.42 * glk;
+          // ONLY droop head under gravity if willpower/lucidity truly fails (glk < 0.25)!
+          if (glk < 0.25) ext[0] += (0.25 - glk) * j.mass * 4.2;
+        } else if (k === 'head') {
+          // ACTIVE GAZE-LOCK: keep chin level & eyes staring fiercely at the opponent!
+          target[0] -= torsoDPitch * 0.46 * glk;
+          target[1] -= torsoDYaw   * 0.50 * glk;
+          target[2] -= torsoDRoll  * 0.45 * glk;
+          if (glk < 0.25) ext[0] += (0.25 - glk) * j.mass * 3.8;
         } else if (k === 'arm_r_upper') {
           target[0] += guardBob;
-          if (this.liverCollapse > 0) { target[2] += 0.32; target[0] += 0.25; }
-          else if (this.diaphragmSpasm > 0) { target[0] += 0.22; }
+          if (this.liverCollapse > 0) { target[2] += 0.28 * (1.15 - 0.5 * glk); target[0] += 0.22 * (1.15 - 0.5 * glk); }
+          else if (this.diaphragmSpasm > 0) { target[0] += 0.18 * (1.15 - 0.5 * glk); }
         } else if (k === 'arm_l_upper') {
           target[0] -= guardBob * 0.85;
-          if (this.diaphragmSpasm > 0) { target[0] += 0.18; }
+          if (this.diaphragmSpasm > 0) { target[0] += 0.16 * (1.15 - 0.5 * glk); }
         }
-        if (k === 'lumbar_lower' || k === 'lumbar_upper' || k === 'neck' || k === 'head') {
-          ext[0] += (1 - ps) * j.mass * 1.25;
-        }
-        const kpE = j.kp * (0.28 + 0.72 * ps);
-        const kdE = j.kd * (0.45 + 0.55 * ps);
+        // Anisotropic cervical righting: rock-solid anti-droop on pitch/roll, crisp kinetic chin-whip on yaw!
+        const gPitch = (k === 'neck' || k === 'head') ? (1.0 + 0.90 * glk) : 1.0;
+        const gYaw   = (k === 'neck' || k === 'head') ? (1.0 + 0.22 * glk) : 1.0;
+        const bKp = j.kp * (0.28 + 0.72 * ps), bKd = j.kd * (0.45 + 0.55 * ps);
+        const kpV = [bKp * gPitch, bKp * gYaw, bKp * gPitch];
+        const kdV = [bKd * (1.0 + 0.35 * (gPitch - 1.0)), bKd * (1.0 + 0.15 * (gYaw - 1.0)), bKd * (1.0 + 0.35 * (gPitch - 1.0))];
         for (let a = 0; a < 3; a++) {
-          const spT = (target[a] - j.rot[a]) * kpE + ext[a];
-          j.angVel[a] = (j.angVel[a] + (spT / j.inertia[a]) * dt) * Math.exp(-(kdE / j.inertia[a]) * dt);
+          const spT = (target[a] - j.rot[a]) * kpV[a] + ext[a];
+          j.angVel[a] = (j.angVel[a] + (spT / j.inertia[a]) * dt) * Math.exp(-(kdV[a] / j.inertia[a]) * dt);
         }
         const wLen = V3.len(j.angVel);
         if (wLen > 24) { const sc = 24 / wLen; j.angVel[0]*=sc; j.angVel[1]*=sc; j.angVel[2]*=sc; }
@@ -1390,7 +1434,29 @@
       [-0.21 * -fS, -0.12 - bob - dropL,  0.23 * fS]
     );
 
-    // 4. Sync our physics engine's exact world positions from the live VRM bones so 3D raycasts & X-Ray organs align 1:1!
+    // 4. Real 3D Vestibulo-Ocular Reflex (VOR): Lock VRM leftEye & rightEye irises onto Opponent POV!
+    const glk = human.gazeLock;
+    if (headN && glk > 0.05) {
+      // Opponent's face sits near front-ring eye-line [0, headY, +1.25] (or camera eye when in front)
+      const oppPos = [0, headN.wPos[1] + 0.02, 1.35];
+      const toOppW = V3.norm(V3.sub(oppPos, headN.wPos));
+      const toOppL = mat3TransMulV(headN.wBasis, toOppW);
+      // In VRM0 flipped head local frame, forward is -Z (flipZ = -1), +X is viewer-left!
+      const fwdZ = Math.max(0.15, toOppL[2] * flipZ);
+      const eyeYaw   = Math.max(-0.24, Math.min(0.24, Math.atan2(toOppL[0] * flipZ, fwdZ))) * glk;
+      const eyePitch = Math.max(-0.18, Math.min(0.18, -Math.atan2(toOppL[1], fwdZ))) * glk;
+      const eyeRot = mat3FromEulerYXZ(eyePitch * flipZ, eyeYaw, 0);
+      for (const eName of ['leftEye', 'rightEye']) {
+        const ei = boneMap[eName];
+        if (ei === undefined) continue;
+        const eN = nodes[ei], pN = nodes[eN.parent];
+        eN.wPos = V3.add(pN.wPos, mat3MulV(pN.wBasis, eN.t0));
+        eN.wBasis = mat3Mul(pN.wBasis, eyeRot);
+        eN.wMat = mat4FromBasisPosScale(eN.wBasis, eN.wPos, eN.s0);
+      }
+    }
+
+    // 4b. Sync our physics engine's exact world positions from the live VRM bones so 3D raycasts & X-Ray organs align 1:1!
     const syncPhys = (pKey, bName) => {
       if (boneMap[bName] !== undefined) {
         J[pKey].wPos = [...nodes[boneMap[bName]].wPos];
@@ -1410,17 +1476,33 @@
       }
     }
 
-    // 6. Drive Real 3D Facial BlendShapes from Live Physiological State!
+    // 6. Drive Real 3D Facial BlendShapes from Live Physiological State + Fighting Willpower!
+    // When willpower holds (glk > 0.38): eyes stay OPEN & glaring fiercely while gritting teeth through pain!
+    // Only when willpower/lucidity breaks (glk <= 0.38) do her eyes shut in agony or glaze over!
     const blinkPulse = (human.blinkPhase % 3.8) > 3.66 ? Math.sin(((human.blinkPhase % 3.8) - 3.66) / 0.14 * Math.PI) : 0;
-    const tgt = { angry: 0.26, blink: blinkPulse, surprised: 0, sorrow: 0, a: 0, e: 0, o: 0, u: 0 };
-    if (human.stunTimer > 0.18 || human.lucidity < 46) {
-      tgt.surprised = 0.65; tgt.blink = 0.42; tgt.a = 0.62; tgt.angry = 0;
+    const tgt = { angry: 0.30, blink: blinkPulse, surprised: 0, sorrow: 0, a: 0, e: 0, o: 0, u: 0 };
+    const consciousGrit = glk > 0.38;
+    if ((human.stunTimer > 0.35 || human.lucidity < 42) && !consciousGrit) {
+      tgt.surprised = 0.65; tgt.blink = 0.45; tgt.a = 0.62; tgt.angry = 0;
     } else if (human.liverCollapse > 0.08 || human.visceralPain > 0.58) {
-      tgt.sorrow = 1.0; tgt.blink = 0.94; tgt.e = 0.85; tgt.angry = 0.35;
+      if (consciousGrit) {
+        // Fighting spirit: gritting teeth & glaring intensely through liver/body pain — eyes stay LOCKED open!
+        tgt.angry = 0.82; tgt.sorrow = 0.55; tgt.blink = 0.22; tgt.e = 0.72;
+      } else {
+        tgt.sorrow = 1.0; tgt.blink = 0.94; tgt.e = 0.85; tgt.angry = 0.35;
+      }
     } else if (human.diaphragmSpasm > 0.10 || human.breath < 64) {
-      tgt.surprised = 0.88; tgt.o = 0.82; tgt.sorrow = 0.35; tgt.angry = 0;
+      if (consciousGrit) {
+        tgt.angry = 0.68; tgt.surprised = 0.55; tgt.o = 0.65; tgt.sorrow = 0.30; tgt.blink = 0.08;
+      } else {
+        tgt.surprised = 0.88; tgt.o = 0.82; tgt.sorrow = 0.45; tgt.angry = 0;
+      }
     } else if (human.visceralPain > 0.18 || human.nausea > 0.12) {
-      tgt.sorrow = 0.86; tgt.blink = 0.46; tgt.u = 0.58; tgt.angry = 0;
+      if (consciousGrit) {
+        tgt.angry = 0.74; tgt.sorrow = 0.42; tgt.blink = 0.16; tgt.u = 0.48;
+      } else {
+        tgt.sorrow = 0.86; tgt.blink = 0.50; tgt.u = 0.58; tgt.angry = 0;
+      }
     }
     const lerpRate = Math.min(1, dt * 14);
     for (const k of Object.keys(tgt)) {
@@ -1595,7 +1677,7 @@
   btnTough.onclick = () => {
     toughIdx = (toughIdx + 1) % TOUGH_ORDER.length;
     human.toughnessMode = TOUGH_ORDER[toughIdx];
-    human.poise = 100; human.postureStiffness = 1.0;
+    human.poise = 100; human.postureStiffness = 1.0; human.willpower = 100; human.gazeLock = 1.0;
     btnTough.textContent = `耐打：${TOUGH_LABELS[human.toughnessMode]}`;
   };
   btnReset.onclick = () => human.reset();
@@ -1942,30 +2024,32 @@
 
     // Left Telemetry Panel
     hud.fillStyle = 'rgba(10, 12, 24, 0.72)';
-    hud.fillRect(18, 18, 304, 248);
-    hud.strokeStyle = 'rgba(100, 190, 255, 0.35)'; hud.lineWidth = 1.2; hud.strokeRect(18, 18, 304, 248);
+    hud.fillRect(18, 18, 356, 272);
+    hud.strokeStyle = 'rgba(100, 190, 255, 0.35)'; hud.lineWidth = 1.2; hud.strokeRect(18, 18, 356, 272);
     hud.fillStyle = '#e8f4ff'; hud.font = 'bold 15px sans-serif'; hud.textAlign = 'left';
     hud.fillText('VRM 3D 生物力學撞擊遙測', 30, 42);
 
     const drawBar = (y, lbl, val, col) => {
       hud.fillStyle = 'rgba(255,255,255,0.88)'; hud.font = '12px sans-serif'; hud.fillText(lbl, 30, y + 10);
-      hud.fillStyle = 'rgba(255,255,255,0.12)'; hud.fillRect(162, y + 1, 146, 10);
-      hud.fillStyle = col; hud.fillRect(162, y + 1, 146 * Math.max(0, Math.min(1, val)), 10);
+      hud.fillStyle = 'rgba(255,255,255,0.12)'; hud.fillRect(178, y + 1, 184, 10);
+      hud.fillStyle = col; hud.fillRect(178, y + 1, 184 * Math.max(0, Math.min(1, val)), 10);
     };
-    drawBar(54,  `抗打耐力 Poise ${human.poise.toFixed(0)}%`, human.poise / 100, human.poise < 36 ? '#ff4d6a' : '#38d9ff');
-    drawBar(74,  `主動支撐剛性 ${(human.postureStiffness*100).toFixed(0)}%`, human.postureStiffness, '#4de2a0');
-    drawBar(94,  `神智 Lucidity ${human.lucidity.toFixed(0)}%`, human.lucidity / 100, '#a78bfa');
-    drawBar(114, `呼吸 Breath ${human.breath.toFixed(0)}%`, human.breath / 100, '#ffa626');
-    drawBar(138, '太陽神經叢 / 橫膈膜壓迫', human.organP.solar_plexus, '#ffe040');
-    drawBar(158, '肝臟腔室壓迫 (右肋下)', human.organP.liver, '#ff5938');
-    drawBar(178, '胃部腔室壓迫 (左腹)', human.organP.stomach, '#4ce68a');
-    drawBar(198, '頭顱旋轉 G 值 (腦震盪)', human.organP.brain_g, '#f055ff');
+    drawBar(54,  `戰鬥意志 Will ${human.willpower.toFixed(0)}%`, human.willpower / 100, human.gazeLock > 0.38 ? '#ffae38' : '#ff4d6a');
+    drawBar(74,  `抗打耐力 Poise ${human.poise.toFixed(0)}%`, human.poise / 100, human.poise < 36 ? '#ff4d6a' : '#38d9ff');
+    drawBar(94,  `主動支撐剛性 ${(human.postureStiffness*100).toFixed(0)}%`, human.postureStiffness, '#4de2a0');
+    drawBar(114, `神智 Lucidity ${human.lucidity.toFixed(0)}%`, human.lucidity / 100, '#a78bfa');
+    drawBar(134, `呼吸 Breath ${human.breath.toFixed(0)}%`, human.breath / 100, '#fbbf24');
+    drawBar(158, '太陽神經叢 / 橫膈膜壓迫', human.organP.solar_plexus, '#ffe040');
+    drawBar(178, '肝臟腔室壓迫 (右肋下)', human.organP.liver, '#ff5938');
+    drawBar(198, '胃部腔室壓迫 (左腹)', human.organP.stomach, '#4ce68a');
+    drawBar(218, '頭顱旋轉 G 值 (腦震盪)', human.organP.brain_g, '#f055ff');
 
     const lumDeg = ((human.joints.lumbar_lower.rot[0] + human.joints.lumbar_upper.rot[0]) * 180 / Math.PI).toFixed(1);
-    hud.fillStyle = '#9cd8ff'; hud.font = 'bold 12px monospace';
-    hud.fillText(`3D腹陷: ${human.maxSinkCm().toFixed(1)}cm | 腰椎彎折: ${lumDeg}°`, 30, 232);
+    const gazeTxt = human.gazeLock > 0.65 ? '眼神鎖定 · 咬牙抗衡' : (human.gazeLock > 0.25 ? '意志動搖 · 強撐凝視' : '意識失守 · 垂頭');
+    hud.fillStyle = human.gazeLock > 0.38 ? '#ffd866' : '#ff7a8a'; hud.font = 'bold 12px monospace';
+    hud.fillText(`3D腹陷:${human.maxSinkCm().toFixed(1)}cm | 腰彎:${lumDeg}° | ${gazeTxt}`, 30, 252);
     hud.fillStyle = 'rgba(180,215,255,0.75)'; hud.font = '11px sans-serif';
-    hud.fillText(vrmStatusText, 30, 252);
+    hud.fillText(vrmStatusText, 30, 274);
 
     // Impact Callout Banner
     if (human.lastImpact.zone !== 'READY' && human.lastImpact.timer > 0) {

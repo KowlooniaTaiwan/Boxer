@@ -88,6 +88,8 @@ var _has_prev_head: bool = false
 
 # Real-time Biomechanical & Physiological State (drives PD muscle stiffness & reflex torques directly!)
 var toughness_mode: String = "athlete" # "athlete" (default durable boxer), "iron" (never collapses), "fragile" (easy knockdown)
+var willpower: float = 100.0           # 0..100 fighting spirit (drives cervical anti-droop & opponent gaze-lock!)
+var gaze_lock: float = 1.0             # 0..1 active cervical + ocular righting reflex strength
 var poise: float = 100.0               # 0..100 cumulative stance durability (only buckles when poise breaks!)
 var core_tension: float = 0.82         # 0.0 = relaxed/compromised belly, 1.0 = braced athlete core
 var posture_stiffness: float = 1.0     # Scales overall Active Ragdoll PD muscle gain
@@ -243,6 +245,8 @@ func reset_body() -> void:
 	for i in range(AB_N):
 		ab_disp[i] = Vector3.ZERO
 		ab_vel[i] = Vector3.ZERO
+	willpower = 100.0
+	gaze_lock = 1.0
 	poise = 100.0
 	core_tension = 0.82
 	posture_stiffness = 1.0
@@ -363,12 +367,14 @@ func apply_3d_punch(hit_world: Vector3, punch_vel_3d: Vector3, glove_mass_kg: fl
 	var zone_tag := best_j.name
 	var pow_norm := clampf((speed * eff_mass) / 14.0, 0.35, 2.0)
 	var dmg_scale := 0.0 if toughness_mode == "iron" else (2.35 if toughness_mode == "fragile" else 0.42)
+	willpower = maxf(0.0, willpower - minf(12.0, impulse_vec.length() * 0.42) * dmg_scale)
 	if best_j.name in ["head", "neck"]:
 		var head_g := (joints["head"] as BodyJoint3D).ang_vel.length() * 2.8
 		organ_pressure["brain_g"] = maxf(organ_pressure["brain_g"], clampf(head_g / 35.0, 0.0, 1.0))
 		if head_g > 14.0:
 			poise = maxf(0.0, poise - head_g * 0.65 * dmg_scale)
 			lucidity = maxf(0.0, lucidity - head_g * 0.45 * dmg_scale)
+			willpower = maxf(0.0, willpower - head_g * 0.30 * dmg_scale)
 			if poise < 42.0 or toughness_mode == "fragile":
 				stun_timer = maxf(stun_timer, clampf(head_g * 0.05 * dmg_scale, 0.35, 2.2))
 			zone_tag = "head_whiplash"
@@ -385,12 +391,14 @@ func apply_3d_punch(hit_world: Vector3, punch_vel_3d: Vector3, glove_mass_kg: fl
 				organ_pressure["solar_plexus"] = minf(1.0, organ_pressure["solar_plexus"] + solar_hit * pow_norm * 0.85)
 				breath = maxf(0.0, breath - 24.0 * solar_hit * pow_norm * maxf(0.25, dmg_scale))
 				poise = maxf(0.0, poise - 26.0 * solar_hit * pow_norm * dmg_scale)
+				willpower = maxf(0.0, willpower - 13.0 * solar_hit * pow_norm * dmg_scale)
 				diaphragm_spasm = maxf(diaphragm_spasm, 0.95 * pow_norm)
 				lucidity = maxf(0.0, lucidity - 10.0 * solar_hit * pow_norm * dmg_scale)
 			"liver":
 				zone_tag = "liver"
 				organ_pressure["liver"] = minf(1.0, organ_pressure["liver"] + liver_hit * pow_norm * 0.90)
 				poise = maxf(0.0, poise - 22.0 * liver_hit * pow_norm * dmg_scale)
+				willpower = maxf(0.0, willpower - 18.0 * liver_hit * pow_norm * dmg_scale)
 				liver_shock_pending = true
 				liver_shock_timer = 0.38
 				liver_shock_intensity = minf(2.0, liver_shock_intensity + liver_hit * pow_norm)
@@ -398,6 +406,7 @@ func apply_3d_punch(hit_world: Vector3, punch_vel_3d: Vector3, glove_mass_kg: fl
 				zone_tag = "stomach"
 				organ_pressure["stomach"] = minf(1.0, organ_pressure["stomach"] + stomach_hit * pow_norm * 0.85)
 				poise = maxf(0.0, poise - 20.0 * stomach_hit * pow_norm * dmg_scale)
+				willpower = maxf(0.0, willpower - 10.0 * stomach_hit * pow_norm * dmg_scale)
 				stomach_cramp_pending = true
 				stomach_cramp_timer = 0.25
 				stomach_cramp_intensity = minf(1.8, stomach_cramp_intensity + stomach_hit * pow_norm)
@@ -405,6 +414,7 @@ func apply_3d_punch(hit_world: Vector3, punch_vel_3d: Vector3, glove_mass_kg: fl
 				zone_tag = "lower_gut"
 				organ_pressure["lower_gut"] = minf(1.0, organ_pressure["lower_gut"] + lower_hit * pow_norm * 0.85)
 				poise = maxf(0.0, poise - 24.0 * lower_hit * pow_norm * dmg_scale)
+				willpower = maxf(0.0, willpower - 8.0 * lower_hit * pow_norm * dmg_scale)
 				if poise < 48.0 or toughness_mode == "fragile":
 					stun_timer = maxf(stun_timer, 0.85 * pow_norm)
 				visceral_pain = minf(1.0, visceral_pain + 0.22 * pow_norm)
@@ -436,6 +446,7 @@ func step_physics(delta: float) -> void:
 	else:
 		lucidity = minf(100.0, lucidity + dt * 10.0)
 		poise = minf(100.0, poise + dt * 15.0)
+		willpower = minf(100.0, willpower + dt * (80.0 if toughness_mode == "iron" else 9.5))
 
 	for ok in organ_pressure.keys():
 		organ_pressure[ok] = maxf(0.0, float(organ_pressure[ok]) - dt * 0.45)
@@ -449,9 +460,12 @@ func step_physics(delta: float) -> void:
 			var inten := liver_shock_intensity
 			liver_shock_intensity = 0.0
 			poise = maxf(0.0, poise - 32.0 * inten * dmg_scale)
+			willpower = maxf(0.0, willpower - 26.0 * inten * dmg_scale)
 			liver_collapse_timer = (1.6 if poise < 42.0 or toughness_mode == "fragile" else 0.85) * minf(1.4, inten)
 			visceral_pain = minf(1.0, visceral_pain + 0.65 * inten)
 			lucidity = maxf(0.0, lucidity - 22.0 * inten * dmg_scale)
+			if toughness_mode == "fragile":
+				willpower = minf(willpower, 20.0)
 			delayed_reflex_triggered.emit("liver", inten)
 
 	if stomach_cramp_pending:
@@ -465,17 +479,24 @@ func step_physics(delta: float) -> void:
 			visceral_pain = minf(1.0, visceral_pain + 0.45 * inten)
 			delayed_reflex_triggered.emit("stomach", inten)
 
-	# Physiology + Poise -> Real Active Ragdoll Muscle Stiffness (stays athletic until poise breaks!)
+	# Fighting Spirit / Gaze-Lock Reflex (conscious boxer keeps eyes locked on opponent!)
+	var concuss_pen := 0.30 if stun_timer > 0.45 else (0.65 if stun_timer > 0.15 else 1.0)
+	var grit := 1.0 if toughness_mode == "iron" else clampf((willpower / 100.0) * (lucidity / 100.0) * concuss_pen, 0.0, 1.0)
+	var tgt_gaze := clampf((grit - 0.22) / 0.52, 0.0, 1.0)
+	gaze_lock = lerpf(gaze_lock, tgt_gaze, clampf(dt * 10.0, 0.0, 1.0))
+
+	# Physiology + Poise + Willpower -> Real Active Ragdoll Muscle Stiffness
 	if toughness_mode == "iron":
 		posture_stiffness = 0.96
 	else:
 		var poise_broken := poise < 36.0
 		var comp := 1.0
-		if liver_collapse_timer > 0.0: comp *= (0.30 if poise_broken else 0.78)
-		if stun_timer > 0.0: comp *= (0.45 if poise_broken else 0.82)
-		if diaphragm_spasm > 0.0: comp *= (0.62 if poise_broken else 0.86)
+		if liver_collapse_timer > 0.0: comp *= (0.30 if poise_broken else 0.82)
+		if stun_timer > 0.0: comp *= (0.45 if poise_broken else 0.85)
+		if diaphragm_spasm > 0.0: comp *= (0.62 if poise_broken else 0.88)
 		var poise_f := clampf(0.42 + 0.58 * (poise / 100.0), 0.25, 1.0)
-		var target_stiff := clampf(comp * poise_f * (0.55 + 0.45 * (lucidity / 100.0)), 0.20, 1.0)
+		var will_floor := 0.20 + 0.32 * grit
+		var target_stiff := clampf(comp * poise_f * (0.55 + 0.45 * (lucidity / 100.0)), will_floor, 1.0)
 		posture_stiffness = lerpf(posture_stiffness, target_stiff, clampf(dt * 8.0, 0.0, 1.0))
 
 	# Sub-step 3D physics 2x for unconditional spring stability
@@ -489,9 +510,9 @@ func step_physics(delta: float) -> void:
 
 func _step_ragdoll(dt: float) -> void:
 	# 1. Root Pelvis Stance Balance Spring + Real Gravity Knee-Buckle ONLY when poise/stiffness truly breaks!
-	var stance_kp := 320.0 * posture_stiffness
-	var stance_kd := 28.0
-	var knee_sag := (1.0 - posture_stiffness) * 0.16 + (0.14 if (liver_collapse_timer > 0.0 and poise < 36.0) else 0.0)
+	var stance_kp := 340.0 * posture_stiffness
+	var stance_kd := 30.0
+	var knee_sag := (1.0 - posture_stiffness) * (0.16 - 0.05 * gaze_lock) + (0.14 if (liver_collapse_timer > 0.0 and poise < 36.0) else 0.0)
 	var target_root := root_rest + Vector3(0.0, -knee_sag, 0.0)
 	var f_root := (target_root - root_pos) * stance_kp - root_vel * stance_kd
 	# Gravity knee-buckle only engages once posture_stiffness drops below 0.58 (broken poise / fragile KO)!
@@ -502,15 +523,21 @@ func _step_ragdoll(dt: float) -> void:
 	root_pos.x = clampf(root_pos.x, -0.42, 0.42)
 	root_pos.z = clampf(root_pos.z, -0.48, 0.35)
 
-	# 2. Per-Joint 3D PD Muscle Controller + Real Involuntary Reflex Torques + Unconditionally Stable Damping!
+	# Compute cumulative torso pitch/yaw/roll deviation so cervical righting reflex keeps eyes on opponent!
+	var j_pel: BodyJoint3D = joints["pelvis"]
+	var j_ll: BodyJoint3D = joints["lumbar_lower"]
+	var j_lu: BodyJoint3D = joints["lumbar_upper"]
+	var j_rib: BodyJoint3D = joints["ribcage"]
+	var torso_d := (j_pel.rot - j_pel.rest_rot) + (j_ll.rot - j_ll.rest_rot) + (j_lu.rot - j_lu.rest_rot) + (j_rib.rot - j_rib.rest_rot)
+
+	# 2. Per-Joint 3D PD Muscle Controller + Real Involuntary Reflex Torques + Active Anti-Droop Gaze Lock!
 	var breath_pitch := sin(breath_phase) * 0.025
-	var broken_mult := 1.0 if (poise < 36.0 or toughness_mode == "fragile") else 0.56
+	var broken_mult := (1.0 - 0.16 * gaze_lock) if (poise < 36.0 or toughness_mode == "fragile") else (0.56 - 0.10 * gaze_lock)
 	for k in joint_order:
 		var j: BodyJoint3D = joints[k]
 		var target := j.rest_rot
 		var local_stiff := posture_stiffness
 
-		# Involuntary physiological muscle torques (crisp wince on single hit; deep fold when poise broken!)
 		var ext_torque := Vector3.ZERO
 		if k in ["lumbar_lower", "lumbar_upper"]:
 			if diaphragm_spasm > 0.0:
@@ -522,28 +549,47 @@ func _step_ragdoll(dt: float) -> void:
 				ext_torque.x += 48.0 * minf(1.2, liver_collapse_timer) * broken_mult
 				ext_torque.z += 38.0 * minf(1.2, liver_collapse_timer) * broken_mult
 				ext_torque.y += -14.0 * minf(1.0, liver_collapse_timer) * broken_mult
+			ext_torque.x += (1.0 - local_stiff) * j.mass * 1.10
 		elif k == "ribcage":
 			target.x += breath_pitch
 			if diaphragm_spasm > 0.0:
 				ext_torque.x += 12.0 * minf(1.2, diaphragm_spasm) * broken_mult
+		elif k == "neck":
+			# ACTIVE CERVICAL RIGHTING REFLEX: counter-pitch UP & counter-yaw toward opponent!
+			target.x -= torso_d.x * 0.48 * gaze_lock
+			target.y -= torso_d.y * 0.45 * gaze_lock
+			target.z -= torso_d.z * 0.42 * gaze_lock
+			if gaze_lock < 0.25:
+				ext_torque.x += (0.25 - gaze_lock) * j.mass * 4.2
+		elif k == "head":
+			# ACTIVE GAZE-LOCK: keep chin level & eyes staring fiercely at the opponent!
+			target.x -= torso_d.x * 0.46 * gaze_lock
+			target.y -= torso_d.y * 0.50 * gaze_lock
+			target.z -= torso_d.z * 0.45 * gaze_lock
+			if gaze_lock < 0.25:
+				ext_torque.x += (0.25 - gaze_lock) * j.mass * 3.8
 		elif k == "arm_r_upper" and liver_collapse_timer > 0.0:
-			target.x += 0.22; target.z += 0.36
+			target.x += 0.22 * (1.15 - 0.5 * gaze_lock); target.z += 0.36 * (1.15 - 0.5 * gaze_lock)
 		elif k in ["arm_r_upper", "arm_l_upper"] and (diaphragm_spasm > 0.0 or nausea_timer > 0.0):
-			target.x -= 0.20
+			target.x -= 0.18 * (1.15 - 0.5 * gaze_lock)
 
-		# Gravity droop torque on upper body & head when muscle stiffness drops!
-		if k in ["lumbar_lower", "lumbar_upper", "neck", "head"]:
-			ext_torque.x += (1.0 - local_stiff) * j.mass * 1.35
-
-		var kp_eff := j.kp * (0.28 + 0.72 * local_stiff)
-		var kd_eff := j.kd * (0.45 + 0.55 * local_stiff)
-		var spring_torque := (target - j.rot) * kp_eff + ext_torque + j.reflex_torque
+		var g_pitch := (1.0 + 0.90 * gaze_lock) if (k in ["neck", "head"]) else 1.0
+		var g_yaw   := (1.0 + 0.22 * gaze_lock) if (k in ["neck", "head"]) else 1.0
+		var base_kp := j.kp * (0.28 + 0.72 * local_stiff)
+		var base_kd := j.kd * (0.45 + 0.55 * local_stiff)
+		var kp_vec := Vector3(base_kp * g_pitch, base_kp * g_yaw, base_kp * g_pitch)
+		var kd_vec := Vector3(base_kd * (1.0 + 0.35 * (g_pitch - 1.0)), base_kd * (1.0 + 0.15 * (g_yaw - 1.0)), base_kd * (1.0 + 0.35 * (g_pitch - 1.0)))
+		var spring_torque := Vector3(
+			(target.x - j.rot.x) * kp_vec.x,
+			(target.y - j.rot.y) * kp_vec.y,
+			(target.z - j.rot.z) * kp_vec.z
+		) + ext_torque + j.reflex_torque
 		j.reflex_torque = j.reflex_torque.lerp(Vector3.ZERO, clampf(dt * 8.0, 0.0, 1.0))
 
 		# Semi-implicit Euler with exact exponential angular damping (never explodes even for light joints!)
-		j.ang_vel.x = (j.ang_vel.x + (spring_torque.x / j.inertia.x) * dt) * exp(-(kd_eff / j.inertia.x) * dt)
-		j.ang_vel.y = (j.ang_vel.y + (spring_torque.y / j.inertia.y) * dt) * exp(-(kd_eff / j.inertia.y) * dt)
-		j.ang_vel.z = (j.ang_vel.z + (spring_torque.z / j.inertia.z) * dt) * exp(-(kd_eff / j.inertia.z) * dt)
+		j.ang_vel.x = (j.ang_vel.x + (spring_torque.x / j.inertia.x) * dt) * exp(-(kd_vec.x / j.inertia.x) * dt)
+		j.ang_vel.y = (j.ang_vel.y + (spring_torque.y / j.inertia.y) * dt) * exp(-(kd_vec.y / j.inertia.y) * dt)
+		j.ang_vel.z = (j.ang_vel.z + (spring_torque.z / j.inertia.z) * dt) * exp(-(kd_vec.z / j.inertia.z) * dt)
 		j.ang_vel = j.ang_vel.limit_length(24.0)
 		j.rot += j.ang_vel * dt
 
@@ -788,22 +834,32 @@ func _sync_vrm_skeleton_and_blendshapes() -> void:
 		var q := Quaternion.from_euler(Vector3(-(base_e.x + delta.x), base_e.y + delta.y, -(base_e.z + delta.z)))
 		_vrm_skeleton.set_bone_pose_rotation(bi, q)
 
-	# Drive real 3D facial BlendShapes from live physiological state!
+	# Drive real 3D facial BlendShapes from live physiological state + fighting willpower!
 	if _vrm_face_mesh != null and _vrm_face_mesh.get_blend_shape_count() > 0:
-		var bs_angry := 0.26
+		var conscious_grit := gaze_lock > 0.38
+		var bs_angry := 0.30
 		var bs_sorrow := 0.0
 		var bs_surp := 0.0
 		var bs_blink := 0.0
 		var bs_o := 0.0
 		var bs_e := 0.0
-		if stun_timer > 0.18 or lucidity < 46.0:
-			bs_surp = 0.65; bs_blink = 0.42; bs_angry = 0.0
+		if (stun_timer > 0.35 or lucidity < 42.0) and not conscious_grit:
+			bs_surp = 0.65; bs_blink = 0.45; bs_angry = 0.0
 		elif liver_collapse_timer > 0.08 or visceral_pain > 0.58:
-			bs_sorrow = 1.0; bs_blink = 0.94; bs_e = 0.82; bs_angry = 0.35
+			if conscious_grit:
+				bs_angry = 0.82; bs_sorrow = 0.55; bs_blink = 0.22; bs_e = 0.72
+			else:
+				bs_sorrow = 1.0; bs_blink = 0.94; bs_e = 0.85; bs_angry = 0.35
 		elif diaphragm_spasm > 0.10 or breath < 64.0:
-			bs_surp = 0.88; bs_o = 0.82; bs_sorrow = 0.35; bs_angry = 0.0
+			if conscious_grit:
+				bs_angry = 0.68; bs_surp = 0.55; bs_o = 0.65; bs_sorrow = 0.30; bs_blink = 0.08
+			else:
+				bs_surp = 0.88; bs_o = 0.82; bs_sorrow = 0.45; bs_angry = 0.0
 		elif visceral_pain > 0.18 or nausea_timer > 0.12:
-			bs_sorrow = 0.86; bs_blink = 0.46; bs_angry = 0.0
+			if conscious_grit:
+				bs_angry = 0.74; bs_sorrow = 0.42; bs_blink = 0.16
+			else:
+				bs_sorrow = 0.86; bs_blink = 0.50; bs_angry = 0.0
 		var am := _vrm_face_mesh.mesh as ArrayMesh
 		if am != null:
 			for bsi in range(_vrm_face_mesh.get_blend_shape_count()):

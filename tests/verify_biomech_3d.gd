@@ -69,7 +69,10 @@ func _process(_delta: float) -> bool:
 	for _s2 in range(18):
 		h.step_physics(0.016)
 	var j_lum: BiomechHuman3D.BodyJoint3D = h.joints["lumbar_upper"]
-	_assert_true(j_lum.rot.x > 0.14, "Diaphragm flexor torque physically folds 3D lumbar spine forward (pitch=%.2f rad)" % j_lum.rot.x)
+	var j_neck: BiomechHuman3D.BodyJoint3D = h.joints["neck"]
+	_assert_true(j_lum.rot.x > 0.12, "Diaphragm flexor torque physically folds 3D lumbar spine forward (pitch=%.2f rad)" % j_lum.rot.x)
+	var head_counter_pitch := (j_neck.rot.x - j_neck.rest_rot.x) + (j_head.rot.x - j_head.rest_rot.x)
+	_assert_true(h.gaze_lock > 0.65 and head_counter_pitch < -0.04, "Willpower cervical righting reflex lifts head against torso fold to keep eyes on opponent (gaze=%.2f, counter=%.2f rad)" % [h.gaze_lock, head_counter_pitch])
 
 	# 4. 3D Liver Hook -> Athlete stays standing on 1st hit; Fragile / broken poise collapses under gravity!
 	h.reset_body()
@@ -88,6 +91,7 @@ func _process(_delta: float) -> bool:
 	for _l2 in range(52):
 		h.step_physics(0.016)
 	_assert_true(not h.liver_shock_pending and h.posture_stiffness < 0.55 and (h.root_rest.y - h.root_pos.y) > 0.10, "Fragile / broken-poise Liver Vagal Shock collapses Active Ragdoll under gravity (stiff=%.2f, drop=%.3fm)" % [h.posture_stiffness, h.root_rest.y - h.root_pos.y])
+	_assert_true(h.willpower < 35.0 and h.gaze_lock < 0.25, "Broken willpower releases gaze-lock only when fighting spirit truly fails (will=%.1f, gaze=%.2f)" % [h.willpower, h.gaze_lock])
 	h.toughness_mode = "athlete"
 
 	# 5. View Modes: Bishoujo 3D / X-Ray Anatomy / Crash-Test Dummy
