@@ -290,7 +290,7 @@ func _process(_delta: float) -> bool:
 	# 19) Rule 6 (Hard Abdomen-In-Frame Rule): Even under extreme forward bend, abdomen NEVER leaves 720px viewport!
 	opp.reset_opponent()
 	rig.set_pose("solar_plexus", 60.0)
-	rig.shadow_ragdoll.apply_zone_impulse(BodyZone.ZoneId.UPPER_ABDOMEN, true, Vector2(0.0, -1.0), true, 1.5)
+	rig.shadow_ragdoll.apply_zone_impulse(BodyZone.ZoneId.UPPER_ABDOMEN, true, Vector2(0.0, -1.0), true)
 	for _r6 in range(12):
 		rig.update_rig(0.016, 0.5, false, false, 90.0)
 	var ab_bottom_y := rig.get_abdomen_bottom_screen_y()
