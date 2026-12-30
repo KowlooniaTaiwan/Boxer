@@ -26,6 +26,7 @@ var tex_body: Texture2D
 var face_textures: Dictionary = {}
 var ab_textures: Dictionary = {}
 var head_angle_textures: Dictionary = {}
+var chest_textures: Dictionary = {}
 
 # Pose inputs from BishoujoRig
 var torso_rot: float = 0.0
@@ -53,6 +54,16 @@ var head_angle_name: String = ""
 var head_angle_timer: float = 0.0
 var head_angle_dur: float = 0.48
 var head_angle_blend: float = 0.0
+
+# Chest / Sternum Fighting-Manga swap + 2-layer soft-over-bone spring rebound
+var chest_anim_name: String = ""
+var chest_anim_timer: float = 0.0
+var chest_anim_dur: float = 0.42
+var chest_anim_blend: float = 0.0
+var chest_r: float = 0.0
+var chest_rv: float = 0.0
+var chest_l: float = 0.0
+var chest_lv: float = 0.0
 
 var active_dents: Array[Dictionary] = []
 var flush_marks: Array[Dictionary] = []
@@ -88,6 +99,8 @@ func _load_textures() -> void:
 			ab_textures[k] = load("res://assets/sprites/sakura_ab_%s.png" % k)
 	for hk in ["head_up", "head_turn_left", "head_turn_right", "head_down_exhale", "head_down_gag", "head_down_shock"]:
 		head_angle_textures[hk] = load("res://assets/sprites/sakura_%s.png" % hk)
+	for ck in ["chest_sternum", "chest_r", "chest_l"]:
+		chest_textures[ck] = load("res://assets/sprites/sakura_%s.png" % ck)
 
 func _build_mesh() -> void:
 	mesh_poly = Polygon2D.new()
@@ -108,6 +121,8 @@ func _build_mesh() -> void:
 			shader_mat.set_shader_parameter("ab_tex", ab_textures["solar_f1"])
 		if head_angle_textures.has("head_up"):
 			shader_mat.set_shader_parameter("head_angle_tex", head_angle_textures["head_up"])
+		if chest_textures.has("chest_sternum"):
+			shader_mat.set_shader_parameter("chest_tex", chest_textures["chest_sternum"])
 		mesh_poly.material = shader_mat
 
 	var tex_size := tex_body.get_size() if tex_body != null else Vector2(864.0, 1152.0)
@@ -171,6 +186,18 @@ func trigger_head_angle(angle_key: String, dur: float = 0.48) -> void:
 	head_angle_blend = 1.0
 	_sync_shader_uniforms()
 
+func trigger_chest_anim(chest_key: String, dur: float = 0.42, impulse: float = 0.0) -> void:
+	if chest_key != "" and chest_textures.has(chest_key):
+		chest_anim_name = chest_key
+		chest_anim_timer = 0.0
+		chest_anim_dur = dur
+		chest_anim_blend = 1.0
+	if chest_key == "chest_r":
+		chest_rv += impulse
+	elif chest_key == "chest_l":
+		chest_lv += impulse
+	_sync_shader_uniforms()
+
 func clear_dents() -> void:
 	active_dents.clear()
 	flush_marks.clear()
@@ -182,6 +209,10 @@ func clear_dents() -> void:
 	head_angle_name = ""
 	head_angle_timer = 0.0
 	head_angle_blend = 0.0
+	chest_anim_name = ""
+	chest_anim_timer = 0.0
+	chest_anim_blend = 0.0
+	chest_r = 0.0; chest_rv = 0.0; chest_l = 0.0; chest_lv = 0.0
 	if phys != null:
 		phys.reset()
 	impact_tint = 0.0
@@ -405,6 +436,11 @@ func _sync_shader_uniforms() -> void:
 		shader_mat.set_shader_parameter("head_angle_blend", head_angle_blend)
 	else:
 		shader_mat.set_shader_parameter("head_angle_blend", 0.0)
+	if chest_anim_name != "" and chest_textures.has(chest_anim_name) and chest_textures[chest_anim_name] != null:
+		shader_mat.set_shader_parameter("chest_tex", chest_textures[chest_anim_name])
+		shader_mat.set_shader_parameter("chest_blend", chest_anim_blend)
+	else:
+		shader_mat.set_shader_parameter("chest_blend", 0.0)
 	var brace := clampf(maxf(phys.muscle_center_drive, maxf(phys.muscle_right_drive, phys.muscle_left_drive)) if phys != null else 0.0, 0.0, 1.2)
 	shader_mat.set_shader_parameter("ab_brace", brace)
 	shader_mat.set_shader_parameter("costal_relief", clampf((phys.rib_drop / 32.0) + (phys.rib_pitch * 0.55) if phys != null else 0.0, 0.0, 1.2))
@@ -462,6 +498,22 @@ func _process(delta: float) -> void:
 			head_angle_blend = 0.0
 		else:
 			head_angle_blend = 1.0
+	if chest_anim_name != "":
+		chest_anim_timer += delta
+		var ch_hold := chest_anim_dur * 0.58
+		if chest_anim_timer <= ch_hold:
+			chest_anim_blend = 1.0
+		else:
+			var ch_ft := (chest_anim_timer - ch_hold) / maxf(0.05, chest_anim_dur - ch_hold)
+			chest_anim_blend = maxf(0.0, 1.0 - ch_ft)
+			if ch_ft >= 1.0:
+				chest_anim_name = ""
+				chest_anim_blend = 0.0
+	var sdt := minf(delta, 0.033)
+	chest_rv += (-260.0 * chest_r - 14.0 * chest_rv) * sdt
+	chest_r = clampf(chest_r + chest_rv * sdt, -1.0, 1.4)
+	chest_lv += (-260.0 * chest_l - 14.0 * chest_lv) * sdt
+	chest_l = clampf(chest_l + chest_lv * sdt, -1.0, 1.4)
 
 	for i in range(_pending_contractions.size() - 1, -1, -1):
 		_pending_contractions[i]["timer"] = float(_pending_contractions[i]["timer"]) - delta

@@ -37,7 +37,7 @@ func _process(_delta: float) -> bool:
 	var phys: PhysiologyState = opp.physiology
 
 	_assert_true(rig != null and phys != null, "OpponentBoxer rig and physiology initialized")
-	_assert_true(rig.hitboxes.size() == 13, "All 13 anatomical hitboxes registered (found %d)" % rig.hitboxes.size())
+	_assert_true(rig.hitboxes.size() == 16, "All 16 anatomical hitboxes registered (found %d)" % rig.hitboxes.size())
 
 	# 1. Test Solar Plexus (Upper Abdomen): heavy breath drain + breath freeze + hands_to_chest shift
 	phys.reset()

@@ -40,6 +40,9 @@ const BODY_UV_ZONES: Dictionary = {
 	BodyZone.ZoneId.FACE_CENTER:    { "uv": Vector2(408.0/864.0, 372.0/1152.0), "r": Vector2(42.0, 34.0), "prio": 54 },
 	BodyZone.ZoneId.TEMPLE_RIGHT:   { "uv": Vector2(326.0/864.0, 344.0/1152.0), "r": Vector2(26.0, 30.0), "prio": 52 },
 	BodyZone.ZoneId.TEMPLE_LEFT:    { "uv": Vector2(484.0/864.0, 344.0/1152.0), "r": Vector2(26.0, 30.0), "prio": 52 },
+	BodyZone.ZoneId.CHEST_STERNUM:  { "uv": Vector2(388.0/864.0, 608.0/1152.0), "r": Vector2(37.0, 30.0), "prio": 50 },
+	BodyZone.ZoneId.CHEST_SOFT_R:   { "uv": Vector2(326.0/864.0, 680.0/1152.0), "r": Vector2(35.0, 33.0), "prio": 51 },
+	BodyZone.ZoneId.CHEST_SOFT_L:   { "uv": Vector2(458.0/864.0, 688.0/1152.0), "r": Vector2(35.0, 33.0), "prio": 51 },
 	BodyZone.ZoneId.UPPER_ABDOMEN:  { "uv": Vector2(430.0/864.0, 818.0/1152.0), "r": Vector2(40.0, 28.0), "prio": 47 },
 	BodyZone.ZoneId.STOMACH:        { "uv": Vector2(494.0/864.0, 845.0/1152.0), "r": Vector2(36.0, 30.0), "prio": 49 },
 	BodyZone.ZoneId.LOWER_ABDOMEN:  { "uv": Vector2(434.0/864.0, 932.0/1152.0), "r": Vector2(48.0, 32.0), "prio": 44 },
@@ -78,6 +81,9 @@ const NAMED_POSES: Dictionary = {
 	"nose_snap":          { "body_y": -5.0, "torso_rot": -0.04, "head_rot": -0.09, "head_dip": -18.0, "ar_sh_y": 3.0, "ar_rot": -0.22, "ar_px": -26.0, "ar_py": 18.0, "ar_sc": 0.96, "al_sh_y": 3.0, "al_rot": 0.22, "al_px": 26.0, "al_py": 18.0, "al_sc": 0.96 },
 	"temple_left":        { "body_x": -34.0, "body_y": 16.0, "torso_rot": -0.14, "head_rot": -0.24, "ar_sh_y": 5.0, "ar_rot": -0.26, "ar_px": -30.0, "ar_py": 26.0, "ar_sc": 0.95, "al_sh_y": 5.0, "al_rot": 0.22, "al_px": 24.0, "al_py": 24.0, "al_sc": 0.96 },
 	"temple_right":       { "body_x": 34.0,  "body_y": 16.0, "torso_rot": 0.14,  "head_rot": 0.24,  "ar_sh_y": 5.0, "ar_rot": -0.20, "ar_px": -22.0, "ar_py": 24.0, "ar_sc": 0.96, "al_sh_y": 5.0, "al_rot": 0.28, "al_px": 30.0, "al_py": 26.0, "al_sc": 0.95 },
+	"chest_jolt":         { "body_y": -12.0, "torso_rot": -0.04, "head_rot": -0.08, "head_dip": -12.0, "ar_sh_y": -4.0, "ar_rot": -0.36, "ar_px": -38.0, "ar_py": 10.0, "ar_sc": 0.94, "al_sh_y": -4.0, "al_rot": 0.36, "al_px": 38.0, "al_py": 10.0, "al_sc": 0.94 },
+	"chest_wince_r":      { "body_x": 12.0,  "body_y": 4.0, "torso_rot": -0.09, "head_rot": -0.06, "head_dip": 8.0, "ar_sh_y": 4.0, "ar_rot": 0.16, "ar_px": 16.0, "ar_py": 22.0, "ar_sc": 0.96, "al_sh_y": 3.0, "al_rot": -0.10, "al_px": -12.0, "al_py": 16.0, "al_sc": 0.96 },
+	"chest_wince_l":      { "body_x": -12.0, "body_y": 4.0, "torso_rot": 0.09,  "head_rot": 0.06,  "head_dip": 8.0, "ar_sh_y": 3.0, "ar_rot": 0.10, "ar_px": 12.0, "ar_py": 16.0, "ar_sc": 0.96, "al_sh_y": 4.0, "al_rot": -0.16, "al_px": -16.0, "al_py": 22.0, "al_sc": 0.96 },
 	"guard_right":        { "ar_sh_x": -4.0, "ar_rot": -0.12, "ar_px": -14.0, "ar_sc": 0.94, "torso_rot": 0.03 },
 	"guard_left":         { "al_sh_x": 4.0,  "al_rot": 0.12,  "al_px": 14.0,  "al_sc": 0.94, "torso_rot": -0.03 },
 	"uppercut_chin":      { "body_y": -20.0, "torso_rot": 0.12, "head_rot": 0.22, "head_dip": -24.0, "ar_sh_y": -4.0, "ar_rot": -0.36, "ar_px": -38.0, "ar_py": 20.0, "ar_sc": 0.94, "al_sh_y": -4.0, "al_rot": 0.36, "al_px": 38.0, "al_py": 20.0, "al_sc": 0.94 },
@@ -189,6 +195,18 @@ func trigger_zone_impact(zone_id: int, global_hit_pos: Vector2 = Vector2.ZERO, i
 			BodyZone.ZoneId.SPLEEN_FLANK:
 				torso.trigger_ab_manga_anim("stomach", is_heavy, false)
 				torso.queue_abdominal_contraction(0.18 * p_mult, 0.0, 0.85 * p_mult, 0.22 * p_mult, 0.18 * p_mult, 0.07, 0.46)
+			BodyZone.ZoneId.CHEST_STERNUM:
+				torso.trigger_chest_anim("chest_sternum", 0.56 if is_heavy else 0.38, 0.0)
+				if is_heavy:
+					torso.trigger_head_angle("head_up", 0.42)
+			BodyZone.ZoneId.CHEST_SOFT_R:
+				torso.trigger_chest_anim("chest_r", 0.56 if is_heavy else 0.38, 13.5 if is_heavy else 8.5)
+				if is_heavy:
+					torso.trigger_head_angle("head_up", 0.36)
+			BodyZone.ZoneId.CHEST_SOFT_L:
+				torso.trigger_chest_anim("chest_l", 0.56 if is_heavy else 0.38, 13.5 if is_heavy else 8.5)
+				if is_heavy:
+					torso.trigger_head_angle("head_up", 0.36)
 			BodyZone.ZoneId.CHIN, BodyZone.ZoneId.FACE_CENTER:
 				torso.trigger_head_angle("head_up", 0.58 if is_heavy else 0.40)
 				if torso.phys != null:

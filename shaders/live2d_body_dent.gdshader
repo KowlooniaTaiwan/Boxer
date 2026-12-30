@@ -10,6 +10,7 @@ shader_type canvas_item;
 uniform sampler2D face_tex : filter_linear;
 uniform sampler2D ab_tex : filter_linear;
 uniform sampler2D head_angle_tex : filter_linear;
+uniform sampler2D chest_tex : filter_linear;
 uniform sampler2D phys_field : filter_linear; // Live 13x9 SoftBodyPhysics (dx, dy, dz) heightfield!
 uniform float phys_active = 0.0;
 uniform float face_blend : hint_range(0.0, 1.0) = 0.0;
@@ -18,6 +19,8 @@ uniform float ab_blend : hint_range(0.0, 1.0) = 0.0;
 uniform vec4 ab_rect = vec4(0.28009, 0.60590, 0.43981, 0.32986);
 uniform float head_angle_blend : hint_range(0.0, 1.0) = 0.0;
 uniform vec4 head_angle_rect = vec4(0.03704, 0.01736, 0.92593, 0.46875);
+uniform float chest_blend : hint_range(0.0, 1.0) = 0.0;
+uniform vec4 chest_rect = vec4(0.28472, 0.41493, 0.43981, 0.32986);
 uniform float face_pallor : hint_range(0.0, 1.0) = 0.0;  // Vagal shock / nausea sudden pallor!
 uniform float face_flush : hint_range(0.0, 1.0) = 0.0;   // Hypoxia / panting cheek flush!
 uniform vec2 face_tremor = vec2(0.0);                    // Micro eye/expression tremor on low lucidity!
@@ -193,7 +196,15 @@ void fragment() {
 		ab_swap_mask = clamp(acol.a * ab_blend, 0.0, 1.0);
 		col.rgb = mix(col.rgb, acol.rgb, ab_swap_mask);
 	}
-	float proc_ab_keep = 1.0 - ab_swap_mask * 0.80;
+	// Chest / Sternum Fighting-Manga Block Swap (sports-bra compression & sternum shockwave!)
+	vec2 cuv = (UV - chest_rect.xy) / chest_rect.zw;
+	float chest_swap_mask = 0.0;
+	if (chest_blend > 0.01 && cuv.x > 0.0 && cuv.x < 1.0 && cuv.y > 0.0 && cuv.y < 1.0) {
+		vec4 ccol = texture(chest_tex, cuv);
+		chest_swap_mask = clamp(ccol.a * chest_blend, 0.0, 1.0);
+		col.rgb = mix(col.rgb, ccol.rgb, chest_swap_mask);
+	}
+	float proc_ab_keep = 1.0 - max(ab_swap_mask, chest_swap_mask) * 0.80;
 
 	// Dynamic Abdominal Micro-Anatomy (Real Inverted-V Costal Arch Bony Ledge + Rectus Abdominis Brace!)
 	if (uv.y > 0.65 && uv.y < 0.87) {
