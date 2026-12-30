@@ -1109,7 +1109,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
 
   let liveHitboxes = []; // Computed each frame from deformed UV anchors & arm transforms!
   let hoveredHB = null, sparks = [], sweat = [], callouts = [];
-  let combo = 0, comboTimer = 0, shake = 0, zoomPulse = 0, zoomFx = 640, zoomFy = 480, tNow = 0, overlayMsg = '';
+  let combo = 0, comboTimer = 0, shake = 0, zoomPulse = 0, zoomFx = 640, zoomFy = 480, camLiftY = 0, tNow = 0, overlayMsg = '';
 
   // --- Option B: Smooth Cinematic Penetration Slow-Mo Controller (Contact -> Dig-In -> Peak Deep Sink -> Recoil, Zero Camera Zoom!) ---
   const HS_TIERS = {
@@ -1426,7 +1426,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       realignActive: false, realignIsKD: false, realignProg: 0, realignCount: 0, hurtFlash: 0
     });
     sparks = []; sweat = []; callouts = [];
-    combo = 0; comboTimer = 0; hs.reset(); shake = 0; zoomPulse = 0; overlayMsg = '';
+    combo = 0; comboTimer = 0; hs.reset(); shake = 0; zoomPulse = 0; camLiftY = 0; overlayMsg = '';
   }
 
   function spawnCallout(text, x, y, color, big = false) {
@@ -1462,7 +1462,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     opp.pendingC.push({ timer: delay, c, r, l, pitch, pel, hold });
   }
 
-  function deformBodyUV(u, v, p, breathExp, swayX, bobY, shivX) {
+  function deformBodyUV(u, v, p, breathExp, swayX, bobY, shivX, ignoreCamLift = false) {
     let x = BODY_BASE_X + u * BODY_W;
     let y = BODY_BASE_Y + v * BODY_H;
     const cx = BODY_BASE_X + 0.50 * BODY_W;
@@ -1611,7 +1611,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     }
 
     x += p.bodyX + swayX + shivX;
-    y += p.bodyY + bobY + ro.bodyDropPx * 0.42;
+    y += p.bodyY + bobY + ro.bodyDropPx * 0.42 - (ignoreCamLift ? 0 : camLiftY);
     return [x, y];
   }
 
@@ -1620,7 +1620,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     const swayX = opp.isKO ? 0 : Math.cos(tNow * 3.1) * 9.0;
     const bobY = (opp.isKO ? 0 : Math.sin(tNow * 6.2) * 5.5) + hs.tremorXY()[1];
     const u = (gx - opp.pose.bodyX - swayX - BODY_BASE_X) / BODY_W;
-    const v = (gy - opp.pose.bodyY - bobY - BODY_BASE_Y) / BODY_H;
+    const v = (gy + camLiftY - opp.pose.bodyY - bobY - BODY_BASE_Y) / BODY_H;
     return [Math.max(0.05, Math.min(0.95, u)), Math.max(0.05, Math.min(0.95, v))];
   }
 
@@ -2503,6 +2503,25 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     gl.clear(gl.COLOR_BUFFER_BIT);
 
     if (assetsReady) {
+      // Rule 6 (Hard Abdomen-In-Frame Rule): Abdomen NEVER leaves the 720px viewport!
+      // Whenever bending/folding pushes the lower abdomen past ABDOMEN_MAX_Y (692px), lift framing upward immediately!
+      const ABDOMEN_MAX_Y = 692;
+      if (!opp.isKO && !opp.isDownCounting) {
+        const abBotL = deformBodyUV(0.36, 0.855, p, breathExp, swayX, bobY, shivX, true)[1];
+        const abBotC = deformBodyUV(0.50, 0.855, p, breathExp, swayX, bobY, shivX, true)[1];
+        const abBotR = deformBodyUV(0.64, 0.855, p, breathExp, swayX, bobY, shivX, true)[1];
+        const neededLift = Math.max(0, Math.max(abBotL, abBotC, abBotR) - ABDOMEN_MAX_Y);
+        if (neededLift >= camLiftY) {
+          camLiftY = neededLift; // Instant upward camera lift: 0 frames of abdomen clipping!
+        } else {
+          camLiftY += (neededLift - camLiftY) * 0.16; // Smooth ease back down when straightening
+          if (camLiftY < 0.25) camLiftY = 0;
+        }
+      } else {
+        camLiftY *= 0.88;
+        if (camLiftY < 0.25) camLiftY = 0;
+      }
+
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 

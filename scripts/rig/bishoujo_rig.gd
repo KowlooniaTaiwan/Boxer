@@ -9,6 +9,7 @@ extends Node2D
 const MAX_SHOULDER_DRIFT := 10.0
 const MAX_TORSO_ROT := 0.22
 const MAX_HEAD_ROT := 0.28
+const ABDOMEN_MAX_SCREEN_Y := 692.0
 
 const SHOULDER_R_TORSO_UV := Vector2(0.345, 0.505)
 const SHOULDER_L_TORSO_UV := Vector2(0.66, 0.47)
@@ -25,6 +26,7 @@ var _zone_hb_map: Dictionary = {}
 var current_pose: Dictionary = {}
 var target_pose: Dictionary = {}
 var pose_blend_speed: float = 13.0
+var cam_lift_y: float = 0.0
 
 var _time: float = 0.0
 var _face_key: String = "winded"
@@ -294,6 +296,21 @@ func _apply_pose(_delta: float, breath_expansion: float, is_ko: bool = false) ->
 	torso.breath_exp = breath_expansion
 	torso.update_mesh()
 
+	# Rule 6 (Hard Abdomen-In-Frame Rule): Abdomen NEVER leaves the 720px viewport!
+	# Whenever bending/folding pushes lower abdomen past ABDOMEN_MAX_SCREEN_Y (692px), lift framing upward immediately.
+	if not is_ko:
+		var ab_bot_y := get_abdomen_bottom_screen_y()
+		var needed_lift := maxf(0.0, ab_bot_y - ABDOMEN_MAX_SCREEN_Y)
+		if needed_lift >= cam_lift_y:
+			cam_lift_y = needed_lift
+		else:
+			cam_lift_y = lerpf(cam_lift_y, needed_lift, clampf(_delta * 9.0, 0.0, 1.0))
+			if cam_lift_y < 0.25:
+				cam_lift_y = 0.0
+	else:
+		cam_lift_y = lerpf(cam_lift_y, 0.0, clampf(_delta * 6.0, 0.0, 1.0))
+	pelvis_root.position.y -= cam_lift_y
+
 	# Enforce Rule 1 & Rule 2: Weld shoulder-pinned DeformableArm meshes directly to deformed torso sockets!
 	var g_bob := 0.0 if is_ko else sin(_time * 6.2 + 0.6) * 4.5
 	var sh_r := torso.deform_uv_to_local(SHOULDER_R_TORSO_UV.x, SHOULDER_R_TORSO_UV.y)
@@ -396,3 +413,12 @@ func _build_live2d_rig() -> void:
 
 	_add_hitbox(pelvis_root, BodyZone.ZoneId.GUARD_RIGHT, 100, Vector2.ZERO, Vector2(62.0, 64.0))
 	_add_hitbox(pelvis_root, BodyZone.ZoneId.GUARD_LEFT, 100, Vector2.ZERO, Vector2(72.0, 62.0))
+
+func get_abdomen_bottom_screen_y() -> float:
+	if torso == null:
+		return 0.0
+	var y_l := torso.to_global(torso.deform_uv_to_local(0.36, 0.855)).y
+	var y_c := torso.to_global(torso.deform_uv_to_local(0.50, 0.855)).y
+	var y_r := torso.to_global(torso.deform_uv_to_local(0.64, 0.855)).y
+	return maxf(y_l, maxf(y_c, y_r))
+

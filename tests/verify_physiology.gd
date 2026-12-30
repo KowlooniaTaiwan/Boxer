@@ -287,6 +287,15 @@ func _process(_delta: float) -> bool:
 	var cc := opp.receive_click_hit(hb_u.global_position, false)
 	_assert_true(bool(cc.get("is_counter", false)) and not opp.is_snes_retaliation, "Interrupting SNES Retaliation telegraph triggers CROSS-COUNTER!!")
 
+	# 19) Rule 6 (Hard Abdomen-In-Frame Rule): Even under extreme forward bend, abdomen NEVER leaves 720px viewport!
+	opp.reset_opponent()
+	rig.set_pose("solar_plexus", 60.0)
+	rig.shadow_ragdoll.apply_zone_impulse(BodyZone.ZoneId.UPPER_ABDOMEN, true, Vector2(0.0, -1.0), true, 1.5)
+	for _r6 in range(12):
+		rig.update_rig(0.016, 0.5, false, false, 90.0)
+	var ab_bottom_y := rig.get_abdomen_bottom_screen_y()
+	_assert_true(ab_bottom_y <= BishoujoRig.ABDOMEN_MAX_SCREEN_Y + 0.5, "Rule 6: Abdomen stays 100%% inside 720px viewport during extreme bend (bottom_y=%.1fpx, lift=%.1fpx)" % [ab_bottom_y, rig.cam_lift_y])
+
 	if _failures == 0:
 		print("=== ALL VERIFICATION CHECKS PASSED ===")
 		quit(0)
