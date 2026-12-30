@@ -15,7 +15,7 @@
           外觀：美少女 3D (1/2/3)
         </button>
         <button id="btnCam" class="px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-[var(--foreground)] cursor-pointer transition">
-          鏡頭：正面 (右鍵拖曳360°)
+          鏡頭：正面特寫 (右鍵拖曳360°)
         </button>
         <button id="btnSlow" class="px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-[var(--foreground)] cursor-pointer transition">
           速度：1.0x (T)
@@ -319,16 +319,18 @@
   const MESH = {
     floor: makeRingFloorMesh(),
     pelvisShorts: makeCapsuleMesh(0.148, 0.168, 0.18, -0.09, 20, 10),
-    waistband: makeCapsuleMesh(0.142, 0.144, 0.048, 0.055, 20, 6),
-    ribTop: makeCapsuleMesh(0.136, 0.124, 0.25, 0.0, 20, 12),
+    waistband: makeCapsuleMesh(0.148, 0.150, 0.052, 0.048, 20, 6),
+    ribTop: makeCapsuleMesh(0.138, 0.132, 0.28, -0.025, 20, 12),
     bust: makeSphereMesh(0.072, 0.068, 0.078, 14, 10),
     neck: makeCapsuleMesh(0.044, 0.050, 0.10, -0.01, 14, 6),
     head: makeSphereMesh(0.096, 0.112, 0.104, 22, 16),
     hairCap: makeSphereMesh(0.104, 0.114, 0.110, 20, 14),
     twintail: makeCapsuleMesh(0.042, 0.016, 0.34, -0.32, 12, 10),
     ribbon: makeSphereMesh(0.032, 0.022, 0.018, 10, 8),
-    upperArm: makeCapsuleMesh(0.045, 0.037, 0.26, -0.26, 14, 8),
-    forearm: makeCapsuleMesh(0.038, 0.032, 0.22, -0.22, 14, 8),
+    upperArm: makeCapsuleMesh(0.048, 0.039, 0.27, -0.26, 14, 8),
+    shoulder: makeSphereMesh(0.056, 0.054, 0.054, 14, 10),
+    collarCap: makeSphereMesh(0.152, 0.052, 0.088, 18, 10),
+    forearm: makeCapsuleMesh(0.039, 0.033, 0.22, -0.22, 14, 8),
     glove: makeSphereMesh(0.068, 0.074, 0.076, 16, 12),
     gloveCuff: makeCapsuleMesh(0.046, 0.044, 0.075, -0.21, 14, 6),
     thigh: makeCapsuleMesh(0.078, 0.058, 0.42, -0.42, 16, 8),
@@ -452,9 +454,9 @@
       for (let iy = 0; iy < AB_VER; iy++) {
         const h = iy / (AB_VER - 1);
         const tw = (h - 0.58) / 0.58;
-        const rx = 0.116 + 0.024 * tw * tw + Math.max(0, 0.45 - h) * 0.045;
-        const rz = 0.094 + 0.015 * tw * tw + Math.max(0, 0.35 - h) * 0.022;
-        const yL = 0.03 + h * 0.285;
+        const rx = 0.114 + 0.022 * tw * tw + Math.max(0, 0.45 - h) * 0.022;
+        const rz = 0.092 + 0.014 * tw * tw + Math.max(0, 0.35 - h) * 0.016;
+        const yL = 0.045 + h * 0.285;
         for (let ix = 0; ix < AB_RAD; ix++) {
           const theta = (ix / AB_RAD) * Math.PI * 2;
           const idx = iy * AB_RAD + ix;
@@ -887,7 +889,7 @@
         const iU = Math.min(AB_VER - 1, iy + 1)*AB_RAD + ix;
         const tX = V3.sub(human.abWorld[iR], human.abWorld[iL]);
         const tY = V3.sub(human.abWorld[iU], human.abWorld[iD]);
-        const n = V3.norm(V3.cross(tY, tX));
+        const n = V3.norm(V3.cross(tX, tY));
         abNorArr[i*3] = n[0]; abNorArr[i*3+1] = n[1]; abNorArr[i*3+2] = n[2];
         // Live indentation crease darkening + Crash-Test Dummy yellow/black bands!
         const sink = Math.max(0, -V3.dot(human.abDisp[i], human.abNorm[i]));
@@ -916,13 +918,13 @@
   let viewIdx = 0, viewMode = 'bishoujo';
 
   const CAM_PRESETS = [
-    { label: '正面', yaw: 0.0, pitch: -0.06, dist: 1.56 },
-    { label: '45° 側視', yaw: 0.78, pitch: -0.05, dist: 1.52 },
-    { label: '側面 90° (看凹陷)', yaw: 1.52, pitch: -0.04, dist: 1.46 },
-    { label: '左側 90° (肝臟側)', yaw: -1.42, pitch: -0.04, dist: 1.46 },
+    { label: '正面特寫', yaw: 0.0, pitch: -0.02, dist: 1.40 },
+    { label: '45° 側視', yaw: 0.78, pitch: -0.02, dist: 1.36 },
+    { label: '側面 90° (看凹陷)', yaw: 1.52, pitch: -0.01, dist: 1.30 },
+    { label: '左側 90° (肝臟側)', yaw: -1.42, pitch: -0.01, dist: 1.30 },
   ];
   let camPresetIdx = 0;
-  const cam = { yaw: 0.0, pitch: -0.06, dist: 1.56, target: [0, 1.24, 0], eye: [0, 1.30, 1.56], vp: mat4Identity() };
+  const cam = { yaw: 0.0, pitch: -0.02, dist: 1.40, target: [0, 1.35, 0], eye: [0, 1.38, 1.40], vp: mat4Identity() };
 
   const SLOW_MODES = [1.0, 0.25, 0.10];
   let slowIdx = 0, timeScale = 1.0;
@@ -996,7 +998,7 @@
     const fwd = V3.norm(V3.sub(cam.target, cam.eye));
     const right = V3.norm(V3.cross(fwd, [0, 1, 0]));
     const up = V3.cross(right, fwd);
-    const tanHalf = Math.tan((40 * Math.PI / 180) * 0.5);
+    const tanHalf = Math.tan((36 * Math.PI / 180) * 0.5);
     const asp = W / H;
     const dir = V3.norm(V3.add(V3.add(fwd, V3.mul(right, ndcX * tanHalf * asp)), V3.mul(up, ndcY * tanHalf)));
     return { o: cam.eye, d: dir, fwd, right, up };
@@ -1089,7 +1091,7 @@
   });
   hudCanvas.addEventListener('wheel', e => {
     e.preventDefault();
-    cam.dist = Math.max(0.92, Math.min(2.70, cam.dist + e.deltaY * 0.0012));
+    cam.dist = Math.max(0.72, Math.min(2.40, cam.dist + e.deltaY * 0.0011));
   }, { passive: false });
   window.addEventListener('keydown', e => {
     const k = e.key.toLowerCase(); keys[k] = true;
@@ -1142,7 +1144,7 @@
       cam.target[1] - Math.sin(cam.pitch) * cam.dist,
       cam.target[2] + Math.cos(cam.yaw) * cp * cam.dist
     ];
-    const proj = mat4Perspective(40 * Math.PI / 180, W / H, 0.08, 25.0);
+    const proj = mat4Perspective(36 * Math.PI / 180, W / H, 0.08, 25.0);
     const view = mat4LookAt(cam.eye, cam.target, [0, 1, 0]);
     cam.vp = mat4Mul(proj, view);
 
@@ -1234,8 +1236,10 @@
     updateAbdomenMesh();
     drawAbdomen(shMode, skinA);
 
-    // Rigid 3D Ribcage + Sports Top + Sculpted Bust
+    // Rigid 3D Ribcage + Sports Top + Sculpted Bust + Seamless Collarbone/Shoulders
     drawMesh(MESH.ribTop, mat4FromBasisPosScale(J.ribcage.wBasis, J.ribcage.wPos, [1.02, 1.0, 0.90]), suitCol, skinA, shMode);
+    const collarP = V3.add(J.ribcage.wPos, mat3MulV(J.ribcage.wBasis, [0, 0.215, 0.005]));
+    drawMesh(MESH.collarCap, mat4FromBasisPosScale(J.ribcage.wBasis, collarP, [1,1,1]), skinCol, skinA, shMode);
     const bL = V3.add(J.ribcage.wPos, mat3MulV(J.ribcage.wBasis, [0.056, 0.125, 0.068]));
     const bR = V3.add(J.ribcage.wPos, mat3MulV(J.ribcage.wBasis, [-0.056, 0.125, 0.068]));
     if (!isDummy) {
@@ -1265,9 +1269,11 @@
       drawMesh(MESH.twintail, mat4FromBasisPosScale(bTL, tlP, [1,1,1]), hairCol, 1.0, 0.0);
     }
 
-    // Welded 3D Arms & Red Boxing Gloves
-    [['arm_r_upper', 'arm_r_forearm'], ['arm_l_upper', 'arm_l_forearm']].forEach(([uk, fk]) => {
-      const ju = J[uk], jf = J[fk];
+    // Welded 3D Shoulders, Arms & Red Boxing Gloves
+    [['clavicle_r', 'arm_r_upper', 'arm_r_forearm'], ['clavicle_l', 'arm_l_upper', 'arm_l_forearm']].forEach(([ck, uk, fk]) => {
+      const jc = J[ck], ju = J[uk], jf = J[fk];
+      const shMid = V3.lerp(jc.wPos, ju.wPos, 0.55);
+      drawMesh(MESH.shoulder, mat4FromBasisPosScale(ju.wBasis, shMid, [1.06, 1.0, 1.0]), skinCol, skinA, shMode);
       drawMesh(MESH.upperArm, mat4FromBasisPosScale(ju.wBasis, ju.wPos, [1,1,1]), skinCol, skinA, shMode);
       drawMesh(MESH.forearm, mat4FromBasisPosScale(jf.wBasis, jf.wPos, [1,1,1]), skinCol, skinA, shMode);
       drawMesh(MESH.gloveCuff, mat4FromBasisPosScale(jf.wBasis, jf.wPos, [1,1,1]), suitCol, skinA, shMode);
@@ -1307,7 +1313,7 @@
         const pEyeL = project3D(V3.add(hJ.wPos, mat3MulV(hJ.wBasis, [ 0.036, 0.108, 0.098])), cam.vp);
         const pMouth = project3D(V3.add(hJ.wPos, mat3MulV(hJ.wBasis, [0.0, 0.056, 0.102])), cam.vp);
         if (pEyeR && pEyeL && pMouth) {
-          const distSc = 1.56 / cam.dist;
+          const distSc = 1.74 / cam.dist;
           const pain = human.visceralPain > 0.35 || human.liverCollapse > 0 || human.diaphragmSpasm > 0;
           const dizzy = human.stunTimer > 0.2;
           hud.save();

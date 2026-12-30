@@ -10,9 +10,9 @@ extends Node3D
 var human: BiomechHuman3D
 var camera: Camera3D
 var cam_yaw: float = 0.0
-var cam_pitch: float = -0.06
-var cam_dist: float = 1.65
-var cam_target: Vector3 = Vector3(0.0, 1.24, 0.0)
+var cam_pitch: float = -0.02
+var cam_dist: float = 1.40
+var cam_target: Vector3 = Vector3(0.0, 1.35, 0.0)
 
 var time_scale_3d: float = 1.0
 var glove_key: String = "12oz"
@@ -45,7 +45,7 @@ func _ready() -> void:
 	add_child(rim_light)
 
 	camera = Camera3D.new()
-	camera.fov = 40.0
+	camera.fov = 36.0
 	add_child(camera)
 	_update_camera()
 
@@ -74,9 +74,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if mb.button_index == MOUSE_BUTTON_RIGHT:
 			_orbiting = mb.pressed
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_UP:
-			cam_dist = maxf(0.95, cam_dist - 0.12); _update_camera()
+			cam_dist = maxf(0.72, cam_dist - 0.10); _update_camera()
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			cam_dist = minf(2.85, cam_dist + 0.12); _update_camera()
+			cam_dist = minf(2.40, cam_dist + 0.10); _update_camera()
 		elif mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
 				_dragging_punch = true; _drag_start = mb.position; _drag_time = 0.0
