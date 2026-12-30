@@ -120,6 +120,8 @@ var view_mode: String = "bishoujo"
 var _visual_nodes: Dictionary = {}
 var _xray_nodes: Array[Node3D] = []
 var _skin_meshes: Array[MeshInstance3D] = []
+var _tex3d: Dictionary = {}
+var _head_mat: StandardMaterial3D = null
 var _ab_mesh_inst: MeshInstance3D = null
 var _ab_array_mesh: ArrayMesh = null
 
@@ -134,36 +136,35 @@ func _ready() -> void:
 
 func _build_skeleton_data() -> void:
 	joints.clear()
-	# Coordinates in meters: +Y up, +Z toward camera (front of Sakura), +X screen-right (Sakura's anatomical LEFT!)
-	# Orthodox 3/4 boxing stance: torso rotated ~-22 deg around Y (left shoulder slightly forward toward camera).
-	joints["pelvis"] = BodyJoint3D.new("pelvis", "", Vector3.ZERO, Vector3(0.02, -0.34, 0.0),
+	# Signature 3/4 Boxing Guard Stance (right high cheek guard + left mid-guard, keeping midriff open!)
+	joints["pelvis"] = BodyJoint3D.new("pelvis", "", Vector3.ZERO, Vector3(0.03, 0.28, 0.0),
 		Vector3(-0.45, -0.85, -0.35), Vector3(0.55, 0.85, 0.35), 11.5, 0.145, 0.16, 260.0, 26.0)
 	joints["lumbar_lower"] = BodyJoint3D.new("lumbar_lower", "pelvis", Vector3(0.0, 0.11, 0.0), Vector3(0.04, 0.02, 0.0),
 		Vector3(-0.35, -0.32, -0.36), Vector3(0.72, 0.32, 0.36), 4.5, 0.115, 0.11, 145.0, 14.5)
-	joints["lumbar_upper"] = BodyJoint3D.new("lumbar_upper", "lumbar_lower", Vector3(0.0, 0.10, 0.0), Vector3(0.05, 0.03, 0.0),
+	joints["lumbar_upper"] = BodyJoint3D.new("lumbar_upper", "lumbar_lower", Vector3(0.0, 0.10, 0.0), Vector3(0.05, 0.02, 0.0),
 		Vector3(-0.30, -0.34, -0.36), Vector3(0.75, 0.34, 0.36), 4.2, 0.118, 0.10, 140.0, 14.0)
 	joints["ribcage"] = BodyJoint3D.new("ribcage", "lumbar_upper", Vector3(0.0, 0.10, 0.0), Vector3(0.06, 0.04, 0.0),
 		Vector3(-0.22, -0.30, -0.25), Vector3(0.45, 0.30, 0.25), 13.5, 0.148, 0.24, 210.0, 22.0)
-	joints["neck"] = BodyJoint3D.new("neck", "ribcage", Vector3(0.0, 0.25, 0.0), Vector3(-0.08, 0.22, 0.0),
+	joints["neck"] = BodyJoint3D.new("neck", "ribcage", Vector3(0.0, 0.25, 0.0), Vector3(-0.08, -0.22, 0.0),
 		Vector3(-0.55, -0.85, -0.50), Vector3(0.65, 0.85, 0.50), 1.4, 0.052, 0.09, 18.0, 0.72)
-	joints["head"] = BodyJoint3D.new("head", "neck", Vector3(0.0, 0.09, 0.0), Vector3(-0.06, 0.10, 0.02),
+	joints["head"] = BodyJoint3D.new("head", "neck", Vector3(0.0, 0.09, 0.0), Vector3(0.04, -0.14, 0.02),
 		Vector3(-0.52, -0.75, -0.45), Vector3(0.58, 0.75, 0.45), 3.6, 0.105, 0.20, 22.0, 0.85)
 
-	# Right Arm (anatomical right = -X side, rear power hand protecting right chin/jaw)
+	# Right Arm (-X, viewer-left): HIGH CHEEK GUARD (raised glove by right cheekbone/jaw!)
 	joints["clavicle_r"] = BodyJoint3D.new("clavicle_r", "ribcage", Vector3(-0.145, 0.21, 0.01), Vector3(0.0, 0.0, 0.0),
 		Vector3(-0.25, -0.25, -0.25), Vector3(0.25, 0.25, 0.25), 1.2, 0.045, 0.08, 90.0, 9.0)
-	joints["arm_r_upper"] = BodyJoint3D.new("arm_r_upper", "clavicle_r", Vector3(-0.03, -0.02, 0.0), Vector3(0.58, -0.22, -0.32),
-		Vector3(-1.2, -1.0, -1.4), Vector3(1.6, 1.0, 0.8), 2.1, 0.048, 0.26, 48.0, 5.4)
-	joints["arm_r_forearm"] = BodyJoint3D.new("arm_r_forearm", "arm_r_upper", Vector3(0.0, -0.26, 0.0), Vector3(-1.85, 0.28, 0.20),
-		Vector3(-2.45, -0.8, -0.8), Vector3(-0.1, 0.8, 0.8), 1.8, 0.062, 0.24, 42.0, 4.8)
+	joints["arm_r_upper"] = BodyJoint3D.new("arm_r_upper", "clavicle_r", Vector3(-0.03, -0.02, 0.0), Vector3(-0.95, -0.24, -0.44),
+		Vector3(-1.6, -1.0, -1.2), Vector3(1.2, 1.0, 0.8), 2.1, 0.048, 0.26, 52.0, 5.8)
+	joints["arm_r_forearm"] = BodyJoint3D.new("arm_r_forearm", "arm_r_upper", Vector3(0.0, -0.26, 0.0), Vector3(-2.18, 0.08, 0.14),
+		Vector3(-2.5, -0.8, -0.8), Vector3(-0.1, 0.8, 0.8), 1.8, 0.062, 0.24, 48.0, 5.2)
 
-	# Left Arm (anatomical left = +X side, lead jab hand slightly further forward)
+	# Left Arm (+X, viewer-right): MID-GUARD across left flank (keeps belly open!)
 	joints["clavicle_l"] = BodyJoint3D.new("clavicle_l", "ribcage", Vector3(0.145, 0.21, 0.01), Vector3(0.0, 0.0, 0.0),
 		Vector3(-0.25, -0.25, -0.25), Vector3(0.25, 0.25, 0.25), 1.2, 0.045, 0.08, 90.0, 9.0)
-	joints["arm_l_upper"] = BodyJoint3D.new("arm_l_upper", "clavicle_l", Vector3(0.03, -0.02, 0.0), Vector3(0.72, 0.25, 0.34),
-		Vector3(-1.2, -1.0, -0.8), Vector3(1.6, 1.0, 1.4), 2.1, 0.048, 0.26, 48.0, 5.4)
-	joints["arm_l_forearm"] = BodyJoint3D.new("arm_l_forearm", "arm_l_upper", Vector3(0.0, -0.26, 0.0), Vector3(-1.68, -0.32, -0.18),
-		Vector3(-2.45, -0.8, -0.8), Vector3(-0.1, 0.8, 0.8), 1.8, 0.062, 0.24, 42.0, 4.8)
+	joints["arm_l_upper"] = BodyJoint3D.new("arm_l_upper", "clavicle_l", Vector3(0.03, -0.02, 0.0), Vector3(-0.45, 0.12, 0.68),
+		Vector3(-1.5, -1.0, -0.8), Vector3(1.2, 1.0, 1.4), 2.1, 0.048, 0.26, 52.0, 5.8)
+	joints["arm_l_forearm"] = BodyJoint3D.new("arm_l_forearm", "arm_l_upper", Vector3(0.0, -0.26, 0.0), Vector3(-2.20, -0.35, -0.30),
+		Vector3(-2.5, -0.9, -0.9), Vector3(-0.1, 0.8, 0.8), 1.8, 0.062, 0.24, 48.0, 5.2)
 
 	# Upper Thighs (for visual knee-buckle & hip weight shift)
 	joints["thigh_r"] = BodyJoint3D.new("thigh_r", "pelvis", Vector3(-0.095, -0.06, -0.02), Vector3(-0.16, 0.0, -0.06),
@@ -614,9 +615,27 @@ func get_max_abdomen_depth_m() -> float:
 		if inward > best: best = inward
 	return best
 
-func _make_mat(col: Color, alpha: float = 1.0, unshaded: bool = false) -> StandardMaterial3D:
+func _load_textures_3d() -> void:
+	_tex3d.clear()
+	var keys := [
+		"head_normal", "head_winded", "head_teary", "head_agony", "head_dizzy",
+		"abdomen_skin", "sports_top", "shorts_sakura", "glove_red", "wrist_wrap", "hair_crimson", "skin_limb"
+	]
+	for k in keys:
+		var path := ProjectSettings.globalize_path("res://assets/textures3d/%s.png" % k)
+		if FileAccess.file_exists(path):
+			var img := Image.load_from_file(path)
+			if img != null and not img.is_empty():
+				_tex3d[k] = ImageTexture.create_from_image(img)
+
+func _make_mat(col: Color, alpha: float = 1.0, unshaded: bool = false, tex_key: String = "") -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(col.r, col.g, col.b, alpha)
+	var tex: Texture2D = _tex3d.get(tex_key, null) as Texture2D
+	if tex != null:
+		m.albedo_texture = tex
+		m.albedo_color = Color(1.0, 1.0, 1.0, alpha)
+	else:
+		m.albedo_color = Color(col.r, col.g, col.b, alpha)
 	m.roughness = 0.55
 	if alpha < 0.99:
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -626,25 +645,31 @@ func _make_mat(col: Color, alpha: float = 1.0, unshaded: bool = false) -> Standa
 
 func _build_visual_rig() -> void:
 	_visual_nodes.clear(); _xray_nodes.clear(); _skin_meshes.clear()
+	_load_textures_3d()
 	for k in joint_order:
 		var anchor := Node3D.new()
 		anchor.name = "Vis_" + k
 		add_child(anchor)
 		_visual_nodes[k] = anchor
 
-	# Skin & garment meshes per segment
-	_add_capsule("pelvis", Vector3(0, 0.02, 0), 0.135, 0.16, Color(0.14, 0.18, 0.36)) # Boxing shorts
-	_add_capsule("ribcage", Vector3(0, 0.13, 0), 0.142, 0.24, Color(0.14, 0.18, 0.36)) # Sports top
-	_add_capsule("neck", Vector3(0, 0.05, 0), 0.048, 0.10, Color(0.99, 0.84, 0.77))
-	_add_sphere("head", Vector3(0, 0.10, 0), 0.102, Color(0.99, 0.84, 0.77))
-	_add_capsule("arm_r_upper", Vector3(0, -0.13, 0), 0.044, 0.26, Color(0.99, 0.84, 0.77))
-	_add_capsule("arm_r_forearm", Vector3(0, -0.12, 0), 0.040, 0.22, Color(0.99, 0.84, 0.77))
-	_add_sphere("arm_r_forearm", Vector3(0, -0.24, 0), 0.072, Color(0.88, 0.16, 0.24)) # Red glove
-	_add_capsule("arm_l_upper", Vector3(0, -0.13, 0), 0.044, 0.26, Color(0.99, 0.84, 0.77))
-	_add_capsule("arm_l_forearm", Vector3(0, -0.12, 0), 0.040, 0.22, Color(0.99, 0.84, 0.77))
-	_add_sphere("arm_l_forearm", Vector3(0, -0.24, 0), 0.072, Color(0.88, 0.16, 0.24)) # Red glove
-	_add_capsule("thigh_r", Vector3(0, -0.18, 0), 0.074, 0.36, Color(0.99, 0.84, 0.77))
-	_add_capsule("thigh_l", Vector3(0, -0.18, 0), 0.074, 0.36, Color(0.99, 0.84, 0.77))
+	# Textured 3D skin & championship boxing outfit meshes
+	_add_capsule("pelvis", Vector3(0, 0.01, 0), 0.145, 0.19, Color(0.14, 0.18, 0.36), "shorts_sakura")
+	_add_capsule("ribcage", Vector3(0, 0.12, 0), 0.138, 0.27, Color(0.14, 0.18, 0.36), "sports_top")
+	_add_capsule("neck", Vector3(0, 0.04, 0), 0.038, 0.11, Color(0.99, 0.84, 0.77), "skin_limb")
+	var head_mi := _add_sphere("head", Vector3(0, 0.10, 0), 0.102, Color(0.99, 0.84, 0.77), "head_normal")
+	_head_mat = head_mi.material_override as StandardMaterial3D
+	_add_sphere("arm_r_upper", Vector3(0, 0.0, 0), 0.046, Color(0.99, 0.84, 0.77), "skin_limb")
+	_add_capsule("arm_r_upper", Vector3(0, -0.13, 0), 0.042, 0.26, Color(0.99, 0.84, 0.77), "skin_limb")
+	_add_capsule("arm_r_forearm", Vector3(0, -0.11, 0), 0.038, 0.21, Color(0.99, 0.84, 0.77), "skin_limb")
+	_add_capsule("arm_r_forearm", Vector3(0, -0.18, 0), 0.045, 0.09, Color(0.95, 0.95, 0.96), "wrist_wrap")
+	_add_sphere("arm_r_forearm", Vector3(0, -0.24, 0), 0.075, Color(0.88, 0.16, 0.24), "glove_red")
+	_add_sphere("arm_l_upper", Vector3(0, 0.0, 0), 0.046, Color(0.99, 0.84, 0.77), "skin_limb")
+	_add_capsule("arm_l_upper", Vector3(0, -0.13, 0), 0.042, 0.26, Color(0.99, 0.84, 0.77), "skin_limb")
+	_add_capsule("arm_l_forearm", Vector3(0, -0.11, 0), 0.038, 0.21, Color(0.99, 0.84, 0.77), "skin_limb")
+	_add_capsule("arm_l_forearm", Vector3(0, -0.18, 0), 0.045, 0.09, Color(0.95, 0.95, 0.96), "wrist_wrap")
+	_add_sphere("arm_l_forearm", Vector3(0, -0.24, 0), 0.075, Color(0.88, 0.16, 0.24), "glove_red")
+	_add_capsule("thigh_r", Vector3(0, -0.18, 0), 0.074, 0.36, Color(0.99, 0.84, 0.77), "skin_limb")
+	_add_capsule("thigh_l", Vector3(0, -0.18, 0), 0.074, 0.36, Color(0.99, 0.84, 0.77), "skin_limb")
 
 	# Internal X-Ray 3D Skeleton & Organs (visible in "xray" mode!)
 	_add_xray_sphere("lumbar_lower", Vector3(0, 0.05, -0.05), 0.028, Color(1.0, 0.86, 0.38))
@@ -653,35 +678,43 @@ func _build_visual_rig() -> void:
 	_add_xray_sphere("ribcage", Vector3(0.055, -0.05, 0.035), 0.044, Color(0.35, 0.92, 0.56)) # Stomach (+X left)
 	_add_xray_sphere("ribcage", Vector3(0.0, -0.01, 0.045), 0.038, Color(1.0, 0.88, 0.32)) # Solar Plexus
 
-	# Dynamic 3D Soft-Abdomen MeshInstance
+	# Dynamic UV-Mapped 3D Soft-Abdomen MeshInstance
 	_ab_mesh_inst = MeshInstance3D.new()
 	_ab_mesh_inst.name = "SoftAbdomen3DMesh"
 	_ab_array_mesh = ArrayMesh.new()
 	_ab_mesh_inst.mesh = _ab_array_mesh
-	_ab_mesh_inst.material_override = _make_mat(Color(0.99, 0.83, 0.75))
+	_ab_mesh_inst.material_override = _make_mat(Color(0.99, 0.83, 0.75), 1.0, false, "abdomen_skin")
+	_ab_mesh_inst.set_meta("tex_key", "abdomen_skin")
+	_ab_mesh_inst.set_meta("base_col", Color(0.99, 0.83, 0.75))
 	add_child(_ab_mesh_inst)
 	_skin_meshes.append(_ab_mesh_inst)
 	_sync_visuals()
 
-func _add_capsule(jname: String, offset: Vector3, r: float, h: float, col: Color) -> void:
+func _add_capsule(jname: String, offset: Vector3, r: float, h: float, col: Color, tex_key: String = "") -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var cm := CapsuleMesh.new()
 	cm.radius = r; cm.height = h
 	mi.mesh = cm
 	mi.position = offset
-	mi.material_override = _make_mat(col)
+	mi.material_override = _make_mat(col, 1.0, false, tex_key)
+	mi.set_meta("tex_key", tex_key)
+	mi.set_meta("base_col", col)
 	(_visual_nodes[jname] as Node3D).add_child(mi)
 	_skin_meshes.append(mi)
+	return mi
 
-func _add_sphere(jname: String, offset: Vector3, r: float, col: Color) -> void:
+func _add_sphere(jname: String, offset: Vector3, r: float, col: Color, tex_key: String = "") -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var sm := SphereMesh.new()
 	sm.radius = r; sm.height = r * 2.0
 	mi.mesh = sm
 	mi.position = offset
-	mi.material_override = _make_mat(col)
+	mi.material_override = _make_mat(col, 1.0, false, tex_key)
+	mi.set_meta("tex_key", tex_key)
+	mi.set_meta("base_col", col)
 	(_visual_nodes[jname] as Node3D).add_child(mi)
 	_skin_meshes.append(mi)
+	return mi
 
 func _add_xray_sphere(jname: String, offset: Vector3, r: float, col: Color) -> void:
 	var mi := MeshInstance3D.new()
@@ -701,15 +734,21 @@ func set_view_mode(mode: String) -> void:
 	for sm in _skin_meshes:
 		var mat := sm.material_override as StandardMaterial3D
 		if mat == null: continue
+		var tk := String(sm.get_meta("tex_key", ""))
+		var bc: Color = sm.get_meta("base_col", Color(0.99, 0.83, 0.75))
 		if mode == "xray":
+			mat.albedo_texture = null
 			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			mat.albedo_color.a = 0.24
+			mat.albedo_color = Color(0.35, 0.72, 0.96, 0.24)
 		elif mode == "dummy":
+			mat.albedo_texture = null
 			mat.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
 			mat.albedo_color = Color(0.95, 0.78, 0.14, 1.0)
 		else:
 			mat.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
-			mat.albedo_color.a = 1.0
+			var tex: Texture2D = _tex3d.get(tk, null) as Texture2D
+			mat.albedo_texture = tex
+			mat.albedo_color = Color(1.0, 1.0, 1.0, 1.0) if tex != null else Color(bc.r, bc.g, bc.b, 1.0)
 
 func _sync_visuals() -> void:
 	if _visual_nodes.is_empty():
@@ -720,27 +759,51 @@ func _sync_visuals() -> void:
 		n.position = j.world_pos
 		n.basis = j.world_basis
 
+	# Dynamic 5-expression head skin switching in Bishoujo mode
+	if view_mode == "bishoujo" and _head_mat != null:
+		var expr_key := "head_normal"
+		if stun_timer > 0.22 or lucidity < 44.0:
+			expr_key = "head_dizzy"
+		elif liver_collapse_timer > 0.08 or visceral_pain > 0.60:
+			expr_key = "head_agony"
+		elif diaphragm_spasm > 0.10 or breath < 62.0:
+			expr_key = "head_winded"
+		elif visceral_pain > 0.20 or nausea_timer > 0.12:
+			expr_key = "head_teary"
+		var htex: Texture2D = _tex3d.get(expr_key, null) as Texture2D
+		if htex != null and _head_mat.albedo_texture != htex:
+			_head_mat.albedo_texture = htex
+
 	if _ab_array_mesh != null:
+		var cols := AB_RAD + 1
+		var vn := cols * AB_VER
 		var verts := PackedVector3Array()
 		var normals := PackedVector3Array()
+		var uvs := PackedVector2Array()
 		var indices := PackedInt32Array()
-		verts.resize(AB_N); normals.resize(AB_N)
+		verts.resize(vn); normals.resize(vn); uvs.resize(vn)
 		var pel: BodyJoint3D = joints["pelvis"]
-		for i in range(AB_N):
-			verts[i] = get_abdomen_node_world_pos(i)
-			normals[i] = (pel.world_basis * ab_normal_local[i]).normalized()
+		for iy in range(AB_VER):
+			var v := 1.0 - float(iy) / float(AB_VER - 1)
+			for col in range(cols):
+				var ix := (col + (AB_RAD >> 1)) % AB_RAD
+				var i := iy * AB_RAD + ix
+				var vi := iy * cols + col
+				verts[vi] = get_abdomen_node_world_pos(i)
+				normals[vi] = (pel.world_basis * ab_normal_local[i]).normalized()
+				uvs[vi] = Vector2(float(col) / float(AB_RAD), v)
 		for iy in range(AB_VER - 1):
-			for ix in range(AB_RAD):
-				var ix2 := (ix + 1) % AB_RAD
-				var i0 := iy * AB_RAD + ix
-				var i1 := iy * AB_RAD + ix2
-				var i2 := (iy + 1) * AB_RAD + ix
-				var i3 := (iy + 1) * AB_RAD + ix2
+			for col in range(AB_RAD):
+				var i0 := iy * cols + col
+				var i1 := i0 + 1
+				var i2 := (iy + 1) * cols + col
+				var i3 := i2 + 1
 				indices.append_array([i0, i1, i2, i1, i3, i2])
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = verts
 		arrays[Mesh.ARRAY_NORMAL] = normals
+		arrays[Mesh.ARRAY_TEX_UV] = uvs
 		arrays[Mesh.ARRAY_INDEX] = indices
 		_ab_array_mesh.clear_surfaces()
 		_ab_array_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
