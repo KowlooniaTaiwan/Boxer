@@ -192,22 +192,25 @@ func show_overlay(title: String) -> void:
 func hide_overlay() -> void:
 	overlay_panel.visible = false
 
-func spawn_callout(text: String, pos: Vector2, color: Color, big: bool = false) -> void:
+func spawn_callout(text: String, _pos: Vector2, color: Color, big: bool = false) -> void:
+	for c in _callouts:
+		var prev_lbl: Label = c["node"]
+		prev_lbl.position.y -= 32.0
 	var lbl := Label.new()
 	lbl.text = text
-	lbl.position = pos - Vector2(120, 14)
-	lbl.size = Vector2(280, 32)
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl.add_theme_font_size_override("font_size", 24 if big else 18)
+	lbl.position = Vector2(886.0, 265.0)
+	lbl.size = Vector2(370.0, 34.0)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	lbl.add_theme_font_size_override("font_size", 22 if big else 17)
 	lbl.add_theme_color_override("font_color", color)
 	lbl.add_theme_color_override("font_outline_color", Color(0.08, 0.04, 0.10))
 	lbl.add_theme_constant_override("outline_size", 5)
 	_callout_layer.add_child(lbl)
 	_callouts.append({
 		"node": lbl,
-		"life": 1.15 if big else 0.78,
-		"max_life": 1.15 if big else 0.78,
-		"vel_y": -52.0 if big else -38.0,
+		"life": 1.45 if big else 1.00,
+		"max_life": 1.45 if big else 1.00,
+		"vel_y": -18.0,
 	})
 
 func _process(delta: float) -> void:

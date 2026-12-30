@@ -1429,8 +1429,11 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     combo = 0; comboTimer = 0; hs.reset(); shake = 0; zoomPulse = 0; camLiftY = 0; overlayMsg = '';
   }
 
-  function spawnCallout(text, x, y, color, big = false) {
-    callouts.push({ text, x, y, color, big, life: big ? 1.2 : 0.8, maxLife: big ? 1.2 : 0.8, vy: big ? -52 : -36 });
+  function spawnCallout(text, _x, _y, color, big = false) {
+    // Route all hit/status callouts to the right-side combat feed so ZERO text ever blocks Sakura's body!
+    for (const c of callouts) c.y -= 32;
+    callouts.push({ text, x: W - 26, y: 270, color, big, life: big ? 1.55 : 1.05, maxLife: big ? 1.55 : 1.05, vy: -18 });
+    if (callouts.length > 6) callouts.shift();
   }
   function spawnSpark(x, y, color, sc = 1) {
     sparks.push({ x, y, color, sc, life: 0.24, maxLife: 0.24 });
@@ -3088,8 +3091,8 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
         }
         const powPct = Math.round((isUp ? (1.08 + chT * 0.57) : (0.72 + chT * 0.18)) * 100);
         const lbl = isUp ? (chT > 0.85 ? `MAX 下勾拳 ↑ (${powPct}%)` : `下勾拳 UPPERCUT ↑ (${powPct}%)`) : `刺拳 JAB (${hold.toFixed(2)}s)`;
-        hud.font = 'bold 13px sans-serif'; hud.textAlign = 'center'; hud.fillStyle = ringCol;
-        hud.fillText(lbl, sx, sy - ringR - 10);
+        hud.font = 'bold 14px sans-serif'; hud.textAlign = 'right'; hud.fillStyle = ringCol;
+        hud.fillText(lbl, W - 24, 152);
       }
       hud.restore();
     }
@@ -3130,29 +3133,10 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     hud.fillStyle = roHud.gazeLock > 0.38 ? '#ffd866' : '#ff7a8a'; hud.font = 'bold 12px monospace'; hud.textAlign = 'left';
     hud.fillText(`影子Ragdoll｜腰折:${(roHud.torsoPitch * 57.3).toFixed(1)}° ｜${gazeTag}`, 24, 208);
 
-    const pKDs = player.playerKDs || 0;
-    const pKdDots = 'KD ' + [0,1,2].map(i => i < pKDs ? '●' : '○').join('');
-    hud.fillStyle = '#ade0ff'; hud.font = 'bold 18px sans-serif'; hud.textAlign = 'right';
-    hud.fillText(`CHALLENGER — ${pKdDots}`, W - 24, 34);
-    drawGauge(W - 310, 44, 286, 'HP', player.hp, '#3dd17a');
-    drawGauge(W - 310, 66, 286, playerFatigue() > 0.45 ? 'STAMINA (脫力!)' : 'STAMINA', player.stamina, playerFatigue() > 0.45 ? '#ff7a59' : '#47b8ff');
-
-    hud.textAlign = 'center';
-    if (hoveredHB) {
-      const z = ZONES[hoveredHB.zone];
-      const txt = z.isGuard ? `🛡 ${z.nameZh} (防禦中)` : `🎯 ${z.nameZh} (${z.nameEn})`;
-      hud.font = 'bold 20px sans-serif';
-      const tw = hud.measureText(txt).width + 32;
-      hud.fillStyle = 'rgba(12, 10, 24, 0.78)';
-      hud.fillRect(640 - tw / 2, 668, tw, 34);
-      hud.strokeStyle = z.isGuard ? '#59a6ff' : z.color; hud.lineWidth = 2;
-      hud.strokeRect(640 - tw / 2, 668, tw, 34);
-      hud.fillStyle = z.isGuard ? '#99d6ff' : '#fff2b2';
-      hud.fillText(txt, 640, 692);
-    }
+    // Left-side Combo & Status Tags (completely clear of Sakura's head and torso!)
     if (combo >= 2) {
-      hud.fillStyle = '#ffcc40'; hud.font = 'bold 20px sans-serif';
-      hud.fillText(`${combo} HIT COMBO!`, 640, 68);
+      hud.fillStyle = '#ffcc40'; hud.font = 'bold 18px sans-serif'; hud.textAlign = 'left';
+      hud.fillText(`${combo} HIT COMBO!`, 24, 238);
     }
     const tags = [];
     if (opp.liverPending) tags.push('肝臟延遲痛倒數中...');
@@ -3168,18 +3152,48 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     if (opp.lucidity < 45) tags.push('神智恍惚');
     if (phys.coreTension < 0.25) tags.push('核心失守 (腹肌軟化)');
     if (tags.length > 0) {
-      hud.fillStyle = '#ff8ca6'; hud.font = 'bold 16px sans-serif';
-      hud.fillText(tags.join(' | '), 640, 96);
+      hud.fillStyle = '#ff8ca6'; hud.font = 'bold 14px sans-serif'; hud.textAlign = 'left';
+      let ty = combo >= 2 ? 262 : 238;
+      for (const tg of tags.slice(0, 4)) {
+        hud.fillText('• ' + tg, 24, ty);
+        ty += 20;
+      }
     }
 
+    const pKDs = player.playerKDs || 0;
+    const pKdDots = 'KD ' + [0,1,2].map(i => i < pKDs ? '●' : '○').join('');
+    hud.fillStyle = '#ade0ff'; hud.font = 'bold 18px sans-serif'; hud.textAlign = 'right';
+    hud.fillText(`CHALLENGER — ${pKdDots}`, W - 24, 34);
+    drawGauge(W - 310, 44, 286, 'HP', player.hp, '#3dd17a');
+    drawGauge(W - 310, 66, 286, playerFatigue() > 0.45 ? 'STAMINA (脫力!)' : 'STAMINA', player.stamina, playerFatigue() > 0.45 ? '#ff7a59' : '#47b8ff');
+
+    // Right-side Target Zone Badge (never covers lower abdomen!)
+    if (hoveredHB) {
+      const z = ZONES[hoveredHB.zone];
+      const txt = z.isGuard ? `🛡 ${z.nameZh} (防禦中)` : `🎯 ${z.nameZh} (${z.nameEn})`;
+      hud.font = 'bold 16px sans-serif';
+      const tw = hud.measureText(txt).width + 24;
+      const bx = W - 24 - tw, by = 96;
+      hud.fillStyle = 'rgba(12, 10, 24, 0.78)';
+      hud.fillRect(bx, by, tw, 30);
+      hud.strokeStyle = z.isGuard ? '#59a6ff' : z.color; hud.lineWidth = 2;
+      hud.strokeRect(bx, by, tw, 30);
+      hud.fillStyle = z.isGuard ? '#99d6ff' : '#fff2b2';
+      hud.textAlign = 'right';
+      hud.fillText(txt, W - 36, by + 21);
+    }
+
+    // Right-side Combat Callout Feed (never covers Sakura's face, chest, or abdomen!)
+    hud.textAlign = 'right';
     for (const c of callouts) {
       hud.globalAlpha = Math.max(0, c.life / c.maxLife);
-      hud.font = `bold ${c.big ? 24 : 18}px sans-serif`;
-      hud.lineWidth = 5; hud.strokeStyle = '#140a1a';
+      hud.font = `bold ${c.big ? 21 : 16}px sans-serif`;
+      hud.lineWidth = 4.5; hud.strokeStyle = '#140a1a';
       hud.strokeText(c.text, c.x, c.y);
       hud.fillStyle = c.color; hud.fillText(c.text, c.x, c.y);
     }
     hud.globalAlpha = 1;
+    hud.textAlign = 'center';
 
     if (overlayMsg) {
       hud.fillStyle = 'rgba(15, 10, 26, 0.84)'; hud.fillRect(360, 285, 560, 120);
