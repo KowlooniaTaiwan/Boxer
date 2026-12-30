@@ -650,6 +650,25 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
         }
       }
     },
+    applyLodgeHold(u, v, holdStr, footMult, dt) {
+      const rU = 0.145 * footMult, rV = 0.072 * footMult;
+      for (let iy = 1; iy < this.NY - 1; iy++) {
+        for (let ix = 0; ix < this.NX; ix++) {
+          const idx = iy * this.NX + ix;
+          if (this.pinned[idx]) continue;
+          const nu = (this.nodeU[idx] - u) / rU, nv = (this.nodeV[idx] - v) / rV;
+          const d2 = nu * nu + nv * nv;
+          if (d2 < 1.0) {
+            const w = Math.pow(Math.cos(Math.sqrt(d2) * Math.PI * 0.5), 1.4);
+            const targetZ = -1.45 * holdStr * w;
+            if (this.dz[idx] > targetZ) {
+              this.vz[idx] += (targetZ - this.dz[idx]) * 48.0 * dt;
+              this.dz[idx] = Math.max(-this.nodeMaxZ[idx], this.dz[idx] + (targetZ - this.dz[idx]) * Math.min(1, 14.0 * dt));
+            }
+          }
+        }
+      }
+    },
     applyMuscleReflex(center, rightF, leftF, pitch, pel, holdS) {
       this.mCenter = Math.max(this.mCenter, center);
       this.mRight = Math.max(this.mRight, rightF);
@@ -922,11 +941,43 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
   };
 
   const player = {
-    hp: 100, stamina: 100, isKO: false,
+    hp: 100, stamina: 100, exhaustedTimer: 0, isKO: false, playerKDs: 0,
     defState: 'NEUTRAL', defTimer: 0, bodyOffX: 0, bodyOffY: 0, hurtFlash: 0,
-    punchActive: false, punchLeft: true, punchHeavy: false, punchType: 'jab', punchTarget: [640,360], punchProg: 0, punchDur: 0.22,
+    punchActive: false, punchLeft: true, punchHeavy: false, punchType: 'jab', punchTarget: [640,360],
+    punchProg: 0, punchDur: 0.22, punchLodge: 0, punchLodgeMax: 0, punchInFlesh: false, punchLodgeUV: null, punchFatigueSnap: 0,
+    realignActive: false, realignIsKD: false, realignX: 640, realignY: 360, realignProg: 0, realignCount: 0,
     mouseX: 640, mouseY: 360, leftDown: false, leftHold: 0, dragStartX: 640, dragStartY: 360,
   };
+  function playerFatigue() {
+    if (player.exhaustedTimer > 0) return 1.0;
+    if (player.stamina >= 40) return 0.0;
+    return Math.max(0, Math.min(1, (40 - player.stamina) / 34));
+  }
+  function triggerOppKnockdown(reason) {
+    if (opp.isKO || opp.isDownCounting) return;
+    opp.kdCount = (opp.kdCount || 0) + 1;
+    opp.kdReason = reason;
+    opp.shiver = 0; opp.liverPending = false; opp.stomachPending = false;
+    setPose('ko_down', 7); setFace('face_dizzy');
+    playChime(0.55, 659.25, 987.77, 0.24);
+    hs.trigger('ko'); shake = 18; zoomPulse = 1.0;
+    if (opp.kdCount >= 3) {
+      opp.isKO = true; opp.state = 'KO';
+      overlayMsg = '3-KNOCKDOWN T.K.O.!! 勝利! (按 R 重開)';
+      return;
+    }
+    opp.isDownCounting = true; opp.state = 'DOWN';
+    opp.kdSec = 0; opp.kdLastInt = 0;
+    if (opp.lucidity < 12 && opp.visceralPain > 0.72) opp.kdRiseAt = 11.0;
+    else opp.kdRiseAt = (opp.kdCount === 1 ? 5.2 : 7.4) + opp.visceralPain * 1.1;
+    spawnCallout(`DOWN #${opp.kdCount}!! ${reason}`, 640, 220, '#ffd84d', true);
+  }
+  function startPlayerRealign(isKD) {
+    player.realignActive = true; player.realignIsKD = isKD;
+    player.realignProg = 0; player.realignCount = 0;
+    player.realignX = 640 + (Math.random() - 0.5) * 340;
+    player.realignY = 340 + (Math.random() - 0.5) * 200;
+  }
 
   let liveHitboxes = []; // Computed each frame from deformed UV anchors & arm transforms!
   let hoveredHB = null, sparks = [], sweat = [], callouts = [];
@@ -996,6 +1047,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
   function resetMatch() {
     Object.assign(opp, {
       hp: 100, breath: 100, balance: 100, stun: 0, guard: 100, lucidity: 100,
+      kdCount: 0, isDownCounting: false, kdSec: 0, kdRiseAt: 6, kdLastInt: 0, kdReason: '', wear: 0,
       fastPain: 0, visceralPain: 0, diaphragmSpasm: 0, nausea: 0,
       breathFreeze: 0, winded: 0, stagger: 0, dizzy: 0, guardBroken: 0,
       rightWeak: 0, visionBlur: 0,
@@ -1009,7 +1061,11 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
     });
     setPose('idle_balanced', 18);
     phys.reset();
-    Object.assign(player, { hp: 100, stamina: 100, isKO: false, defState: 'NEUTRAL', defTimer: 0, punchActive: false, hurtFlash: 0 });
+    Object.assign(player, {
+      hp: 100, stamina: 100, exhaustedTimer: 0, isKO: false, playerKDs: 0,
+      defState: 'NEUTRAL', defTimer: 0, punchActive: false, punchLodge: 0, punchLodgeMax: 0, punchInFlesh: false, punchLodgeUV: null, punchFatigueSnap: 0,
+      realignActive: false, realignIsKD: false, realignProg: 0, realignCount: 0, hurtFlash: 0
+    });
     sparks = []; sweat = []; callouts = [];
     combo = 0; comboTimer = 0; hs.reset(); shake = 0; zoomPulse = 0; overlayMsg = '';
   }
@@ -1175,20 +1231,35 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
   }
 
   function applyPlayerPunch(gx, gy, isHeavy, gesture = null) {
-    if (player.isKO || opp.isKO) return;
+    if (player.isKO || player.realignActive || opp.isKO || opp.isDownCounting) return;
     if (hs.isFrozen()) { hs.buffer(gx, gy, isHeavy, gesture); return; }
     if (player.punchActive) return;
     const g = gesture || { punchType: isHeavy ? 'uppercut' : 'jab', isHeavy, dirX: 0, dirY: -0.3, power: isHeavy ? 1.15 : 0.72, speed: isHeavy ? 1.0 : 1.25, useLeft: gx < 640 };
-    const cost = g.isHeavy ? 18 : 9;
-    if (player.stamina < cost) return;
+    const fat = playerFatigue();
+    const minCost = g.isHeavy ? 6 : 3;
+    if (player.stamina < minCost) {
+      spawnCallout('EXHAUSTED! 喘息蓄力中...', gx, gy - 20, '#99c2ff', false);
+      return;
+    }
+    const cost = (g.isHeavy ? 18 : 9) * (0.85 + 0.15 * activeGlove.mass);
     player.stamina = Math.max(0, player.stamina - cost);
+    if (player.stamina <= 4 && player.exhaustedTimer <= 0) {
+      player.exhaustedTimer = 1.55;
+      spawnCallout('FATIGUED! 手臂沉重脫力!', 640, 560, '#70b8ff', true);
+    }
+    const fatPow = 1.0 - fat * 0.58;
+    const fatSpd = 1.0 - fat * 0.52;
+
     player.punchActive = true;
     player.punchHeavy = g.isHeavy;
     player.punchType = g.punchType;
     player.punchTarget = [gx, gy];
     player.punchLeft = g.useLeft;
     player.punchProg = 0;
-    player.punchDur = (g.isHeavy ? 0.27 : 0.17) / activeGlove.speedMult;
+    player.punchFatigueSnap = fat;
+    player.punchDur = ((g.isHeavy ? 0.27 : 0.17) / activeGlove.speedMult) / fatSpd;
+    player.punchInFlesh = false;
+    player.punchLodge = 0; player.punchLodgeMax = 0; player.punchLodgeUV = null;
 
     const hb = queryHitbox(gx, gy);
     if (!hb) { playPunch(0.11, 280, 140, 0.7, 0.08); return; }
@@ -1197,19 +1268,19 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
     const syn = computeSynergy(g.punchType, hb.zone);
     const isCounter = (opp.state === 'TELEGRAPH' || opp.state === 'RECOVER') && !z.isGuard;
     const inhalingAtk = opp.state === 'TELEGRAPH' && opp.currentAttack === 'uppercut';
-    const momentum = activeGlove.mass * activeGlove.speedMult * g.power;
+    const momentum = activeGlove.mass * activeGlove.speedMult * g.power * fatPow;
     const basePow = (g.isHeavy ? 11.5 : 6.5) * momentum * syn.dmg;
     const cMult = isCounter ? 1.45 : 1.0;
     const vMult = (opp.winded > 0 || opp.stagger > 0 || opp.dizzy > 0 || opp.guardBroken > 0) ? 1.25 : 1.0;
 
     let hpDmg = basePow * z.hpMult * cMult * vMult;
-    let breathDmg = z.breath * (g.isHeavy ? 1.38 : 1.0) * cMult * syn.breath * activeGlove.pressureMult;
+    let breathDmg = z.breath * (g.isHeavy ? 1.38 : 1.0) * cMult * syn.breath * activeGlove.pressureMult * fatPow;
     let balDmg = z.balance * (g.isHeavy ? 1.38 : 1.0) * cMult * momentum;
-    let stunDmg = z.stun * (g.isHeavy ? 1.35 : 1.0) * cMult * syn.stun * activeGlove.speedMult;
-    let guardDmg = z.guard * (g.isHeavy ? 1.6 : 1.0) * activeGlove.guardDmgMult;
-    let callout = syn.tag || z.callout;
+    let stunDmg = z.stun * (g.isHeavy ? 1.35 : 1.0) * cMult * syn.stun * activeGlove.speedMult * fatPow;
+    let guardDmg = z.guard * (g.isHeavy ? 1.6 : 1.0) * activeGlove.guardDmgMult * fatPow;
+    let callout = fat > 0.65 ? ('(疲勞軟拳) ' + (syn.tag || z.callout)) : (syn.tag || z.callout);
 
-    if (!z.isGuard) opp.fastPain = Math.min(1, opp.fastPain + (g.isHeavy ? 0.72 : 0.42) * activeGlove.pressureMult);
+    if (!z.isGuard) opp.fastPain = Math.min(1, opp.fastPain + (g.isHeavy ? 0.72 : 0.42) * activeGlove.pressureMult * fatPow);
 
     if (hb.zone === 'UPPER_ABDOMEN') {
       if (inhalingAtk || Math.sin(opp.breathPhase) > 0.35) {
@@ -1220,25 +1291,25 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
         opp.diaphragmSpasm = Math.max(opp.diaphragmSpasm, (g.isHeavy ? 1.2 : 0.55) * syn.visceral);
       }
       opp.breathFreeze = Math.max(opp.breathFreeze, (g.isHeavy ? 2.4 : 1.4) * syn.breath);
-      opp.lucidity = Math.max(0, opp.lucidity - (g.isHeavy ? 14 : 7) * syn.visceral);
+      opp.lucidity = Math.max(0, opp.lucidity - (g.isHeavy ? 14 : 7) * syn.visceral * fatPow);
       opp.breathMist = 1.0;
     } else if (hb.zone === 'STOMACH') {
       opp.stomachPending = true; opp.stomachTimer = 0.25;
-      opp.stomachIntensity = Math.min(1.8, opp.stomachIntensity + (g.isHeavy ? 1.15 : 0.70) * cMult * syn.visceral);
+      opp.stomachIntensity = Math.min(1.8, opp.stomachIntensity + (g.isHeavy ? 1.15 : 0.70) * cMult * syn.visceral * fatPow);
     } else if (hb.zone === 'LOWER_ABDOMEN') {
       if (isCounter) { balDmg *= 1.4; callout = 'GUT COUNTER! 重心崩潰!'; }
-      opp.visceralPain = Math.min(1, opp.visceralPain + (g.isHeavy ? 0.28 : 0.14) * syn.visceral);
-      opp.lucidity = Math.max(0, opp.lucidity - (g.isHeavy ? 9 : 4));
+      opp.visceralPain = Math.min(1, opp.visceralPain + (g.isHeavy ? 0.28 : 0.14) * syn.visceral * fatPow);
+      opp.lucidity = Math.max(0, opp.lucidity - (g.isHeavy ? 9 : 4) * fatPow);
     } else if (hb.zone === 'LIVER_FLANK') {
       opp.liverPending = true; opp.liverTimer = 0.38;
-      opp.liverIntensity = Math.min(2.0, opp.liverIntensity + (g.isHeavy ? 1.25 : 0.75) * cMult * syn.visceral);
+      opp.liverIntensity = Math.min(2.0, opp.liverIntensity + (g.isHeavy ? 1.25 : 0.75) * cMult * syn.visceral * fatPow);
     } else if (hb.zone === 'SPLEEN_FLANK') {
       opp.rightWeak = Math.max(opp.rightWeak, (g.isHeavy ? 5.0 : 3.0) * syn.visceral);
     } else if (hb.zone === 'FACE_CENTER') {
       opp.visionBlur = Math.max(opp.visionBlur, g.isHeavy ? 3.5 : 2.0);
       opp.tearGlint = 1.0;
     } else if (hb.zone === 'CHIN' || hb.zone === 'TEMPLE_LEFT' || hb.zone === 'TEMPLE_RIGHT') {
-      opp.lucidity = Math.max(0, opp.lucidity - (g.isHeavy ? 20 : 10) * cMult * syn.stun);
+      opp.lucidity = Math.max(0, opp.lucidity - (g.isHeavy ? 20 : 10) * cMult * syn.stun * fatPow);
     }
 
     // Apply pixel-exact soft-body dent directly onto Sakura's anime texture mesh!
@@ -1246,6 +1317,13 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       const [du, dv] = screenToBodyUV(gx, gy);
       const isFlank = hb.zone === 'LIVER_FLANK' || hb.zone === 'SPLEEN_FLANK';
       const isAb = hb.zone === 'UPPER_ABDOMEN' || hb.zone === 'STOMACH' || hb.zone === 'LOWER_ABDOMEN' || isFlank;
+
+      // Creed Phantom Melee Flesh-Lodge Dwell: glove embeds & pauses inside soft tissue before pullback!
+      player.punchInFlesh = true;
+      player.punchLodgeMax = (isAb ? (g.isHeavy ? 0.21 : 0.12) : (g.isHeavy ? 0.12 : 0.06)) * (isCounter ? 1.25 : 1.0);
+      player.punchLodge = player.punchLodgeMax;
+      if (isAb) player.punchLodgeUV = [du, dv, (g.isHeavy ? 1.15 : 0.75) * fatPow];
+
       // Blend gesture swipe direction with anatomical inward vector!
       let dirX = g.punchType === 'jab'
         ? (isFlank ? (hb.zone === 'LIVER_FLANK' ? 0.94 : -0.94) : ((0.5 - du) * 0.8))
@@ -1260,39 +1338,38 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       opp.dents.push({
         u: du, v: dv,
         r: (g.isHeavy ? 0.175 : 0.128) * (isAb ? 1.15 : 0.78) * activeGlove.footMult,
-        strength: (g.isHeavy ? 1.45 : 0.98) * (isAb ? 1.15 : 0.72) * activeGlove.pressureMult * Math.min(1.3, g.power),
-        pxDepth: (g.isHeavy ? 44.0 : 26.0) * softAll * activeGlove.pressureMult,
-        dirX, dirY, isAb: isAb ? 1 : 0, time: 0, dur: g.isHeavy ? 0.82 : 0.54
+        strength: (g.isHeavy ? 1.45 : 0.98) * (isAb ? 1.15 : 0.72) * activeGlove.pressureMult * Math.min(1.3, g.power) * fatPow,
+        pxDepth: (g.isHeavy ? 44.0 : 26.0) * softAll * activeGlove.pressureMult * fatPow,
+        dirX, dirY, isAb: isAb ? 1 : 0, time: 0, dur: g.isHeavy ? 0.86 : 0.56
       });
       if (opp.dents.length > 4) opp.dents.shift();
 
-      // Inject real 3D momentum impulse into the 6-compartment soft-body abdomen grid!
+      // Inject real 3D momentum impulse into the 6-compartment 3D cylindrical soft-body abdomen grid!
       if (isAb) {
-        phys.applyAbdominalImpulse(du, dv, dirX, dirY, g.isHeavy, softAll, activeGlove.footMult, activeGlove.pressureMult * Math.min(1.35, g.power));
+        phys.applyAbdominalImpulse(du, dv, dirX, dirY, g.isHeavy, softAll, activeGlove.footMult, activeGlove.pressureMult * Math.min(1.35, g.power) * fatPow);
       } else if (hb.zone === 'CHIN' || hb.zone === 'FACE_CENTER' || hb.zone === 'TEMPLE_LEFT' || hb.zone === 'TEMPLE_RIGHT') {
-        const hPow = (g.isHeavy ? 11.5 : 6.2) * syn.stun;
+        const hPow = (g.isHeavy ? 11.5 : 6.2) * syn.stun * fatPow;
         const hSign = g.punchType === 'hook_left' ? 1.0 : (g.punchType === 'hook_right' ? -1.0 : (hb.zone === 'TEMPLE_LEFT' ? -1.0 : 0.8));
         phys.applyHairImpulse(hPow * hSign, hPow * hSign * (g.punchType === 'uppercut' ? -1.1 : 0.85));
       }
 
-      opp.flushes.push({ u: du, v: dv, r: isHeavy ? 0.155 : 0.112, alpha: isHeavy ? 0.90 : 0.60, age: 0 });
-      if (isHeavy || isCounter) { zoomPulse = isCounter ? 1.0 : 0.82; zoomFx = gx; zoomFy = gy; }
-      const pm = isHeavy ? 1.0 : 0.65;
+      opp.flushes.push({ u: du, v: dv, r: g.isHeavy ? 0.155 : 0.112, alpha: g.isHeavy ? 0.92 : 0.62, age: 0, floor: Math.min(0.45, opp.wear * 0.55) });
+      if (g.isHeavy || isCounter) { zoomPulse = isCounter ? 1.0 : 0.82; zoomFx = gx; zoomFy = gy; }
+      const pm = (g.isHeavy ? 1.0 : 0.65) * fatPow;
       if (hb.zone === 'UPPER_ABDOMEN') queueAbContraction(0.92*pm, 0.15*pm, 0.15*pm, 0.85*pm, 0.18*pm, 0.07, 0.48);
       else if (hb.zone === 'STOMACH') queueAbContraction(0.55*pm, 0, 0.55*pm, 0.58*pm, 0.28*pm, 0.07, 0.52);
       else if (hb.zone === 'LOWER_ABDOMEN') queueAbContraction(0.42*pm, 0, 0, -0.18*pm, 0.95*pm, 0.07, 0.45);
       else if (hb.zone === 'LIVER_FLANK') queueAbContraction(0.18*pm, 0.62*pm, 0, 0.25*pm, 0.20*pm, 0.07, 0.36);
       else if (hb.zone === 'SPLEEN_FLANK') queueAbContraction(0.18*pm, 0, 0.85*pm, 0.22*pm, 0.18*pm, 0.07, 0.46);
       if (opp.flushes.length > 4) opp.flushes.shift();
-      opp.impactTint = isHeavy ? 0.9 : 0.5;
+      opp.impactTint = g.isHeavy ? 0.9 : 0.5;
     } else if (hb.zone === 'GUARD_RIGHT' || hb.zone === 'SHOULDER_RIGHT') {
       opp.arTint = 1.0;
     } else {
       opp.alTint = 1.0;
     }
 
-    if (aiEnabled) opp.hp = Math.max(0, opp.hp - hpDmg);
-    else opp.hp = Math.max(15, opp.hp - hpDmg * 0.5);
+    opp.hp = Math.max(0, opp.hp - (aiEnabled ? hpDmg : hpDmg * 0.82));
     opp.breath = Math.max(0, opp.breath - breathDmg);
     opp.balance = Math.max(0, opp.balance - balDmg);
     opp.stun = Math.min(100, opp.stun + stunDmg);
@@ -1300,8 +1377,8 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
 
     if (z.isGuard) {
       playPunch(0.10, 120, 75, 0.25, 0.22);
-      hs.trigger(isHeavy ? 'guard_heavy' : 'guard_light');
-      shake = Math.max(shake, isHeavy ? 5.5 : 2.5);
+      hs.trigger(g.isHeavy ? 'guard_heavy' : 'guard_light');
+      shake = Math.max(shake, g.isHeavy ? 5.5 : 2.5);
       spawnSpark(gx, gy, '#73c7ff', 0.75);
       spawnCallout(callout, gx, gy - 26, '#8cd4ff', false);
       setPose(z.pose, 22);
@@ -1315,14 +1392,14 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
         spawnSpark(gx, gy, '#ffea40', 1.45); spawnSweat(gx, gy, 16);
         spawnCallout('COUNTER! ' + callout, gx, gy - 34, '#ffeb47', true);
       } else {
-        playPunch(isHeavy ? 0.20 : 0.11, isHeavy ? 155 : 210, isHeavy ? 38 : 65, isHeavy ? 0.72 : 0.45, isHeavy ? 0.28 : 0.22);
+        playPunch(g.isHeavy ? 0.20 : 0.11, g.isHeavy ? 155 : 210, g.isHeavy ? 38 : 65, g.isHeavy ? 0.72 : 0.45, g.isHeavy ? 0.28 : 0.22);
         const isBodyZ = ['UPPER_ABDOMEN','STOMACH','LOWER_ABDOMEN','LIVER_FLANK','SPLEEN_FLANK'].includes(hb.zone);
-        hs.trigger(hb.zone === 'LIVER_FLANK' ? 'liver_hit' : (isHeavy ? (isBodyZ ? 'heavy_body' : 'heavy_head') : 'light'));
-        shake = Math.max(shake, isHeavy ? 10 : 4.5);
-        spawnSpark(gx, gy, z.color, isHeavy ? 1.15 : 0.85); spawnSweat(gx, gy, isHeavy ? 12 : 6);
-        spawnCallout(callout, gx, gy - 26, z.color, isHeavy);
+        hs.trigger(hb.zone === 'LIVER_FLANK' ? 'liver_hit' : (g.isHeavy ? (isBodyZ ? 'heavy_body' : 'heavy_head') : 'light'));
+        shake = Math.max(shake, g.isHeavy ? 10 : 4.5);
+        spawnSpark(gx, gy, z.color, g.isHeavy ? 1.15 : 0.85); spawnSweat(gx, gy, g.isHeavy ? 12 : 6);
+        spawnCallout(callout, gx, gy - 26, z.color, g.isHeavy);
       }
-      opp.state = 'HITSTUN'; opp.stateTimer = isHeavy ? 0.62 : 0.38;
+      opp.state = 'HITSTUN'; opp.stateTimer = g.isHeavy ? 0.62 : 0.38;
       setPose(z.pose, 22);
       // 3-Beat Micro-Expression entry!
       if (hb.zone === 'UPPER_ABDOMEN' || hb.zone === 'LOWER_ABDOMEN') setFace('face_winded');
@@ -1358,12 +1435,9 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       setPose('guard_open', 18); setFace('face_winded');
       spawnCallout('GUARD BREAK!! 護架崩解!', 640, 280, '#59ccff', true);
     }
-    if (opp.hp <= 0 && !opp.isKO) {
-      opp.isKO = true; opp.state = 'KO'; opp.shiver = 0;
-      setPose('ko_down', 7); setFace('face_dizzy');
-      playChime(0.55, 659.25, 987.77, 0.24);
-      hs.trigger('ko'); shake = 18; zoomPulse = 1.0;
-      overlayMsg = 'K.O.!! 勝利! (按 R 重開)';
+    if (opp.hp <= 0 && !opp.isKO && !opp.isDownCounting) {
+      const reason = hb.zone === 'CHIN' ? '下巴重擊倒地!' : (hb.zone === 'UPPER_ABDOMEN' ? '上腹窒息倒地!' : (hb.zone === 'LIVER_FLANK' ? '肝臟重創倒地!' : '重擊倒地!'));
+      triggerOppKnockdown(reason);
     }
   }
 
@@ -1433,9 +1507,39 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
     const dt = realDt * hs.worldScale();
     tNow += dt;
 
-    if (!opp.isKO) {
+    if (!opp.isKO && opp.isDownCounting) {
+      opp.kdSec += dt * 1.42;
+      const curInt = Math.floor(opp.kdSec);
+      if (curInt > opp.kdLastInt && curInt >= 1 && curInt <= 10) {
+        opp.kdLastInt = curInt;
+        playChime(0.14, 520 + curInt * 28, 420, 0.14);
+      }
+      if (opp.kdRiseAt < 10 && opp.kdSec >= opp.kdRiseAt - 1.1) {
+        // Visibly struggling back up to her feet!
+        setPose('solar_plexus', 4.5); setFace('face_winded');
+      }
+      if (opp.kdRiseAt < 10 && opp.kdSec >= opp.kdRiseAt) {
+        opp.isDownCounting = false; opp.state = 'IDLE';
+        opp.wear = Math.min(0.85, (opp.wear || 0) + 0.35);
+        opp.hp = opp.kdCount === 1 ? 58 : 38;
+        opp.breath = opp.kdCount === 1 ? 66 : 52;
+        opp.balance = 72; opp.stun = 15;
+        opp.guard = opp.kdCount === 1 ? 72 : 55;
+        opp.lucidity = Math.max(opp.lucidity, opp.kdCount === 1 ? 56 : 38);
+        opp.visceralPain = Math.min(opp.visceralPain, 0.32);
+        opp.coldSweat = Math.max(opp.coldSweat, 0.48 * opp.kdCount);
+        opp.flushes.forEach(fm => { fm.floor = Math.max(fm.floor || 0, 0.32 * opp.kdCount); });
+        setPose('idle_balanced', 7);
+        playChime(0.24, 660, 880, 0.18);
+        spawnCallout(`COUNT ${Math.floor(opp.kdSec)}! 咬牙撐起來了!`, 640, 260, '#ffd866', true);
+      } else if (opp.kdSec >= 10) {
+        opp.isDownCounting = false; opp.isKO = true; opp.state = 'KO';
+        playChime(0.75, 440, 220, 0.28);
+        overlayMsg = `10-COUNT K.O.!! ${opp.kdReason} (按 R 重開)`;
+      }
+    } else if (!opp.isKO) {
       if (opp.diaphragmSpasm > 0) opp.diaphragmSpasm = Math.max(0, opp.diaphragmSpasm - dt);
-      else opp.breathPhase = (opp.breathPhase + dt * (opp.breath < 35 ? 4.4 : 2.6)) % (Math.PI * 2);
+      else opp.breathPhase = (opp.breathPhase + dt * (opp.breath < 35 ? 4.4 : (2.6 * (1 + (opp.wear || 0) * 0.55)))) % (Math.PI * 2);
       opp.fastPain = Math.max(0, opp.fastPain - dt * 2.2);
       opp.visceralPain = Math.max(0, opp.visceralPain - dt * 0.32);
       if (opp.breathMist > 0) opp.breathMist = Math.max(0, opp.breathMist - dt * 1.9);
@@ -1467,7 +1571,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
         if (opp.liverTimer <= 0) {
           opp.liverPending = false;
           const inten = opp.liverIntensity; opp.liverIntensity = 0;
-          if (aiEnabled) opp.hp = Math.max(0, opp.hp - 11 * inten);
+          opp.hp = Math.max(0, opp.hp - (aiEnabled ? 11 : 9) * inten);
           opp.breath = Math.max(0, opp.breath - 28 * inten);
           opp.balance = Math.max(0, opp.balance - 36 * inten);
           opp.lucidity = Math.max(0, opp.lucidity - 28 * inten);
@@ -1486,10 +1590,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
           hs.trigger('liver_erupt'); shake = 16;
           spawnSpark(540, 560, '#ff2e38', 1.6); spawnSweat(540, 550, 16);
           spawnCallout('LIVER SHOT!! 迷走神經休克爆發!', 540, 470, '#ff3340', true);
-          if (opp.hp <= 0 && !opp.isKO) {
-            opp.isKO = true; opp.state = 'KO'; opp.shiver = 0; setPose('ko_down', 7); setFace('face_dizzy');
-            overlayMsg = 'LIVER SHOT K.O.!! (按 R 重開)';
-          }
+          if (opp.hp <= 0) triggerOppKnockdown('肝臟延遲休克倒地!');
         }
       }
 
@@ -1499,7 +1600,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
         if (opp.stomachTimer <= 0) {
           opp.stomachPending = false;
           const inten = opp.stomachIntensity; opp.stomachIntensity = 0;
-          if (aiEnabled) opp.hp = Math.max(0, opp.hp - 6.5 * inten);
+          opp.hp = Math.max(0, opp.hp - (aiEnabled ? 6.5 : 5.5) * inten);
           opp.breath = Math.max(0, opp.breath - 18 * inten);
           opp.lucidity = Math.max(0, opp.lucidity - 16 * inten);
           opp.visceralPain = Math.min(1, opp.visceralPain + 0.62 * inten);
@@ -1512,23 +1613,25 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
           playPunch(0.24, 125, 38, 0.68, 0.26);
           shake = Math.max(shake, 10);
           spawnCallout('STOMACH CRAMP! 胃部反胃絞痛!', 680, 460, '#9ee640', true);
+          if (opp.hp <= 0) triggerOppKnockdown('胃部絞痛倒地!');
         }
       }
 
-      // Smoothly update autonomic facial physiology layers
-      const tPal = Math.min(1, opp.visceralPain * 0.85 + (opp.nausea > 0 ? 0.45 : 0));
-      const tFlu = Math.min(1, (1 - opp.breath / 100) * 0.78 + (opp.winded > 0 ? 0.35 : 0)) * (1 - tPal * 0.65);
-      const tSw  = Math.min(1, opp.visceralPain * 0.90 + (1 - opp.lucidity / 100) * 0.65 + (opp.nausea > 0 ? 0.45 : 0));
+      // Smoothly update autonomic facial physiology layers (including cumulative knockdown wear!)
+      const wear = opp.wear || 0;
+      const tPal = Math.min(1, opp.visceralPain * 0.85 + (opp.nausea > 0 ? 0.45 : 0) + wear * 0.22);
+      const tFlu = Math.min(1, (1 - opp.breath / 100) * 0.78 + (opp.winded > 0 ? 0.35 : 0) + wear * 0.28) * (1 - tPal * 0.65);
+      const tSw  = Math.min(1, opp.visceralPain * 0.90 + (1 - opp.lucidity / 100) * 0.65 + (opp.nausea > 0 ? 0.45 : 0) + wear * 0.58);
       const tTr  = Math.min(1, (opp.visionBlur > 0 ? 0.92 : 0) + (opp.diaphragmSpasm > 0 ? 0.55 : 0) + opp.visceralPain * 0.50);
       opp.facePallor += (tPal - opp.facePallor) * Math.min(1, dt * 5.0);
       opp.faceFlush  += (tFlu - opp.faceFlush)  * Math.min(1, dt * 4.0);
       opp.coldSweat  += (tSw  - opp.coldSweat)  * Math.min(1, dt * 3.5);
       opp.tearGlint  += (tTr  - opp.tearGlint)  * Math.min(1, dt * 6.0);
 
-      // Live dynamic core tension: braced athlete abs vs compromised soft belly!
+      // Live dynamic core tension: braced athlete abs vs compromised/worn soft belly!
       const compromised = opp.winded > 0 || opp.diaphragmSpasm > 0 || opp.stagger > 0 || opp.nausea > 0 || opp.dizzy > 0;
       const inhaling = Math.sin(opp.breathPhase) > 0.35 || opp.state === 'TELEGRAPH' || opp.state === 'RECOVER';
-      phys.coreTension = compromised ? 0.08 : (inhaling ? 0.20 : Math.max(0.10, Math.min(0.92, 0.86 * (opp.lucidity / 100) * (1 - opp.visceralPain * 0.75))));
+      phys.coreTension = compromised ? 0.08 : (inhaling ? 0.20 : Math.max(0.10, Math.min(0.92, 0.86 * (1 - wear * 0.42) * (opp.lucidity / 100) * (1 - opp.visceralPain * 0.75))));
       phys.diaphragmSpasm = Math.min(1, opp.diaphragmSpasm);
       phys.nauseaSpasm = Math.min(1, opp.nausea * 0.5);
 
@@ -1538,12 +1641,14 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       }
       if (opp.state === 'IDLE') {
         setPose(opp.guardBroken > 0 ? 'guard_open' : opp.currentGuardPose, 10);
+        // Cumulative fatigue droop: after knockdowns, her guard hands sag slightly lower!
+        if (wear > 0.1) { opp.targetPose.arPy += wear * 28; opp.targetPose.alPy += wear * 24; }
         if (opp.dizzy > 0) setFace('face_dizzy');
-        else if (opp.winded > 0) setFace('face_winded');
+        else if (opp.winded > 0 || wear > 0.3) setFace('face_winded');
         else if (opp.visionBlur > 0) setFace('face_teary');
         else setFace('none');
 
-        if (aiEnabled && opp.guardBroken <= 0) {
+        if (aiEnabled && opp.guardBroken <= 0 && !player.realignActive) {
           opp.attackCd -= dt * (opp.winded > 0 || opp.stagger > 0 ? 0.55 : 1.0);
           if (opp.attackCd <= 0) {
             const r = Math.random();
@@ -1576,7 +1681,13 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
             player.hp = Math.max(0, player.hp - dmg); player.hurtFlash = 0.85; shake = 15; combo = 0;
             playPunch(0.22, 130, 42, 0.65, 0.28);
             spawnCallout('HIT! -' + Math.round(dmg), 640, 520, '#ff4059', true);
-            if (player.hp <= 0) { player.isKO = true; overlayMsg = 'DOWN! 你被擊倒了 (按 R 重開)'; }
+            if (player.hp <= 0) {
+              player.playerKDs++;
+              if (player.playerKDs >= 3) { player.isKO = true; overlayMsg = 'DOWN! 你被 3 次擊倒 T.K.O. (按 R 重開)'; }
+              else startPlayerRealign(true);
+            } else if (dmg >= 18) {
+              startPlayerRealign(false);
+            }
           }
         }
       } else if (opp.state === 'STRIKE') {
@@ -1605,7 +1716,12 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       }
     }
 
-    // Step real 13x9 Soft-Body Mass-Spring Abdomen + Newtonian Ribcage + 2-Link Twintails!
+    // Active Creed Flesh-Lodge Hold: while glove stays lodged inside the 3D belly, keep soft pocket pressed in!
+    if (player.punchActive && player.punchProg >= 0.28 && player.punchLodge > 0 && player.punchLodgeUV) {
+      phys.applyLodgeHold(player.punchLodgeUV[0], player.punchLodgeUV[1], player.punchLodgeUV[2], activeGlove.footMult, dt);
+    }
+
+    // Step real 13x9 3D Cylindrical Soft-Body Abdomen + Newtonian Ribcage + 2-Link Twintails!
     const headX = opp.pose.bodyX + Math.sin(opp.pose.headRot) * 55 + Math.sin(opp.pose.torsoRot + phys.ribRoll) * 90;
     const headY = opp.pose.bodyY + phys.ribDrop + opp.pose.headDip;
     phys.step(dt, headX, headY);
@@ -1616,13 +1732,49 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
     }
     for (let i = opp.flushes.length - 1; i >= 0; i--) {
       opp.flushes[i].age = (opp.flushes[i].age || 0) + dt;
-      opp.flushes[i].alpha -= dt * 0.11;
+      const fl = opp.flushes[i].floor || 0;
+      opp.flushes[i].alpha = Math.max(fl, opp.flushes[i].alpha - dt * 0.09);
       if (opp.flushes[i].alpha <= 0.01) opp.flushes.splice(i, 1);
     }
 
-    if (!player.punchActive) player.stamina = Math.min(100, player.stamina + dt * (player.defState === 'BLOCK' ? 12 : 30));
+    if (player.exhaustedTimer > 0) player.exhaustedTimer = Math.max(0, player.exhaustedTimer - dt);
+    const recRate = player.defState === 'BLOCK' ? 12 : (player.exhaustedTimer > 0 ? 15 : 28);
+    if (!player.punchActive) player.stamina = Math.min(100, player.stamina + dt * recRate);
     if (player.defTimer > 0) { player.defTimer -= dt; if (player.defTimer <= 0 && player.defState !== 'BLOCK') player.defState = 'NEUTRAL'; }
-    if (player.punchActive) { player.punchProg += dt / player.punchDur; if (player.punchProg >= 1) { player.punchActive = false; player.punchProg = 0; } }
+    if (player.punchActive) {
+      if (player.punchProg >= 0.28 && player.punchLodge > 0) {
+        // Creed Flesh-Lodge Dwell: hold fist embedded in flesh before elastic extraction!
+        player.punchLodge = Math.max(0, player.punchLodge - dt);
+        player.punchProg = 0.36;
+      } else {
+        player.punchProg += dt / player.punchDur;
+        if (player.punchProg >= 1) {
+          player.punchActive = false; player.punchProg = 0; player.punchInFlesh = false; player.punchLodgeUV = null;
+        }
+      }
+    }
+    if (player.realignActive) {
+      player.realignX = Math.max(360, Math.min(920, player.realignX + Math.sin(tNow * 2.5) * 65 * dt));
+      player.realignY = Math.max(200, Math.min(520, player.realignY + Math.cos(tNow * 2.0) * 48 * dt));
+      const rd = Math.hypot(player.mouseX - player.realignX, player.mouseY - player.realignY);
+      if (rd <= 68) player.realignProg = Math.min(1, player.realignProg + dt / 0.72);
+      else player.realignProg = Math.max(0, player.realignProg - dt * 0.22);
+      if (player.realignProg >= 1) {
+        player.realignActive = false;
+        if (player.realignIsKD) player.hp = 48;
+        player.stamina = Math.min(100, player.stamina + 35); player.exhaustedTimer = 0;
+        playChime(0.24, 780, 1180, 0.20);
+        spawnCallout('RE-ALIGNED! 意識歸位!', 640, 480, '#66ffa6', true);
+      } else {
+        player.realignCount += dt * (player.realignIsKD ? 1.35 : 2.2);
+        if (player.realignIsKD && player.realignCount >= 10) {
+          player.realignActive = false; player.isKO = true;
+          overlayMsg = '10-COUNT K.O.! 你未能拉回意識 (按 R 重開)';
+        } else if (!player.realignIsKD && player.realignCount >= 6.5) {
+          player.realignActive = false;
+        }
+      }
+    }
     if (player.hurtFlash > 0) player.hurtFlash = Math.max(0, player.hurtFlash - dt * 3);
     if (player.leftDown) player.leftHold += dt;
 
@@ -2063,22 +2215,42 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       }
     }
 
-    // Parametric Protagonist Boxing Gloves (scaled by activeGlove.visualR + curved Uppercut/Hook trajectories!)
-    const bx = 640 + player.bodyOffX, by = 720 + player.bodyOffY;
+    // Parametric Protagonist Boxing Gloves (Phantom Melee Fatigue Ghost + Flesh-Lodged Dwell + Curved Arcs!)
+    const fatNow = playerFatigue();
+    const bx = 640 + player.bodyOffX, by = 720 + player.bodyOffY + fatNow * 16;
     let lx = bx - (player.defState === 'BLOCK' ? 115 : 375), ly = by - (player.defState === 'BLOCK' ? 215 : 52);
     let rx = bx + (player.defState === 'BLOCK' ? 115 : 375), ry = by - (player.defState === 'BLOCK' ? 215 : 52);
     let lsc = 1.32, rsc = 1.32, lsq = 0, rsq = 0;
+    const isLodged = player.punchActive && player.punchProg >= 0.28 && player.punchLodge > 0 && player.punchInFlesh;
     if (player.punchActive) {
       let ext = 0, sq = 0;
       if (player.punchProg < 0.28) ext = Math.sin((player.punchProg / 0.28) * Math.PI * 0.5);
-      else if (player.punchProg < 0.48) { ext = 1 + Math.sin(((player.punchProg - 0.28) / 0.20) * Math.PI) * 0.08; sq = 1; }
+      else if (player.punchProg < 0.48) { ext = isLodged ? 1.05 : (1 + Math.sin(((player.punchProg - 0.28) / 0.20) * Math.PI) * 0.08); sq = 1; }
       else ext = 1 - (player.punchProg - 0.48) / 0.52;
       const sc = (1.32 - Math.min(1, ext) * (player.punchHeavy ? 0.36 : 0.48)) * (1 + sq * 0.12);
       const arc = Math.sin(Math.min(1, ext) * Math.PI);
       const arcOffX = player.punchType === 'hook_left' ? -135 * arc : (player.punchType === 'hook_right' ? 135 * arc : 0);
       const arcOffY = player.punchType === 'uppercut' ? 155 * arc : (player.punchType !== 'jab' ? 28 * arc : 0);
-      if (player.punchLeft) { lx += (player.punchTarget[0]-lx)*ext + arcOffX; ly += (player.punchTarget[1]-ly)*ext + arcOffY; lsc = sc; lsq = sq; }
-      else { rx += (player.punchTarget[0]-rx)*ext + arcOffX; ry += (player.punchTarget[1]-ry)*ext + arcOffY; rsc = sc; rsq = sq; }
+      // Creed Phantom Melee Ghost Glove: translucent phantom silhouette racing ahead of sluggish exhausted fist!
+      if (player.punchFatigueSnap > 0.25 && player.punchProg < 0.34) {
+        const gExt = Math.min(1, ext * 1.48);
+        const gArc = Math.sin(gExt * Math.PI);
+        const gAx = player.punchType === 'hook_left' ? -135 * gArc : (player.punchType === 'hook_right' ? 135 * gArc : 0);
+        const gAy = player.punchType === 'uppercut' ? 155 * gArc : (player.punchType !== 'jab' ? 28 * gArc : 0);
+        const sx0 = player.punchLeft ? lx : rx, sy0 = player.punchLeft ? ly : ry;
+        const gx0 = sx0 + (player.punchTarget[0] - sx0) * gExt + gAx;
+        const gy0 = sy0 + (player.punchTarget[1] - sy0) * gExt + gAy;
+        hud.save();
+        hud.strokeStyle = `rgba(120, 225, 255, ${0.52 * player.punchFatigueSnap})`;
+        hud.fillStyle = `rgba(90, 200, 255, ${0.14 * player.punchFatigueSnap})`;
+        hud.lineWidth = 3; hud.setLineDash([7, 5]);
+        hud.beginPath(); hud.arc(gx0, gy0, activeGlove.visualR * sc * 0.96, 0, Math.PI * 2); hud.fill(); hud.stroke();
+        hud.restore();
+      }
+      const lJitX = isLodged ? Math.sin(tNow * 85) * 2.2 : 0;
+      const lJitY = isLodged ? Math.cos(tNow * 95) * 1.8 : 0;
+      if (player.punchLeft) { lx += (player.punchTarget[0]-lx)*ext + arcOffX + lJitX; ly += (player.punchTarget[1]-ly)*ext + arcOffY + lJitY; lsc = sc; lsq = sq; }
+      else { rx += (player.punchTarget[0]-rx)*ext + arcOffX + lJitX; ry += (player.punchTarget[1]-ry)*ext + arcOffY + lJitY; rsc = sc; rsq = sq; }
     }
     [[lx, ly, lsc, lsq, true,  player.punchActive && player.punchLeft && player.punchHeavy],
      [rx, ry, rsc, rsq, false, player.punchActive && !player.punchLeft && player.punchHeavy]].forEach(([gx, gy, sc, sq, isLeft, glow]) => {
@@ -2087,14 +2259,15 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       hud.save();
       hud.translate(gx, gy);
       hud.scale(1 + sq * 0.12, 1 - sq * 0.10);
-      // Buried-in-skin contact occlusion ring when fist sinks deep into soft abdomen (peak contact / hitstop!)
+      // Buried-in-skin contact occlusion ring when fist sinks & lodges deep into soft abdomen!
       if (sq > 0.05) {
-        const pocketG = hud.createRadialGradient(0, -r * 0.06, r * 0.55, 0, 0, r * 1.38);
-        pocketG.addColorStop(0, 'rgba(32, 12, 22, 0.72)');
-        pocketG.addColorStop(0.68, 'rgba(48, 18, 28, 0.42)');
+        const lodgeBoost = isLodged ? 1.18 : 1.0;
+        const pocketG = hud.createRadialGradient(0, -r * 0.06, r * 0.52, 0, 0, r * 1.44 * lodgeBoost);
+        pocketG.addColorStop(0, isLodged ? 'rgba(24, 6, 16, 0.84)' : 'rgba(32, 12, 22, 0.72)');
+        pocketG.addColorStop(0.68, isLodged ? 'rgba(46, 14, 24, 0.54)' : 'rgba(48, 18, 28, 0.42)');
         pocketG.addColorStop(1, 'rgba(48, 18, 28, 0.0)');
         hud.fillStyle = pocketG;
-        hud.beginPath(); hud.ellipse(0, 0, r * 1.38, r * 1.24, 0, 0, Math.PI * 2); hud.fill();
+        hud.beginPath(); hud.ellipse(0, 0, r * 1.44 * lodgeBoost, r * 1.28 * lodgeBoost, 0, 0, Math.PI * 2); hud.fill();
       }
       // Wrist cuff
       hud.fillStyle = glow ? 'rgba(18,74,160,0.88)' : 'rgba(16,58,132,0.84)';
@@ -2109,10 +2282,10 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       hud.fillStyle = tg;
       hud.beginPath(); hud.arc(side * r * 0.62, r * 0.18, r * 0.44, 0, Math.PI * 2); hud.fill();
       hud.strokeStyle = 'rgba(220,245,255,0.82)'; hud.lineWidth = 2.8; hud.stroke();
-      // Main boxing glove fist dome
+      // Main boxing glove fist dome (desaturated slightly when Phantom Melee fatigued)
       const gg = hud.createRadialGradient(-r * 0.25, -r * 0.28, r * 0.10, 0, 0, r);
-      gg.addColorStop(0, glow ? 'rgba(145,236,255,0.96)' : 'rgba(96,192,255,0.90)');
-      gg.addColorStop(0.65, glow ? 'rgba(38,148,240,0.93)' : 'rgba(28,108,210,0.86)');
+      gg.addColorStop(0, fatNow > 0.65 ? 'rgba(128,158,196,0.88)' : (glow ? 'rgba(145,236,255,0.96)' : 'rgba(96,192,255,0.90)'));
+      gg.addColorStop(0.65, fatNow > 0.65 ? 'rgba(54,82,126,0.88)' : (glow ? 'rgba(38,148,240,0.93)' : 'rgba(28,108,210,0.86)'));
       gg.addColorStop(1, glow ? 'rgba(18,86,182,0.92)' : 'rgba(16,60,148,0.84)');
       hud.fillStyle = gg;
       hud.beginPath(); hud.ellipse(0, 0, r * 1.04, r * 0.96, 0, 0, Math.PI * 2); hud.fill();
@@ -2122,6 +2295,55 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       hud.beginPath(); hud.ellipse(-r * 0.28, -r * 0.30, r * 0.36, r * 0.22, -0.45, 0, Math.PI * 2); hud.fill();
       hud.restore();
     });
+
+    // Subtle Creed Fatigue / Hurt Tunnel Vignette
+    if (fatNow > 0.35 || player.realignActive) {
+      const vgA = player.realignActive ? 0.56 : (fatNow - 0.35) * 0.45;
+      const vg = hud.createRadialGradient(640, 360, 220, 640, 360, 740);
+      vg.addColorStop(0, 'rgba(0,0,0,0)');
+      vg.addColorStop(1, player.realignActive ? `rgba(18, 8, 36, ${vgA})` : `rgba(8, 16, 36, ${vgA})`);
+      hud.fillStyle = vg; hud.fillRect(-20, -20, W + 40, H + 40);
+    }
+
+    // Creed Out-of-Body Focus Re-Align Ring!
+    if (player.realignActive) {
+      hud.save();
+      hud.fillStyle = 'rgba(30, 160, 255, 0.16)';
+      hud.beginPath(); hud.arc(player.realignX, player.realignY, 66, 0, Math.PI * 2); hud.fill();
+      hud.strokeStyle = '#5ee6ff'; hud.lineWidth = 3.5;
+      hud.beginPath(); hud.arc(player.realignX, player.realignY, 66, 0, Math.PI * 2); hud.stroke();
+      if (player.realignProg > 0.01) {
+        hud.strokeStyle = '#ffe652'; hud.lineWidth = 6.5;
+        hud.beginPath(); hud.arc(player.realignX, player.realignY, 55, -Math.PI/2, -Math.PI/2 + Math.PI * 2 * player.realignProg); hud.stroke();
+      }
+      hud.textAlign = 'center'; hud.fillStyle = '#fff5b8'; hud.font = 'bold 20px sans-serif';
+      hud.fillText(player.realignIsKD ? `DOWN! 讀秒 ${Math.min(10, Math.ceil(player.realignCount))} — 把準星對準光圈拉回意識!` : 'STAGGERED! 把準星對準光圈回神!', 640, 150);
+      hud.restore();
+    }
+
+    // Cinematic Referee 10-Count Knockdown Overlay!
+    if (opp.isDownCounting) {
+      const cnt = Math.min(10, Math.max(1, Math.floor(opp.kdSec)));
+      const pulse = 1.0 + Math.max(0, 1 - (opp.kdSec - Math.floor(opp.kdSec)) * 3.5) * 0.25;
+      hud.save();
+      hud.textAlign = 'center';
+      hud.translate(640, 320); hud.scale(pulse, pulse);
+      hud.font = '900 108px sans-serif';
+      hud.lineWidth = 10; hud.strokeStyle = '#18081e';
+      hud.strokeText(String(cnt), 0, 0);
+      hud.fillStyle = cnt >= 8 ? '#ff4d6a' : '#ffd84d';
+      hud.fillText(String(cnt), 0, 0);
+      hud.restore();
+      hud.save();
+      hud.textAlign = 'center'; hud.font = 'bold 24px sans-serif';
+      hud.lineWidth = 5; hud.strokeStyle = '#14081a';
+      const sub = (opp.kdRiseAt < 10 && opp.kdSec >= opp.kdRiseAt - 1.2)
+        ? `櫻咬牙掙扎起身中... (第 ${opp.kdCount} 次擊倒)`
+        : `KNOCKDOWN #${opp.kdCount} / 3 — ${opp.kdReason}`;
+      hud.strokeText(sub, 640, 382);
+      hud.fillStyle = '#fff2c2'; hud.fillText(sub, 640, 382);
+      hud.restore();
+    }
 
     drawHUD();
 
@@ -2170,8 +2392,10 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
   }
 
   function drawHUD() {
+    const oppKDs = opp.kdCount || 0;
+    const kdDots = 'KD ' + [0,1,2].map(i => i < oppKDs ? '●' : '○').join('');
     hud.fillStyle = '#ffd9e6'; hud.font = 'bold 18px sans-serif'; hud.textAlign = 'left';
-    hud.fillText('SAKURA 櫻 — 紅蓮雙馬尾', 24, 34);
+    hud.fillText(`SAKURA 櫻 — ${kdDots}`, 24, 34);
     drawGauge(24, 44, 330, 'HP 體力', opp.hp, '#f2385c');
     drawGauge(24, 66, 330, '神智 (內臟/缺氧)', opp.lucidity, '#a78bfa');
     drawGauge(24, 88, 330, '呼吸 (橫膈膜)', opp.breath, '#ffa626');
@@ -2179,10 +2403,12 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
     drawGauge(24, 132, 330, '腦震盪暈眩 (下巴)', opp.stun, '#eb52f2');
     drawGauge(24, 154, 330, '護架耐久 (雙臂)', opp.guard, '#52adff');
 
+    const pKDs = player.playerKDs || 0;
+    const pKdDots = 'KD ' + [0,1,2].map(i => i < pKDs ? '●' : '○').join('');
     hud.fillStyle = '#ade0ff'; hud.font = 'bold 18px sans-serif'; hud.textAlign = 'right';
-    hud.fillText('CHALLENGER 挑戰者', W - 24, 34);
+    hud.fillText(`CHALLENGER — ${pKdDots}`, W - 24, 34);
     drawGauge(W - 310, 44, 286, 'HP', player.hp, '#3dd17a');
-    drawGauge(W - 310, 66, 286, 'STAMINA', player.stamina, '#47b8ff');
+    drawGauge(W - 310, 66, 286, playerFatigue() > 0.45 ? 'STAMINA (脫力!)' : 'STAMINA', player.stamina, playerFatigue() > 0.45 ? '#ff7a59' : '#47b8ff');
 
     hud.textAlign = 'center';
     if (hoveredHB) {

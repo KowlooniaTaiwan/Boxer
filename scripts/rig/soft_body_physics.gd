@@ -232,6 +232,26 @@ func apply_abdominal_impulse(uv: Vector2, punch_dir: Vector2, is_heavy: bool, so
 				vx[idx] += (-nx * absf(imp_z) * 5.2 * (0.35 + 0.65 * lat_mod) + punch_dir.x * imp_xy * lat_mod * 0.45) * w * align
 				vy[idx] += punch_dir.y * imp_xy * w * (0.35 + 0.65 * lat_mod)
 
+func apply_lodge_hold(uv: Vector2, hold_strength: float, foot_mult: float, dt: float) -> void:
+	# Creed-style Phantom Melee flesh-lodge: while the glove remains embedded inside the
+	# 3D abdomen before retracting, it actively holds the soft tissue pocket depressed!
+	var radius_u := 0.145 * foot_mult
+	var radius_v := 0.072 * foot_mult
+	for iy in range(1, NY - 1):
+		for ix in range(NX):
+			var idx := iy * NX + ix
+			if _pinned[idx] == 1:
+				continue
+			var nu := (_node_u[idx] - uv.x) / radius_u
+			var nv := (_node_v[idx] - uv.y) / radius_v
+			var d2 := nu * nu + nv * nv
+			if d2 < 1.0:
+				var w := pow(cos(sqrt(d2) * PI * 0.5), 1.4)
+				var target_z := -1.45 * hold_strength * w
+				if dz[idx] > target_z:
+					vz[idx] += (target_z - dz[idx]) * 48.0 * dt
+					dz[idx] = maxf(-_node_max_z[idx], dz[idx] + (target_z - dz[idx]) * minf(1.0, 14.0 * dt))
+
 func apply_muscle_reflex(center: float, right_f: float, left_f: float, pitch: float, pel: float, hold_s: float) -> void:
 	muscle_center_drive = maxf(muscle_center_drive, center)
 	muscle_right_drive = maxf(muscle_right_drive, right_f)

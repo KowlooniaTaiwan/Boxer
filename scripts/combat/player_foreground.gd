@@ -14,13 +14,28 @@ enum DefenseState { NEUTRAL, DODGE_LEFT, DODGE_RIGHT, DUCK, BLOCK }
 var defense_state: DefenseState = DefenseState.NEUTRAL
 var defense_timer: float = 0.0
 
-# Visual punch animation
+# Visual punch animation + Creed-style Phantom Melee fatigue & flesh-lodged dwell
 var _punch_active: bool = false
 var _punch_is_left: bool = true
 var _punch_is_heavy: bool = false
 var _punch_target: Vector2 = Vector2.ZERO
 var _punch_progress: float = 0.0
 var _punch_duration: float = 0.22
+var _punch_lodge_timer: float = 0.0
+var _punch_lodge_max: float = 0.0
+var _punch_in_flesh: bool = false
+var _punch_fatigue_snap: float = 0.0
+
+# Creed Phantom Melee Stamina Desync
+var exhausted_timer: float = 0.0
+
+# Creed Out-of-Body / Stagger Focus Re-Align Recovery
+var realign_active: bool = false
+var realign_is_kd: bool = false
+var realign_target: Vector2 = Vector2(640, 360)
+var realign_progress: float = 0.0
+var realign_count: float = 0.0
+var player_knockdowns: int = 0
 
 # Foreground silhouette offset
 var _body_offset: Vector2 = Vector2.ZERO
@@ -38,33 +53,68 @@ var _jitter_phase: float = 0.0
 func reset_player() -> void:
 	hp = MAX_HP
 	stamina = MAX_STAMINA
+	exhausted_timer = 0.0
 	defense_state = DefenseState.NEUTRAL
 	defense_timer = 0.0
 	_punch_active = false
+	_punch_lodge_timer = 0.0
+	_punch_lodge_max = 0.0
+	_punch_in_flesh = false
+	realign_active = false
+	realign_is_kd = false
+	realign_progress = 0.0
+	realign_count = 0.0
+	player_knockdowns = 0
 	_hurt_flash = 0.0
 	is_ko = false
 	hitstop_frozen = false
 	queue_redraw()
 
-func can_punch(is_heavy: bool) -> bool:
-	if is_ko or _punch_active:
-		return false
-	var cost := 22.0 if is_heavy else 11.0
-	return stamina >= cost
+func get_fatigue_factor() -> float:
+	# 0.0 = fresh snappy hands, 1.0 = Phantom Melee exhausted heavy lagging gloves!
+	if exhausted_timer > 0.0:
+		return 1.0
+	if stamina >= 40.0:
+		return 0.0
+	return clampf((40.0 - stamina) / 34.0, 0.0, 1.0)
 
-func start_punch(target_global: Vector2, is_heavy: bool) -> void:
-	var cost := 22.0 if is_heavy else 11.0
+func get_effective_power_mult() -> float:
+	return lerpf(1.0, 0.42, get_fatigue_factor())
+
+func get_effective_speed_mult() -> float:
+	return lerpf(1.0, 0.48, get_fatigue_factor())
+
+func is_glove_lodged() -> bool:
+	return _punch_active and _punch_in_flesh and _punch_lodge_timer > 0.0
+
+func can_punch(is_heavy: bool) -> bool:
+	if is_ko or realign_active or _punch_active:
+		return false
+	# Creed Phantom Melee: you CAN still swing when low on stamina, but exhausted hands lag & lose power!
+	var min_cost := 6.0 if is_heavy else 3.0
+	return stamina >= min_cost
+
+func start_punch(target_global: Vector2, is_heavy: bool, landed_in_flesh: bool = true, glove_mass: float = 1.0) -> void:
+	var fatigue := get_fatigue_factor()
+	var cost := (20.0 if is_heavy else 10.0) * (0.85 + 0.15 * glove_mass)
 	stamina = maxf(0.0, stamina - cost)
+	if stamina <= 4.0 and exhausted_timer <= 0.0:
+		exhausted_timer = 1.55
 	_punch_active = true
 	_punch_is_heavy = is_heavy
 	_punch_target = target_global
 	_punch_is_left = target_global.x < 640.0
 	_punch_progress = 0.0
-	_punch_duration = 0.26 if is_heavy else 0.17
+	_punch_fatigue_snap = fatigue
+	var spd := get_effective_speed_mult()
+	_punch_duration = (0.26 if is_heavy else 0.17) / spd
+	_punch_in_flesh = landed_in_flesh
+	_punch_lodge_max = (0.20 if is_heavy else 0.11) if landed_in_flesh else 0.04
+	_punch_lodge_timer = _punch_lodge_max
 	queue_redraw()
 
 func trigger_dodge(dir: DefenseState) -> void:
-	if is_ko:
+	if is_ko or realign_active:
 		return
 	defense_state = dir
 	defense_timer = 0.36
@@ -72,12 +122,50 @@ func trigger_dodge(dir: DefenseState) -> void:
 	queue_redraw()
 
 func set_blocking(blocking: bool) -> void:
-	if is_ko:
+	if is_ko or realign_active:
 		return
 	if blocking and defense_timer <= 0.0:
 		defense_state = DefenseState.BLOCK
 	elif not blocking and defense_state == DefenseState.BLOCK:
 		defense_state = DefenseState.NEUTRAL
+
+func start_realign(is_knockdown: bool) -> void:
+	realign_active = true
+	realign_is_kd = is_knockdown
+	realign_progress = 0.0
+	realign_count = 0.0
+	realign_target = Vector2(640.0 + randf_range(-190.0, 190.0), 340.0 + randf_range(-110.0, 110.0))
+
+func step_realign(delta: float, cursor_pos: Vector2) -> String:
+	if not realign_active:
+		return ""
+	# Drift the focus ring gently like Creed's consciousness alignment
+	_jitter_phase += delta
+	realign_target.x = clampf(realign_target.x + sin(_jitter_phase * 2.4) * 55.0 * delta, 360.0, 920.0)
+	realign_target.y = clampf(realign_target.y + cos(_jitter_phase * 1.9) * 42.0 * delta, 200.0, 520.0)
+	var dist := cursor_pos.distance_to(realign_target)
+	if dist <= 68.0:
+		realign_progress = minf(1.0, realign_progress + delta / 0.72)
+	else:
+		realign_progress = maxf(0.0, realign_progress - delta * 0.25)
+
+	if realign_progress >= 1.0:
+		realign_active = false
+		if realign_is_kd:
+			hp = 48.0
+		stamina = minf(MAX_STAMINA, stamina + 35.0)
+		exhausted_timer = 0.0
+		return "recovered"
+
+	realign_count += delta * (1.35 if realign_is_kd else 2.2)
+	if realign_is_kd and realign_count >= 10.0:
+		realign_active = false
+		is_ko = true
+		return "ko"
+	elif not realign_is_kd and realign_count >= 6.5:
+		realign_active = false
+		return "recovered"
+	return "active"
 
 func receive_enemy_strike(attack_type: String, damage: float) -> String:
 	if is_ko:
@@ -106,14 +194,26 @@ func receive_enemy_strike(attack_type: String, damage: float) -> String:
 	hp = maxf(0.0, hp - damage)
 	_hurt_flash = 0.85
 	if hp <= 0.0:
-		is_ko = true
+		player_knockdowns += 1
+		if player_knockdowns >= 3:
+			is_ko = true
+		else:
+			start_realign(true)
+	elif damage >= 18.0 and not realign_active:
+		start_realign(false)
 	return "hit"
 
 func _process(delta: float) -> void:
-	# Stamina recovery (slower while blocking)
-	var rec_rate := 12.0 if defense_state == DefenseState.BLOCK else 28.0
+	if exhausted_timer > 0.0:
+		exhausted_timer = maxf(0.0, exhausted_timer - delta)
+
+	# Stamina recovery (slower while blocking or exhausted)
+	var rec_rate := 12.0 if defense_state == DefenseState.BLOCK else (16.0 if exhausted_timer > 0.0 else 28.0)
 	if not _punch_active:
 		stamina = minf(MAX_STAMINA, stamina + delta * rec_rate)
+
+	if realign_active:
+		step_realign(delta, mouse_pos)
 
 	if defense_timer > 0.0:
 		defense_timer -= delta
@@ -123,12 +223,17 @@ func _process(delta: float) -> void:
 	if _punch_active:
 		if hitstop_frozen:
 			_jitter_phase += delta
-			_punch_progress = 0.34
+			_punch_progress = 0.32
+		elif _punch_progress >= 0.30 and _punch_lodge_timer > 0.0:
+			# Creed Flesh-Lodge Dwell: glove stays physically lodged in the abdomen until pullback!
+			_punch_lodge_timer = maxf(0.0, _punch_lodge_timer - delta)
+			_punch_progress = 0.36
 		else:
 			_punch_progress += delta / _punch_duration
 			if _punch_progress >= 1.0:
 				_punch_active = false
 				_punch_progress = 0.0
+				_punch_in_flesh = false
 
 	if _hurt_flash > 0.0:
 		_hurt_flash = maxf(0.0, _hurt_flash - delta * 3.0)
@@ -172,7 +277,7 @@ func _draw() -> void:
 	draw_colored_polygon(ponytail, sil_col)
 	draw_polyline(ponytail, edge_col, 2.0, true)
 
-	# Protagonist Foreground Gloves (Blue/Cyan Arcade Gloves)
+	# Protagonist Foreground Gloves (Blue/Cyan Arcade Gloves; Phantom Ghost when fatigued!)
 	var left_rest := base + Vector2(-148, -110)
 	var right_rest := base + Vector2(148, -110)
 	if defense_state == DefenseState.BLOCK:
@@ -185,17 +290,22 @@ func _draw() -> void:
 	var right_scale := 1.0
 
 	if _punch_active:
-		# Fast punch out (0..0.30), tactile sink-in hold (0.30..0.46), and crisp retract (0.46..1.0)
+		# Fast punch out (0..0.30), Creed flesh-lodge dwell (0.30..0.46), and elastic pullback (0.46..1.0)
 		var ext: float
 		var contact_squash := 0.0
 		if _punch_progress < 0.30:
 			ext = sin((_punch_progress / 0.30) * PI * 0.5)
 		elif _punch_progress < 0.46:
-			ext = 1.0 + sin(((_punch_progress - 0.30) / 0.16) * PI) * 0.06
+			ext = 1.04
 			contact_squash = 1.0
 		else:
 			ext = 1.0 - (_punch_progress - 0.46) / 0.54
 		var sc := lerpf(1.25, 0.92 if _punch_is_heavy else 0.78, minf(ext, 1.0))
+		if _punch_fatigue_snap > 0.25 and _punch_progress < 0.35:
+			# Phantom Melee Ghost Glove showing desynced intent ahead of sluggish physical glove!
+			var ghost_ext := minf(1.0, ext * 1.45)
+			var g_pos := (left_rest if _punch_is_left else right_rest).lerp(_punch_target, ghost_ext)
+			draw_arc(g_pos, 58.0 * sc, 0.0, TAU, 24, Color(0.55, 0.90, 1.0, 0.45 * _punch_fatigue_snap), 3.0)
 		if _punch_is_left:
 			left_pos = left_rest.lerp(_punch_target, ext)
 			left_scale = sc * (1.0 + contact_squash * 0.12)
@@ -205,6 +315,13 @@ func _draw() -> void:
 
 	_draw_player_glove(left_pos, left_scale, _punch_active and _punch_is_left and _punch_is_heavy, true)
 	_draw_player_glove(right_pos, right_scale, _punch_active and not _punch_is_left and _punch_is_heavy, false)
+
+	# Creed Focus Re-Align Ring when stunned/knocked down
+	if realign_active:
+		draw_circle(realign_target, 62.0, Color(0.25, 0.78, 1.0, 0.16))
+		draw_arc(realign_target, 62.0, 0.0, TAU, 32, Color(0.45, 0.92, 1.0, 0.85), 3.2)
+		if realign_progress > 0.01:
+			draw_arc(realign_target, 52.0, -PI * 0.5, -PI * 0.5 + TAU * realign_progress, 32, Color(1.0, 0.92, 0.35, 0.95), 5.5)
 
 	# Precision Mouse Targeting Reticle
 	_draw_reticle()

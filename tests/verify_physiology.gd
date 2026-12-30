@@ -221,6 +221,43 @@ func _process(_delta: float) -> bool:
 	var drop_tall := sb.rib_drop
 	_assert_true(drop_petite > drop_tall * 1.3, "FighterProfile ribcage inertia: petite folds faster (drop=%.2f) than tall (drop=%.2f)" % [drop_petite, drop_tall])
 
+	# 13. Creed: Rise to Glory — Phantom Melee Fatigue, Flesh-Lodge Dwell, 10-Count Knockdown & Focus Re-Align!
+	var pl: PlayerForeground = _arena.player
+	pl.reset_player()
+	_assert_true(pl.get_fatigue_factor() == 0.0 and is_equal_approx(pl.get_effective_power_mult(), 1.0), "Fresh player has zero Phantom Melee fatigue")
+	pl.stamina = 10.0
+	_assert_true(pl.get_fatigue_factor() > 0.8 and pl.get_effective_power_mult() < 0.55 and pl.get_effective_speed_mult() < 0.60, "Low stamina triggers Phantom Melee fatigue slowdown (pow=%.2f, spd=%.2f)" % [pl.get_effective_power_mult(), pl.get_effective_speed_mult()])
+	pl.reset_player()
+	pl.start_punch(Vector2(640, 480), true, true, 1.0)
+	_assert_true(pl.is_glove_lodged(), "Heavy flesh punch enters Creed flesh-lodge dwell state")
+	sb.reset()
+	sb.apply_lodge_hold(Vector2(abs_u, 0.78), 1.0, 1.0, 0.08)
+	_assert_true(absf(sb.sample_displacement(abs_u, 0.78).z) > 0.65, "Flesh-lodge hold maintains deep 3D abdominal pocket (-Z=%.2f)" % absf(sb.sample_displacement(abs_u, 0.78).z))
+
+	# Multi-knockdown 10-count & 3-KD TKO + cumulative wear
+	phys.reset()
+	phys.hp = 5.0
+	phys.apply_hit(BodyZone.ZoneId.CHIN, true, false)
+	_assert_true(phys.knockdown_count == 1 and phys.is_down_counting and not phys.is_ko, "1st knockdown enters 10-count recovery instead of instant KO")
+	for _kd in range(60):
+		phys.step(0.10)
+	_assert_true(not phys.is_down_counting and phys.hp > 50.0 and phys.hp < 65.0 and phys.cumulative_wear >= 0.30, "Opponent rises before 10-count with partial HP (%.1f) and cumulative wear (%.2f)" % [phys.hp, phys.cumulative_wear])
+	phys.hp = 2.0
+	phys.apply_hit(BodyZone.ZoneId.UPPER_ABDOMEN, true, false)
+	for _kd2 in range(80):
+		phys.step(0.10)
+	phys.hp = 2.0
+	phys.apply_hit(BodyZone.ZoneId.CHIN, true, false)
+	_assert_true(phys.knockdown_count == 3 and phys.is_ko, "3rd knockdown triggers automatic 3-KNOCKDOWN TKO!")
+
+	# Player Focus Re-Align recovery
+	pl.reset_player()
+	pl.hp = 0.0
+	pl.start_realign(true)
+	for _ra in range(12):
+		pl.step_realign(0.08, pl.realign_target)
+	_assert_true(not pl.realign_active and not pl.is_ko and pl.hp >= 40.0, "Player Focus Re-Align recovers from knockdown when cursor tracks ring (hp=%.1f)" % pl.hp)
+
 	if _failures == 0:
 		print("=== ALL VERIFICATION CHECKS PASSED ===")
 		quit(0)

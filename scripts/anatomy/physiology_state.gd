@@ -8,6 +8,8 @@ signal winded_triggered()
 signal stagger_triggered()
 signal dizzy_triggered()
 signal guard_broken()
+signal knockdown_started(kd_num: int, reason: String)
+signal knockdown_recovered(kd_num: int, new_hp: float)
 signal knocked_down(reason: String)
 
 const MAX_HP: float = 100.0
@@ -16,6 +18,7 @@ const MAX_BALANCE: float = 100.0
 const MAX_STUN: float = 100.0
 const MAX_GUARD: float = 100.0
 const MAX_LUCIDITY: float = 100.0
+const MAX_KNOCKDOWNS: int = 3
 
 var hp: float = MAX_HP
 var breath: float = MAX_BREATH
@@ -23,6 +26,14 @@ var balance: float = MAX_BALANCE
 var stun: float = 0.0
 var guard_integrity: float = MAX_GUARD
 var lucidity: float = MAX_LUCIDITY # 神智值 (100=清醒專注, 0=缺氧/迷走神經休克斷片)
+
+# Creed Multi-Knockdown 10-Count & Cumulative Wear (3 KDs = Automatic TKO!)
+var knockdown_count: int = 0
+var is_down_counting: bool = false
+var knockdown_count_sec: float = 0.0  # 0..10 referee count
+var knockdown_rise_at: float = 6.0
+var knockdown_reason: String = ""
+var cumulative_wear: float = 0.0      # Persists across knockdowns (0.0 -> 0.35 -> 0.70)
 
 # Dual-channel pain model: A-delta fast sharp pain (0..1) vs C-fiber slow deep visceral pain (0..1)
 var fast_pain: float = 0.0
@@ -68,6 +79,12 @@ func reset() -> void:
 	stun = 0.0
 	guard_integrity = MAX_GUARD
 	lucidity = MAX_LUCIDITY
+	knockdown_count = 0
+	is_down_counting = false
+	knockdown_count_sec = 0.0
+	knockdown_rise_at = 6.0
+	knockdown_reason = ""
+	cumulative_wear = 0.0
 	fast_pain = 0.0
 	visceral_pain = 0.0
 	breath_phase = 0.0
@@ -104,19 +121,20 @@ func get_breath_expansion() -> float:
 
 func get_core_tension(is_attacking_or_recovering: bool = false) -> float:
 	# Dynamic Rectus Abdominis muscle tension (1.0 = braced athlete abs, 0.0 = relaxed/compromised soft belly!)
-	if is_ko or winded_timer > 0.0 or diaphragm_spasm_timer > 0.0 or stagger_timer > 0.0 or nausea_timer > 0.0 or dizzy_timer > 0.0:
+	if is_ko or is_down_counting or winded_timer > 0.0 or diaphragm_spasm_timer > 0.0 or stagger_timer > 0.0 or nausea_timer > 0.0 or dizzy_timer > 0.0:
 		return 0.08
 	if is_attacking_or_recovering or is_inhaling():
 		return 0.20
 	var luc_factor := clampf(lucidity / 100.0, 0.15, 1.0)
-	return clampf(0.86 * luc_factor * (1.0 - visceral_pain * 0.75), 0.10, 0.92)
+	var wear_pen := 1.0 - cumulative_wear * 0.42
+	return clampf(0.86 * luc_factor * wear_pen * (1.0 - visceral_pain * 0.75), 0.10, 0.92)
 
 func get_face_physiology() -> Dictionary:
-	var eye_tremor := clampf((1.0 - lucidity / 100.0) * 0.8 + visceral_pain * 0.65 + fast_pain * 0.35, 0.0, 1.0)
+	var eye_tremor := clampf((1.0 - lucidity / 100.0) * 0.8 + visceral_pain * 0.65 + fast_pain * 0.35 + cumulative_wear * 0.25, 0.0, 1.0)
 	return {
 		"pallor": face_pallor,
 		"flush": face_flush,
-		"cold_sweat": cold_sweat,
+		"cold_sweat": maxf(cold_sweat, cumulative_wear * 0.65),
 		"tear_glint": tear_glint,
 		"eye_tremor": eye_tremor,
 		"lucidity": lucidity,
@@ -126,11 +144,32 @@ func step(delta: float) -> void:
 	if is_ko:
 		return
 
-	# Breathing oscillation speeds up when low on breath (panting), stalls during diaphragm spasm
+	if is_down_counting:
+		knockdown_count_sec += delta * 1.45 # Arcade-paced 10-count (~6.9s full 10 count)
+		if knockdown_rise_at < 10.0 and knockdown_count_sec >= knockdown_rise_at:
+			# Struggles back up before the 10-count with cumulative wear & lower recovery HP!
+			is_down_counting = false
+			cumulative_wear = minf(0.85, cumulative_wear + 0.35)
+			hp = 58.0 if knockdown_count == 1 else 38.0
+			breath = 65.0 if knockdown_count == 1 else 52.0
+			balance = 72.0
+			stun = 15.0
+			guard_integrity = 70.0 if knockdown_count == 1 else 55.0
+			lucidity = maxf(lucidity, 55.0 if knockdown_count == 1 else 38.0)
+			visceral_pain = minf(visceral_pain, 0.35)
+			cold_sweat = maxf(cold_sweat, 0.45 * float(knockdown_count))
+			knockdown_recovered.emit(knockdown_count, hp)
+		elif knockdown_count_sec >= 10.0:
+			is_down_counting = false
+			is_ko = true
+			knocked_down.emit("10-COUNT K.O.!! " + knockdown_reason)
+		return
+
+	# Breathing oscillation speeds up when low on breath or heavily worn (panting), stalls during diaphragm spasm
 	if diaphragm_spasm_timer > 0.0:
 		diaphragm_spasm_timer = maxf(0.0, diaphragm_spasm_timer - delta)
 	else:
-		var rate := breath_rate * (1.75 if breath < 35.0 else 1.0)
+		var rate := breath_rate * (1.75 if breath < 35.0 else (1.0 + cumulative_wear * 0.55))
 		breath_phase = fmod(breath_phase + delta * rate, TAU)
 
 	# Decay dual-channel pain (fast A-delta fades quickly; slow C-fiber visceral pain lingers!)
@@ -193,14 +232,32 @@ func step(delta: float) -> void:
 			_erupt_stomach_cramp()
 
 	# Smoothly update dynamic facial physiology layers
-	var target_pallor := clampf(visceral_pain * 0.85 + (0.45 if nausea_timer > 0.0 else 0.0), 0.0, 1.0)
-	var target_flush := clampf((1.0 - breath / 100.0) * 0.78 + (0.35 if winded_timer > 0.0 else 0.0), 0.0, 1.0) * (1.0 - target_pallor * 0.65)
-	var target_sweat := clampf(visceral_pain * 0.90 + (1.0 - lucidity / 100.0) * 0.65 + (0.45 if nausea_timer > 0.0 else 0.0), 0.0, 1.0)
+	var target_pallor := clampf(visceral_pain * 0.85 + (0.45 if nausea_timer > 0.0 else 0.0) + cumulative_wear * 0.22, 0.0, 1.0)
+	var target_flush := clampf((1.0 - breath / 100.0) * 0.78 + (0.35 if winded_timer > 0.0 else 0.0) + cumulative_wear * 0.25, 0.0, 1.0) * (1.0 - target_pallor * 0.65)
+	var target_sweat := clampf(visceral_pain * 0.90 + (1.0 - lucidity / 100.0) * 0.65 + (0.45 if nausea_timer > 0.0 else 0.0) + cumulative_wear * 0.55, 0.0, 1.0)
 	var target_tear := clampf((0.92 if vision_blur_timer > 0.0 else 0.0) + (0.55 if diaphragm_spasm_timer > 0.0 else 0.0) + visceral_pain * 0.50, 0.0, 1.0)
 	face_pallor = lerpf(face_pallor, target_pallor, clampf(delta * 5.0, 0.0, 1.0))
 	face_flush = lerpf(face_flush, target_flush, clampf(delta * 4.0, 0.0, 1.0))
 	cold_sweat = lerpf(cold_sweat, target_sweat, clampf(delta * 3.5, 0.0, 1.0))
 	tear_glint = lerpf(tear_glint, target_tear, clampf(delta * 6.0, 0.0, 1.0))
+
+func _trigger_knockdown(reason: String) -> void:
+	if is_ko or is_down_counting:
+		return
+	knockdown_count += 1
+	knockdown_reason = reason
+	if knockdown_count >= MAX_KNOCKDOWNS:
+		is_ko = true
+		knocked_down.emit("3-KNOCKDOWN T.K.O.!! " + reason)
+		return
+	is_down_counting = true
+	knockdown_count_sec = 0.0
+	# If lucidity & visceral pain are completely shattered, she cannot beat the 10-count!
+	if lucidity < 12.0 and visceral_pain > 0.72:
+		knockdown_rise_at = 11.0
+	else:
+		knockdown_rise_at = (5.4 if knockdown_count == 1 else 7.6) + visceral_pain * 1.1
+	knockdown_started.emit(knockdown_count, reason)
 
 func _erupt_liver_pain() -> void:
 	liver_pain_pending = false
@@ -219,9 +276,8 @@ func _erupt_liver_pain() -> void:
 	winded_timer = maxf(winded_timer, 2.0)
 	stagger_timer = maxf(stagger_timer, 1.8)
 	liver_pain_erupted.emit(intensity, burst_hp)
-	if hp <= 0.0 and not is_ko:
-		is_ko = true
-		knocked_down.emit("LIVER SHOT KO! 肝臟延遲擊倒!")
+	if hp <= 0.0:
+		_trigger_knockdown("LIVER SHOT DOWN! 肝臟延遲擊倒!")
 
 func _erupt_stomach_cramp() -> void:
 	stomach_pain_pending = false
@@ -235,9 +291,8 @@ func _erupt_stomach_cramp() -> void:
 	nausea_timer = maxf(nausea_timer, 2.6 * intensity)
 	breath_freeze_timer = maxf(breath_freeze_timer, 1.3)
 	stomach_cramp_erupted.emit(intensity, burst_hp)
-	if hp <= 0.0 and not is_ko:
-		is_ko = true
-		knocked_down.emit("STOMACH KO! 胃部絞痛擊倒!")
+	if hp <= 0.0:
+		_trigger_knockdown("STOMACH DOWN! 胃部絞痛擊倒!")
 
 func apply_hit(zone_id: int, is_heavy: bool, is_counter: bool, opponent_inhaling_attack: bool = false) -> Dictionary:
 	var info := BodyZone.get_info(zone_id)
@@ -331,13 +386,12 @@ func apply_hit(zone_id: int, is_heavy: bool, is_counter: bool, opponent_inhaling
 		triggered_states.append("guard_broken")
 		guard_broken.emit()
 
-	if hp <= 0.0 and not is_ko:
-		is_ko = true
-		var ko_reason := "FLASH CHIN KO! 下巴一擊必殺!" if zone_id == BodyZone.ZoneId.CHIN else (
-			"SOLAR PLEXUS KO! 窒息擊倒!" if zone_id == BodyZone.ZoneId.UPPER_ABDOMEN else "KNOCKOUT! 擊倒勝利!"
+	if hp <= 0.0 and not is_ko and not is_down_counting:
+		var kd_reason := "FLASH CHIN DOWN! 下巴重擊倒地!" if zone_id == BodyZone.ZoneId.CHIN else (
+			"SOLAR PLEXUS DOWN! 窒息倒地!" if zone_id == BodyZone.ZoneId.UPPER_ABDOMEN else "KNOCKDOWN! 擊倒!"
 		)
-		triggered_states.append("ko")
-		knocked_down.emit(ko_reason)
+		triggered_states.append("knockdown")
+		_trigger_knockdown(kd_reason)
 
 	var result := {
 		"zone_id": zone_id,
