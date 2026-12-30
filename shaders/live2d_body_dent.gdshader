@@ -1,57 +1,106 @@
 shader_type canvas_item;
 
-// Live2D Soft-Body Indentation + Seamless Facial Expression Blending + 3D Concave Crater Shader
+// Live2D High-Detail Abdominal Soft-Body Shader (5-Layer Sakuga Impact Detail):
+// 1. Anisotropic glove-shaped directional pocket & skin drag
+// 2. Expanding soft-tissue shockwave ripple across the abdomen
+// 3. Radial skin tension folds, costal-arch under-rib relief shadow & rectus abdominis brace contrast
+// 4. Blanch-to-flush physiological hyperemia (brief pressure blanch -> blooming pink flush)
+// 5. Seamless Live2D facial expression blending
+
 uniform sampler2D face_tex : filter_linear;
 uniform float face_blend : hint_range(0.0, 1.0) = 0.0;
-uniform vec4 face_rect = vec4(0.34259, 0.23090, 0.25463, 0.17361); // (296/864, 266/1152, 220/864, 200/1152)
+uniform vec4 face_rect = vec4(0.34259, 0.23090, 0.25463, 0.17361);
 uniform float impact_tint : hint_range(0.0, 1.0) = 0.0;
-uniform float body_aspect = 0.75; // 864 / 1152
+uniform float body_aspect = 0.75;
+uniform float ab_brace : hint_range(0.0, 1.2) = 0.0;       // Phase-2 rectus abdominis tensing
+uniform float costal_relief : hint_range(0.0, 1.2) = 0.0;  // Upper-abdomen under-rib shadow relief
 
-// Up to 4 active soft-body impact dents in UV space: xy=uv, z=radius, w=strength
+// Up to 4 active dents: xy=uv, z=radius, w=strength
 uniform vec4 dent0 = vec4(0.0);
 uniform vec4 dent1 = vec4(0.0);
 uniform vec4 dent2 = vec4(0.0);
 uniform vec4 dent3 = vec4(0.0);
+// Companion metadata per dent: xy=punch_dir, z=age_norm (0..1), w=is_abdomen (0 or 1)
+uniform vec4 dent_meta0 = vec4(0.0);
+uniform vec4 dent_meta1 = vec4(0.0);
+uniform vec4 dent_meta2 = vec4(0.0);
+uniform vec4 dent_meta3 = vec4(0.0);
 
-// Up to 4 lingering warm skin flush marks in UV space: xy=uv, z=radius, w=alpha
+// Up to 4 hyperemia marks: xy=uv, z=radius, w=alpha; age_norm packed via flush_age
 uniform vec4 flush0 = vec4(0.0);
 uniform vec4 flush1 = vec4(0.0);
 uniform vec4 flush2 = vec4(0.0);
 uniform vec4 flush3 = vec4(0.0);
+uniform vec4 flush_ages = vec4(1.0); // 0.0 = just hit (blanch), >= 0.15 = blooming flush
 
-void apply_dent_field(vec4 d, vec2 base_uv, inout vec2 uv, inout vec2 normal_off, inout float dent_depth) {
-	if (d.w <= 0.01) {
+void apply_dent_detail(vec4 d, vec4 meta, vec2 base_uv, inout vec2 uv, inout vec2 normal_off, inout float dent_depth, inout float fold_shade) {
+	if (d.w <= 0.01 && meta.z <= 0.001) {
 		return;
 	}
 	vec2 delta = vec2((base_uv.x - d.x) * body_aspect, base_uv.y - d.y);
-	float dist = length(delta);
+	// Anisotropic glove-shaped pocket (wider horizontally along knuckle ridge, tighter vertically)
+	vec2 aniso = vec2(delta.x / 1.22, delta.y / 0.86);
+	float dist = length(aniso);
 	float r = max(d.z, 0.001);
-	if (dist < r) {
-		float q = dist / r;
-		float w = cos(q * 1.5707963);
-		float profile = w * w;
-		dent_depth += profile * d.w;
-		vec2 dir = dist > 0.0005 ? (delta / dist) : vec2(0.0);
-		float slope = sin(q * 3.1415926) * d.w;
-		normal_off += dir * slope;
-		uv += vec2(dir.x / body_aspect, dir.y) * (0.018 * profile * d.w);
-	} else if (dist < r * 1.65) {
-		float rim_u = (dist - r) / (r * 0.65);
-		float bulge = sin(rim_u * 3.1415926) * 0.25 * d.w;
-		vec2 dir = delta / max(dist, 0.0005);
-		normal_off -= dir * bulge * 0.45;
+
+	if (d.w > 0.01) {
+		if (dist < r) {
+			float q = dist / r;
+			float w = cos(q * 1.5707963);
+			float profile = w * w;
+			dent_depth += profile * d.w;
+			vec2 dir = dist > 0.0005 ? (aniso / dist) : vec2(0.0);
+			float slope = sin(q * 3.1415926) * d.w;
+			normal_off += dir * slope;
+			// Directional skin drag + inward pocket pull
+			vec2 drag = meta.xy * (0.012 * profile * d.w);
+			uv += (vec2(dir.x / body_aspect, dir.y) * (0.020 * profile * d.w) - drag);
+
+			// Radial skin tension folds pulling inward around the crater rim!
+			if (q > 0.28) {
+				float ang = atan(delta.y, delta.x);
+				float f_env = sin(clamp((q - 0.28) / 0.72, 0.0, 1.0) * 3.1415926);
+				float folds = sin(ang * 7.0 + meta.x * 2.5) * 0.65 + sin(ang * 13.0 - 0.8) * 0.35;
+				fold_shade += folds * f_env * d.w * 0.22;
+			}
+		} else if (dist < r * 1.65) {
+			float rim_u = (dist - r) / (r * 0.65);
+			float bulge = sin(rim_u * 3.1415926) * 0.28 * d.w;
+			vec2 dir = aniso / max(dist, 0.0005);
+			normal_off -= dir * bulge * 0.50;
+		}
+	}
+
+	// Expanding soft-tissue shockwave ripple across the abdomen (0.0 .. 0.45 age_norm)
+	if (meta.w > 0.5 && meta.z > 0.005 && meta.z < 0.55 && base_uv.y > 0.67 && base_uv.y < 0.88) {
+		float real_dist = length(delta);
+		float wave_r = meta.z * 0.42;
+		float band = abs(real_dist - wave_r);
+		if (band < 0.026) {
+			float wave_env = cos((band / 0.026) * 1.5707963) * exp(-meta.z * 4.2);
+			vec2 wdir = real_dist > 0.0005 ? (delta / real_dist) : vec2(0.0, 1.0);
+			float sign_wave = (real_dist > wave_r) ? 1.0 : -1.0;
+			normal_off += wdir * (wave_env * sign_wave * 0.55);
+		}
 	}
 }
 
-void apply_flush_field(vec4 fm, vec2 uv, inout float flush_amt) {
+void apply_flush_field(vec4 fm, float age_s, vec2 uv, inout float flush_amt, inout float blanch_amt) {
 	if (fm.w <= 0.01) {
 		return;
 	}
 	vec2 delta = vec2((uv.x - fm.x) * body_aspect, uv.y - fm.y);
 	float dist = length(delta);
-	if (dist < fm.z) {
-		float fw = 1.0 - dist / max(fm.z, 0.001);
-		flush_amt += fw * fw * fm.w;
+	// Hyperemia blooms outward as age grows from 0.0 -> 0.35s
+	float bloom_r = fm.z * mix(0.62, 1.12, clamp(age_s / 0.35, 0.0, 1.0));
+	if (dist < bloom_r) {
+		float fw = 1.0 - dist / max(bloom_r, 0.001);
+		if (age_s < 0.14) {
+			// Brief pale pressure blanching right as the fist compresses capillaries
+			blanch_amt += fw * fw * (1.0 - age_s / 0.14) * 0.28;
+		}
+		float bloom_in = clamp((age_s - 0.06) / 0.22, 0.0, 1.0);
+		flush_amt += fw * fw * fm.w * bloom_in;
 	}
 }
 
@@ -59,11 +108,12 @@ void fragment() {
 	vec2 uv = UV;
 	vec2 normal_off = vec2(0.0);
 	float dent_depth = 0.0;
+	float fold_shade = 0.0;
 
-	apply_dent_field(dent0, UV, uv, normal_off, dent_depth);
-	apply_dent_field(dent1, UV, uv, normal_off, dent_depth);
-	apply_dent_field(dent2, UV, uv, normal_off, dent_depth);
-	apply_dent_field(dent3, UV, uv, normal_off, dent_depth);
+	apply_dent_detail(dent0, dent_meta0, UV, uv, normal_off, dent_depth, fold_shade);
+	apply_dent_detail(dent1, dent_meta1, UV, uv, normal_off, dent_depth, fold_shade);
+	apply_dent_detail(dent2, dent_meta2, UV, uv, normal_off, dent_depth, fold_shade);
+	apply_dent_detail(dent3, dent_meta3, UV, uv, normal_off, dent_depth, fold_shade);
 
 	vec4 col = texture(TEXTURE, clamp(uv, vec2(0.0), vec2(1.0)));
 	if (col.a < 0.02) {
@@ -79,26 +129,58 @@ void fragment() {
 		}
 	}
 
-	// Persistent warm skin flush marks
-	float flush_amt = 0.0;
-	apply_flush_field(flush0, uv, flush_amt);
-	apply_flush_field(flush1, uv, flush_amt);
-	apply_flush_field(flush2, uv, flush_amt);
-	apply_flush_field(flush3, uv, flush_amt);
-	col.rgb = mix(col.rgb, vec3(0.95, 0.34, 0.42), clamp(flush_amt * 0.52, 0.0, 0.48));
-
-	// Overhead spotlight 3D concave crater lighting
-	if (dent_depth > 0.005 || length(normal_off) > 0.005) {
-		float ao = clamp(dent_depth * 0.55, 0.0, 0.58);
-		col.rgb = mix(col.rgb, col.rgb * vec3(0.56, 0.36, 0.40), ao);
-		float light_dot = dot(normal_off, vec2(0.08, 1.0));
-		if (light_dot < 0.0) {
-			col.rgb *= (1.0 + light_dot * 0.38);
-		} else {
-			col.rgb += vec3(1.0, 0.92, 0.86) * clamp(light_dot * 0.28, 0.0, 0.32);
+	// Dynamic Abdominal Micro-Anatomy (Costal Arch Under-Rib Relief + Rectus Abdominis Brace!)
+	if (uv.y > 0.68 && uv.y < 0.87) {
+		float ab_mask = sin(clamp((uv.y - 0.68) / 0.19, 0.0, 1.0) * 3.1415926);
+		// 1. Inverted-V Costal Arch relief shadow when upper abdomen sinks behind ribs
+		if (costal_relief > 0.01) {
+			float arch_v = 0.706 + abs(uv.x - 0.50) * 0.13;
+			float arch_d = abs(uv.y - arch_v);
+			if (arch_d < 0.026 && uv.x > 0.34 && uv.x < 0.66) {
+				float aw = cos((arch_d / 0.026) * 1.5707963);
+				col.rgb = mix(col.rgb, col.rgb * vec3(0.70, 0.50, 0.52), aw * aw * clamp(costal_relief, 0.0, 1.0) * 0.52);
+			}
+		}
+		// 2. Rectus Abdominis & Linea Alba muscle tensing contrast during Phase-2 contraction
+		if (ab_brace > 0.01) {
+			float mid_line = exp(-pow((uv.x - 0.50) / 0.018, 2.0));
+			float ob_l = exp(-pow((uv.x - 0.39) / 0.024, 2.0));
+			float ob_r = exp(-pow((uv.x - 0.61) / 0.024, 2.0));
+			float groove = clamp(mid_line * 0.75 + (ob_l + ob_r) * 0.55, 0.0, 1.0) * ab_mask;
+			float ridge = exp(-pow((abs(uv.x - 0.50) - 0.052) / 0.022, 2.0)) * ab_mask;
+			col.rgb *= (1.0 - groove * ab_brace * 0.16);
+			col.rgb += vec3(1.0, 0.94, 0.90) * (ridge * ab_brace * 0.07);
 		}
 	}
 
-	col.rgb = mix(col.rgb, vec3(1.0, 0.72, 0.74), impact_tint * 0.24);
+	// Blanch-to-Flush physiological hyperemia
+	float flush_amt = 0.0;
+	float blanch_amt = 0.0;
+	apply_flush_field(flush0, flush_ages.x, uv, flush_amt, blanch_amt);
+	apply_flush_field(flush1, flush_ages.y, uv, flush_amt, blanch_amt);
+	apply_flush_field(flush2, flush_ages.z, uv, flush_amt, blanch_amt);
+	apply_flush_field(flush3, flush_ages.w, uv, flush_amt, blanch_amt);
+	col.rgb = mix(col.rgb, vec3(1.0, 0.95, 0.92), clamp(blanch_amt, 0.0, 0.35));
+	col.rgb = mix(col.rgb, vec3(0.95, 0.34, 0.42), clamp(flush_amt * 0.52, 0.0, 0.48));
+
+	// Overhead spotlight 3D concave crater lighting + radial skin tension folds!
+	if (dent_depth > 0.005 || length(normal_off) > 0.005 || abs(fold_shade) > 0.005) {
+		float ao = clamp(dent_depth * 0.58, 0.0, 0.62);
+		col.rgb = mix(col.rgb, col.rgb * vec3(0.54, 0.34, 0.38), ao);
+		float light_dot = dot(normal_off, vec2(0.08, 1.0));
+		if (light_dot < 0.0) {
+			col.rgb *= (1.0 + light_dot * 0.40);
+		} else {
+			col.rgb += vec3(1.0, 0.92, 0.86) * clamp(light_dot * 0.30, 0.0, 0.34);
+		}
+		// Apply radial tension fold micro-shadow / highlight ridges
+		if (fold_shade < 0.0) {
+			col.rgb *= (1.0 + fold_shade * 0.65);
+		} else {
+			col.rgb += vec3(1.0, 0.94, 0.90) * (fold_shade * 0.25);
+		}
+	}
+
+	col.rgb = mix(col.rgb, vec3(1.0, 0.72, 0.74), impact_tint * 0.22);
 	COLOR = col;
 }

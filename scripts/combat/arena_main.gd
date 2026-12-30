@@ -15,6 +15,7 @@ var _combo: int = 0
 var _combo_timer: float = 0.0
 var _hitstop_timer: float = 0.0
 var _shake_strength: float = 0.0
+var _zoom_pulse: float = 0.0
 
 # Left-mouse hold-to-charge heavy punch
 var _left_holding: bool = false
@@ -110,6 +111,7 @@ func _attempt_player_punch(target_pos: Vector2, is_heavy: bool) -> void:
 			sfx.play_sfx("hit_heavy", 1.0)
 			_hitstop_timer = 0.085
 			_shake_strength = maxf(_shake_strength, 14.0)
+			_zoom_pulse = 1.0
 			_spawn_spark(target_pos, Color(1.0, 0.92, 0.25), 1.5)
 			_spawn_sweat_burst(target_pos, 14)
 			hud.spawn_callout("COUNTER! " + String(res["callout"]), target_pos + Vector2(0, -34), Color(1.0, 0.92, 0.28), true)
@@ -117,6 +119,8 @@ func _attempt_player_punch(target_pos: Vector2, is_heavy: bool) -> void:
 			sfx.play_sfx("hit_heavy" if is_heavy else "hit_light", randf_range(0.94, 1.08))
 			_hitstop_timer = 0.055 if is_heavy else 0.025
 			_shake_strength = maxf(_shake_strength, 9.5 if is_heavy else 4.5)
+			if is_heavy:
+				_zoom_pulse = maxf(_zoom_pulse, 0.85)
 			_spawn_spark(target_pos, res["color"], 1.15 if is_heavy else 0.85)
 			_spawn_sweat_burst(target_pos, 10 if is_heavy else 5)
 			hud.spawn_callout(res["callout"], target_pos + Vector2(0, -26), res["color"], is_heavy)
@@ -219,6 +223,9 @@ func _update_camera_shake(delta: float) -> void:
 		_shake_strength = lerpf(_shake_strength, 0.0, clampf(delta * 14.0, 0.0, 1.0))
 	else:
 		camera.offset = Vector2.ZERO
+	var target_z := 1.0 + _zoom_pulse * 0.075
+	camera.zoom = camera.zoom.lerp(Vector2(target_z, target_z), clampf(delta * 16.0, 0.0, 1.0))
+	_zoom_pulse = maxf(0.0, _zoom_pulse - delta * 4.2)
 
 func _draw() -> void:
 	# 1. Dramatic Arcade Arena Backdrop

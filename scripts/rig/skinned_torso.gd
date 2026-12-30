@@ -157,17 +157,19 @@ func queue_abdominal_contraction(center: float, right_flank: float, left_flank: 
 func apply_dent(global_hit_pos: Vector2, is_heavy: bool, punch_dir_global: Vector2 = Vector2.ZERO, softness: float = 1.15) -> void:
 	var uv := screen_to_uv(global_hit_pos)
 	var dir := punch_dir_global.normalized() if punch_dir_global.length_squared() > 0.01 else Vector2(0.5 - uv.x, -0.35).normalized()
+	var is_ab := 1.0 if (uv.y > V_RIB_BOTTOM - 0.04 and uv.y < V_PELVIS_TOP + 0.04) else 0.0
 
 	active_dents.append({
 		"u": uv.x,
 		"v": uv.y,
 		"r": (0.125 if is_heavy else 0.092) * clampf(softness, 0.6, 1.3),
-		"strength": (1.18 if is_heavy else 0.78) * clampf(softness, 0.6, 1.3),
-		"px_depth": (29.0 if is_heavy else 17.5) * softness,
+		"strength": (1.20 if is_heavy else 0.80) * clampf(softness, 0.6, 1.3),
+		"px_depth": (29.5 if is_heavy else 18.0) * softness,
 		"dir_x": dir.x,
 		"dir_y": dir.y,
+		"is_ab": is_ab,
 		"time": 0.0,
-		"dur": 0.68 if is_heavy else 0.44,
+		"dur": 0.70 if is_heavy else 0.46,
 	})
 	if active_dents.size() > 4:
 		active_dents.pop_front()
@@ -177,6 +179,7 @@ func apply_dent(global_hit_pos: Vector2, is_heavy: bool, punch_dir_global: Vecto
 		"v": uv.y,
 		"r": 0.115 if is_heavy else 0.082,
 		"alpha": 0.85 if is_heavy else 0.55,
+		"age": 0.0,
 	})
 	if flush_marks.size() > 4:
 		flush_marks.pop_front()
@@ -208,62 +211,57 @@ func deform_uv_to_local(u: float, v: float) -> Vector2:
 	var x := (u - 0.5) * BODY_W
 	var y := (v - 0.5) * BODY_H
 
-	# Compute ribcage rigid-body drop & asymmetric lateral roll directly from soft-abdomen contraction!
 	var rib_drop := get_ribcage_drop_px()
 	var rib_roll := clampf(torso_rot + (ab_contract_left - ab_contract_right) * 0.20, -0.24, 0.24)
 	var lumbar_pivot := Vector2(0.0, (0.76 - 0.5) * BODY_H)
 
 	# === ZONE C: RIGID PELVIS (v >= 0.855) ===
-	# Anchored solidly in place! Only responds via posterior pelvic tilt (curling waistband inward/upward)
 	if v >= V_PELVIS_TOP:
 		var pel_u := 1.0 - smoothstep(V_PELVIS_TOP, 0.96, v)
 		y -= pelvis_tilt * 11.0 * pel_u
 		x *= (1.0 - pelvis_tilt * 0.048 * pel_u)
 	# === ZONE B: SOFT ABDOMINAL CAVITY (0.695 < v < 0.855) ===
-	# No ribcage — ONLY lumbar spine in back! Compresses asymmetrically & caves in deeply!
 	elif v > V_RIB_BOTTOM:
-		var s := clampf((V_PELVIS_TOP - v) / (V_PELVIS_TOP - V_RIB_BOTTOM), 0.0, 1.0) # 0=pelvis .. 1=ribcage
+		var s := clampf((V_PELVIS_TOP - v) / (V_PELVIS_TOP - V_RIB_BOTTOM), 0.0, 1.0)
 		var right_w := 1.0 - smoothstep(0.32, 0.52, u)
 		var left_w := smoothstep(0.48, 0.68, u)
 		var center_w := 1.0 - maxf(right_w, left_w) * 0.5
 
-		# Blend local muscular contraction across right oblique / center rectus / left oblique
 		var local_drop := (ab_contract_center * 32.0 * center_w + ab_contract_right * 28.0 * right_w + ab_contract_left * 28.0 * left_w) * s
 		var pel_pull := pelvis_tilt * 11.0 * (1.0 - s)
 		y += local_drop - pel_pull
 
-		# Soft abdominal waist pinches inward toward lumbar spine when contracting!
 		var belly_mid := sin(s * PI)
 		var total_c := clampf(ab_contract_center * 0.7 + ab_contract_right * right_w + ab_contract_left * left_w, 0.0, 1.2)
 		x *= (1.0 - total_c * 0.068 * belly_mid)
 
-		# Smooth lumbar spine rotation bridging pelvis (0) -> ribcage (rib_roll)
+		# Post-hit abdominal muscle spasm micro-tremor during contraction!
+		if total_c > 0.15:
+			var spasm := sin(anim_time * 44.0 + v * 28.0) * total_c * 2.2 * belly_mid
+			x += spasm
+			y += cos(anim_time * 38.0 + u * 22.0) * total_c * 1.4 * belly_mid
+
 		var rel := Vector2(x - lumbar_pivot.x, y - lumbar_pivot.y).rotated(rib_roll * smoothstep(0.0, 1.0, s))
 		x = lumbar_pivot.x + rel.x
 		y = lumbar_pivot.y + rel.y
 	# === ZONE A: RIGID RIBCAGE + HEAD + HAIR (v <= 0.695) ===
-	# Bony cage preserves its volume! Moves ONLY as a rigid body pulled by the contracting abdomen!
 	else:
-		# Subtle breathing expansion on ribcage (0.44..0.695)
 		if v > 0.44:
 			var bw := sin(clampf((v - 0.44) / (V_RIB_BOTTOM - 0.44), 0.0, 1.0) * PI)
 			x *= (1.0 + (breath_exp - 0.5) * 0.032 * bw)
 			y -= breath_exp * 4.5 * bw
 
-		# Rigid ribcage forward pitch (2.5D foreshortening: slightly closer/wider + pitched forward, NOT squashed!)
 		var rib_center_y := (0.57 - 0.5) * BODY_H
 		x *= (1.0 + ribcage_pitch * 0.042)
 		y = rib_center_y + (y - rib_center_y) * (1.0 - ribcage_pitch * 0.055)
 		y += rib_drop
 
-		# Twin-tail hair lively sway (outer hair tips)
 		if v < 0.48:
 			var hw := 1.0 - smoothstep(0.10, 0.48, v)
 			var side_w := maxf(1.0 - smoothstep(0.14, 0.32, u), smoothstep(0.68, 0.86, u))
 			x += sin(anim_time * 4.2 + v * 5.0) * 6.0 * hw * side_w
 			y += cos(anim_time * 3.8 + u * 6.0) * 4.0 * hw * side_w
 
-		# Independent head rotation & dip around neck pivot
 		var head_w := 1.0 - smoothstep(0.36, 0.48, v)
 		if head_w > 0.001:
 			var nx := (0.48 - 0.5) * BODY_W
@@ -272,33 +270,35 @@ func deform_uv_to_local(u: float, v: float) -> Vector2:
 			x = nx + rel_h.x
 			y = ny + rel_h.y + head_dip * head_w
 
-		# Rigid ribcage lateral roll around lumbar pivot
 		var rel_r := Vector2(x - lumbar_pivot.x, y - lumbar_pivot.y).rotated(rib_roll)
 		x = lumbar_pivot.x + rel_r.x
 		y = lumbar_pivot.y + rel_r.y
 
-	# === SOFT-BODY IMPACT INDENTATION (Strongest in Soft Abdomen Zone B, dampened on Rigid Ribcage!) ===
-	var zone_softness := 1.0 if (v > V_RIB_BOTTOM - 0.03 and v < V_PELVIS_TOP + 0.03) else 0.38
+	# === SOFT-BODY ANISOTROPIC INDENTATION + CLOTHING-EDGE COUPLING (Crop-Top Hem & Gold Waistband!) ===
+	var zone_softness := 1.0 if (v > V_RIB_BOTTOM - 0.01 and v < V_PELVIS_TOP + 0.01) else (
+		0.58 if (v > V_RIB_BOTTOM - 0.045 and v < V_PELVIS_TOP + 0.045) else 0.34
+	)
 	for d in active_dents:
 		var env := _dent_env(d)
 		if absf(env) < 0.005:
 			continue
 		var du := (u - float(d["u"])) * BODY_ASPECT
 		var dv := v - float(d["v"])
-		var dist := sqrt(du * du + dv * dv)
+		# Anisotropic glove-shaped pocket (wider horizontally across knuckles!)
+		var aniso_dist := sqrt((du / 1.22) * (du / 1.22) + (dv / 0.86) * (dv / 0.86))
 		var r := float(d["r"])
 		var px_depth := float(d["px_depth"]) * env * zone_softness
-		if dist < r:
-			var w := pow(cos((dist / r) * PI * 0.5), 1.5)
-			var rx := -(du / dist) * px_depth * 0.40 * w if dist > 0.001 else 0.0
-			var ry := -(dv / dist) * px_depth * 0.40 * w if dist > 0.001 else 0.0
+		if aniso_dist < r:
+			var w := pow(cos((aniso_dist / r) * PI * 0.5), 1.5)
+			var rx := -(du / maxf(aniso_dist, 0.001)) * px_depth * 0.40 * w
+			var ry := -(dv / maxf(aniso_dist, 0.001)) * px_depth * 0.40 * w
 			x += float(d["dir_x"]) * px_depth * w + rx
 			y += float(d["dir_y"]) * px_depth * w + ry
-		elif dist < r * 1.75:
-			var rim_u := (dist - r) / (r * 0.75)
-			var bulge := sin(rim_u * PI) * 0.32 * px_depth
-			x += (du / dist) * bulge
-			y += (dv / dist) * bulge
+		elif aniso_dist < r * 1.75:
+			var rim_u := (aniso_dist - r) / (r * 0.75)
+			var bulge := sin(rim_u * PI) * 0.34 * px_depth
+			x += (du / maxf(aniso_dist, 0.001)) * bulge
+			y += (dv / maxf(aniso_dist, 0.001)) * bulge
 
 	return Vector2(x, y)
 
@@ -315,27 +315,39 @@ func _sync_shader_uniforms() -> void:
 	if shader_mat == null:
 		return
 	shader_mat.set_shader_parameter("impact_tint", impact_tint)
+	var brace := clampf(maxf(ab_contract_center, maxf(ab_contract_right, ab_contract_left)), 0.0, 1.2)
+	shader_mat.set_shader_parameter("ab_brace", brace)
+	shader_mat.set_shader_parameter("costal_relief", clampf(ab_contract_center + ribcage_pitch * 0.65, 0.0, 1.2))
 	for i in range(4):
 		var key := "dent%d" % i
+		var mkey := "dent_meta%d" % i
 		if i < active_dents.size():
 			var d := active_dents[i]
+			var age_n := clampf(float(d["time"]) / maxf(float(d["dur"]), 0.01), 0.0, 1.0)
 			shader_mat.set_shader_parameter(key, Vector4(float(d["u"]), float(d["v"]), float(d["r"]), _dent_env(d) * float(d["strength"])))
+			shader_mat.set_shader_parameter(mkey, Vector4(float(d["dir_x"]), float(d["dir_y"]), age_n, float(d["is_ab"])))
 		else:
 			shader_mat.set_shader_parameter(key, Vector4.ZERO)
+			shader_mat.set_shader_parameter(mkey, Vector4.ZERO)
+	var ages := Vector4(1.0, 1.0, 1.0, 1.0)
 	for i in range(4):
 		var fkey := "flush%d" % i
 		if i < flush_marks.size():
 			var fm := flush_marks[i]
 			shader_mat.set_shader_parameter(fkey, Vector4(float(fm["u"]), float(fm["v"]), float(fm["r"]), float(fm["alpha"])))
+			if i == 0: ages.x = float(fm["age"])
+			elif i == 1: ages.y = float(fm["age"])
+			elif i == 2: ages.z = float(fm["age"])
+			elif i == 3: ages.w = float(fm["age"])
 		else:
 			shader_mat.set_shader_parameter(fkey, Vector4.ZERO)
+	shader_mat.set_shader_parameter("flush_ages", ages)
 
 func _process(delta: float) -> void:
 	anim_time += delta
 	if impact_tint > 0.0:
 		impact_tint = maxf(0.0, impact_tint - delta * 4.0)
 
-	# Process Phase 1 -> Phase 2 inertial delay queue!
 	for i in range(_pending_contractions.size() - 1, -1, -1):
 		_pending_contractions[i]["timer"] = float(_pending_contractions[i]["timer"]) - delta
 		if float(_pending_contractions[i]["timer"]) <= 0.0:
@@ -348,7 +360,6 @@ func _process(delta: float) -> void:
 			_contraction_hold_timer = maxf(_contraction_hold_timer, float(pc["hold"]))
 			_pending_contractions.remove_at(i)
 
-	# Relax abdominal contraction back to neutral after hold completes
 	if _contraction_hold_timer > 0.0:
 		_contraction_hold_timer -= delta
 	else:
@@ -370,6 +381,7 @@ func _process(delta: float) -> void:
 		if float(active_dents[i]["time"]) >= float(active_dents[i]["dur"]):
 			active_dents.remove_at(i)
 	for i in range(flush_marks.size() - 1, -1, -1):
+		flush_marks[i]["age"] = float(flush_marks[i]["age"]) + delta
 		flush_marks[i]["alpha"] = float(flush_marks[i]["alpha"]) - delta * 0.11
 		if float(flush_marks[i]["alpha"]) <= 0.01:
 			flush_marks.remove_at(i)
