@@ -186,6 +186,40 @@ func _process(_delta: float) -> bool:
 	var depth_relaxed := absf(sb.sample_displacement(0.50, 0.78).z)
 	_assert_true(depth_relaxed > depth_braced * 1.45, "Dynamic Core Tension: relaxed abs sink much deeper (%.2f) than braced abs (%.2f)" % [depth_relaxed, depth_braced])
 
+	# 12. Tap/Drag Directional Punches (Jab / Uppercut / Hook), Synergy & Parametric Glove/Body Scaling!
+	var g_tap := CombatSpecs.classify_gesture(Vector2(640, 420), Vector2(652, 412), 0.08)
+	_assert_true(g_tap["punch_type"] == "jab" and not bool(g_tap["is_heavy"]), "Short tap (<36px) classifies as fast Jab")
+	var g_up := CombatSpecs.classify_gesture(Vector2(640, 560), Vector2(640, 380), 0.14)
+	_assert_true(g_up["punch_type"] == "uppercut" and bool(g_up["is_heavy"]) and g_up["target"] == Vector2(640, 380), "Down-to-up drag classifies as Heavy Uppercut targeting release point")
+	var g_hl := CombatSpecs.classify_gesture(Vector2(420, 470), Vector2(580, 465), 0.15)
+	_assert_true(g_hl["punch_type"] == "hook_left" and bool(g_hl["use_left"]), "Left-to-right drag classifies as Left Hook")
+	var g_hr := CombatSpecs.classify_gesture(Vector2(820, 470), Vector2(660, 475), 0.15)
+	_assert_true(g_hr["punch_type"] == "hook_right" and not bool(g_hr["use_left"]), "Right-to-left drag classifies as Right Hook")
+
+	var syn_body_up := CombatSpecs.compute_synergy("uppercut", BodyZone.ZoneId.UPPER_ABDOMEN)
+	var syn_head_up := CombatSpecs.compute_synergy("uppercut", BodyZone.ZoneId.CHIN)
+	var syn_liver_hk := CombatSpecs.compute_synergy("hook_left", BodyZone.ZoneId.LIVER_FLANK)
+	_assert_true(float(syn_body_up["breath_mult"]) > 1.25 and float(syn_head_up["stun_mult"]) > 1.50, "Uppercut synergy boosts body breath loss (%.2fx) and chin stun (%.2fx)" % [syn_body_up["breath_mult"], syn_head_up["stun_mult"]])
+	_assert_true(float(syn_liver_hk["visceral_mult"]) > 1.35, "Left Hook into Liver boosts visceral shock (%.2fx)" % syn_liver_hk["visceral_mult"])
+
+	var g8 := CombatSpecs.get_glove("8oz")
+	var g16 := CombatSpecs.get_glove("16oz")
+	_assert_true(float(g8["pressure_mult"]) > 1.2 and float(g16["foot_mult"]) > 1.2, "Glove specs differentiate 8oz sharp pressure (%.2fx) vs 16oz wide footprint (%.2fx)" % [g8["pressure_mult"], g16["foot_mult"]])
+
+	var fp_petite := CombatSpecs.get_fighter("petite")
+	var fp_tall := CombatSpecs.get_fighter("tall")
+	sb.reset(); sb.rib_mass_mult = float(fp_petite["rib_mass_mult"])
+	sb.apply_abdominal_impulse(Vector2(0.50, 0.76), Vector2(0.0, -1.0), true, 1.0, 1.0, 1.0)
+	for _p in range(6):
+		sb.step(0.016, Vector2.ZERO)
+	var drop_petite := sb.rib_drop
+	sb.reset(); sb.rib_mass_mult = float(fp_tall["rib_mass_mult"])
+	sb.apply_abdominal_impulse(Vector2(0.50, 0.76), Vector2(0.0, -1.0), true, 1.0, 1.0, 1.0)
+	for _t in range(6):
+		sb.step(0.016, Vector2.ZERO)
+	var drop_tall := sb.rib_drop
+	_assert_true(drop_petite > drop_tall * 1.3, "FighterProfile ribcage inertia: petite folds faster (drop=%.2f) than tall (drop=%.2f)" % [drop_petite, drop_tall])
+
 	if _failures == 0:
 		print("=== ALL VERIFICATION CHECKS PASSED ===")
 		quit(0)
@@ -193,3 +227,4 @@ func _process(_delta: float) -> bool:
 		print("=== FAILED WITH %d ERRORS ===" % _failures)
 		quit(1)
 	return true
+

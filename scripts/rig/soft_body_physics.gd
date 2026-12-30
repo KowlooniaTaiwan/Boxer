@@ -69,10 +69,11 @@ var _node_d: PackedFloat32Array = PackedFloat32Array()
 var _node_max_z: PackedFloat32Array = PackedFloat32Array()
 var _node_lat: PackedFloat32Array = PackedFloat32Array()
 
-# Dynamic physiological modifiers (updated live from PhysiologyState!)
+# Dynamic physiological & fighter-profile modifiers
 var core_tension: float = 0.80    # 0.0 = relaxed/compromised belly, 1.0 = braced athlete rectus abdominis
 var diaphragm_spasm: float = 0.0  # >0 = upper epigastrium actively sucked inward by diaphragm lock!
 var nausea_spasm: float = 0.0     # >0 = stomach compartment pulses with dry-heave micro-spasms!
+var rib_mass_mult: float = 1.0    # Scaled by opponent FighterProfile (petite 0.76, standard 1.0, tall 1.32)
 var _phys_time: float = 0.0
 
 # Temporary force accumulators
@@ -163,12 +164,12 @@ func reset() -> void:
 	hair_l_ang1 = 0.0; hair_l_vel1 = 0.0; hair_l_ang2 = 0.0; hair_l_vel2 = 0.0
 	_has_prev_head = false
 
-func apply_abdominal_impulse(uv: Vector2, punch_dir: Vector2, is_heavy: bool, softness_mult: float = 1.0) -> void:
-	# Deep Z-axis fist sink modulated by per-compartment anatomy & dynamic core tension!
-	var radius_u := (0.195 if is_heavy else 0.142) * softness_mult
-	var radius_v := (0.092 if is_heavy else 0.068) * softness_mult
-	var imp_z := -(28.0 if is_heavy else 16.5) * softness_mult
-	var imp_xy := (165.0 if is_heavy else 95.0) * softness_mult
+func apply_abdominal_impulse(uv: Vector2, punch_dir: Vector2, is_heavy: bool, softness_mult: float = 1.0, foot_mult: float = 1.0, pressure_mult: float = 1.0) -> void:
+	# Deep Z-axis fist sink modulated by per-compartment anatomy, glove footprint, pressure & dynamic core tension!
+	var radius_u := (0.195 if is_heavy else 0.142) * softness_mult * foot_mult
+	var radius_v := (0.092 if is_heavy else 0.068) * softness_mult * foot_mult
+	var imp_z := -(28.0 if is_heavy else 16.5) * softness_mult * pressure_mult
+	var imp_xy := (165.0 if is_heavy else 95.0) * softness_mult * pressure_mult
 
 	for iy in range(1, NY - 1):
 		var pv := lerpf(V_MIN, V_MAX, float(iy) / float(NY - 1))
@@ -338,9 +339,9 @@ func _step_rigid_ribcage_and_pelvis(dt: float) -> void:
 	avg_z_right /= float((NY - 2) * 4)
 	avg_z_left /= float((NY - 2) * 4)
 
-	# Newtonian Rigid Ribcage (mass = 1.7 -> holds steady in Phase 1, then snaps down decisively in Phase 2!)
+	# Newtonian Rigid Ribcage scaled by opponent FighterProfile mass!
 	var target_drop := (muscle_center_drive * 36.0 + (muscle_right_drive + muscle_left_drive) * 16.0) + avg_z_center * 14.0
-	var rib_mass := 1.7
+	var rib_mass := 1.7 * maxf(rib_mass_mult, 0.5)
 	var f_drop := (target_drop - rib_drop) * 240.0 - rib_vdrop * 22.0
 	rib_vdrop += (f_drop / rib_mass) * dt
 	rib_drop = clampf(rib_drop + rib_vdrop * dt, -10.0, 56.0)

@@ -78,19 +78,22 @@ func _unhandled_input(event: InputEvent) -> void:
 		player.trigger_dodge(PlayerForeground.DefenseState.DUCK)
 		sfx.play_sfx("dodge", 0.9)
 
-	# Mouse attacks (right hand) — buffered cleanly during hitstop freeze!
+	# Mouse / Touch Tap & Drag attacks (release point = impact landing target!)
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
 				_left_holding = true
 				_left_hold_time = 0.0
+				set_meta("drag_start", get_global_mouse_position())
 			else:
 				if _left_holding:
-					var is_heavy := _left_hold_time >= HEAVY_CHARGE_THRESHOLD
+					var start_p: Vector2 = get_meta("drag_start", get_global_mouse_position())
+					var end_p := get_global_mouse_position()
+					var gesture := CombatSpecs.classify_gesture(start_p, end_p, _left_hold_time)
 					_left_holding = false
 					_left_hold_time = 0.0
-					_request_player_punch(get_global_mouse_position(), is_heavy)
+					_request_player_punch(gesture["target"], bool(gesture["is_heavy"]))
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
 			_request_player_punch(get_global_mouse_position(), true)
 
