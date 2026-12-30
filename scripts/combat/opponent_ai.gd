@@ -78,14 +78,17 @@ func _process(delta: float) -> void:
 		delta,
 		physiology.get_breath_expansion(),
 		physiology.winded_timer > 0.0 or physiology.breath < 35.0,
-		physiology.is_ko
+		physiology.is_ko,
+		physiology.lucidity
 	)
 
-func _on_stomach_cramp_erupted(_intensity: float, _hp_dmg: float) -> void:
+func _on_stomach_cramp_erupted(intensity: float, _hp_dmg: float) -> void:
 	state = AIState.STUNNED
 	state_timer = 1.25
 	rig.set_pose("stomach_cramp", 15.0)
 	rig.set_expression(BishoujoFace.Mood.TEARY)
+	if rig.shadow_ragdoll != null:
+		rig.shadow_ragdoll.trigger_visceral_shock(intensity * 0.65)
 	rig.set_shiver(0.65)
 	if rig.torso != null:
 		rig.torso.queue_abdominal_contraction(0.65, 0.0, 0.65, 0.68, 0.32, 0.0, 1.15)
@@ -248,7 +251,7 @@ func _apply_reflexive_guard_shift(shift: String) -> void:
 			current_guard_pose = "idle_balanced"
 			guard_shift_timer = 0.0
 
-func _on_liver_pain_erupted(_intensity: float, _hp_dmg: float) -> void:
+func _on_liver_pain_erupted(intensity: float, _hp_dmg: float) -> void:
 	if state == AIState.KO:
 		return
 	state = AIState.LIVER_AGONY
@@ -257,6 +260,8 @@ func _on_liver_pain_erupted(_intensity: float, _hp_dmg: float) -> void:
 	rig.set_expression(BishoujoFace.Mood.LIVER_AGONY)
 	rig.set_shiver(1.0)
 	rig.torso.queue_abdominal_contraction(0.45, 1.0, 0.0, 0.55, 0.40, 0.0, 1.45)
+	if rig.shadow_ragdoll != null:
+		rig.shadow_ragdoll.trigger_visceral_shock(intensity)
 	callout_requested.emit("LIVER SHOT!! 延遲劇痛爆發!", global_position + Vector2(-90, -80), Color(1.0, 0.2, 0.25), true)
 
 func _on_winded_triggered() -> void:

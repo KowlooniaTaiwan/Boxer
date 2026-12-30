@@ -17,6 +17,7 @@ var pelvis_root: Node2D
 var torso: SkinnedTorso
 var arm_r: DeformableArm
 var arm_l: DeformableArm
+var shadow_ragdoll: ShadowRagdollBridge = ShadowRagdollBridge.new()
 
 var hitboxes: Array[HitboxPart] = []
 var _zone_hb_map: Dictionary = {}
@@ -125,8 +126,12 @@ func set_hitbox_debug(enabled: bool) -> void:
 func clear_all_dents() -> void:
 	if torso != null:
 		torso.clear_dents()
+	if shadow_ragdoll != null:
+		shadow_ragdoll.reset()
 
 func trigger_zone_impact(zone_id: int, global_hit_pos: Vector2 = Vector2.ZERO, is_heavy: bool = false, punch_dir: Vector2 = Vector2.ZERO) -> void:
+	if shadow_ragdoll != null:
+		shadow_ragdoll.apply_zone_impulse(zone_id, is_heavy, punch_dir)
 	var impact_pos := global_hit_pos
 	if _zone_hb_map.has(zone_id):
 		var hb: HitboxPart = _zone_hb_map[zone_id]
@@ -186,11 +191,14 @@ func update_hover(global_pt: Vector2) -> HitboxPart:
 		hb.set_hovered(hb == best)
 	return best
 
-func update_rig(delta: float, breath_expansion: float, _is_winded: bool, is_ko: bool) -> void:
+func update_rig(delta: float, breath_expansion: float, _is_winded: bool, is_ko: bool, lucidity: float = 100.0) -> void:
 	_time += delta
 	var t := clampf(delta * pose_blend_speed, 0.0, 1.0)
 	for k in BASE_POSE.keys():
 		current_pose[k] = lerpf(float(current_pose[k]), float(target_pose[k]), t)
+
+	if shadow_ragdoll != null:
+		shadow_ragdoll.step(delta, lucidity, is_ko)
 
 	_face_blend = lerpf(_face_blend, _target_face_blend, clampf(delta * 16.0, 0.0, 1.0))
 	torso.set_face_overlay(_face_key, _face_blend)
@@ -206,15 +214,26 @@ func _apply_pose(_delta: float, breath_expansion: float, is_ko: bool = false) ->
 	var sway_x := 0.0 if is_ko else cos(_time * 3.1) * 9.0
 	var shiv_x := sin(_time * 48.0) * _shiver_intensity * 6.0
 
+	# Option A Hybrid: 60% Shadow 3D Active-Ragdoll physics + 40% Original 2.5D Pose
+	var rag := shadow_ragdoll.get_25d_offsets() if shadow_ragdoll != null else {}
+	var glk: float = float(rag.get("gaze_lock", 1.0))
+	var rag_roll: float = float(rag.get("torso_roll", 0.0))
+	var rag_hrot: float = float(rag.get("head_rot_add", 0.0))
+	var rag_hdip: float = float(rag.get("head_dip_px", 0.0))
+	var rag_bdrop: float = float(rag.get("body_drop_px", 0.0))
+
 	pelvis_root.position = Vector2(
 		float(current_pose["body_x"]) + sway_x + shiv_x,
-		float(current_pose["body_y"]) + bob_y
+		float(current_pose["body_y"]) + bob_y + rag_bdrop * 0.45
 	)
 
-	# Enforce Rule 3 & Rule 5: Spine clamps; ribcage/pelvis movement is driven physically by SkinnedTorso!
-	torso.torso_rot = clampf(float(current_pose["torso_rot"]), -MAX_TORSO_ROT, MAX_TORSO_ROT)
-	torso.head_rot = clampf(float(current_pose["head_rot"]), -MAX_HEAD_ROT, MAX_HEAD_ROT)
-	torso.head_dip = clampf(float(current_pose["head_dip"]), -26.0, 44.0)
+	# Enforce Rule 3 & Rule 5: Spine clamps; willpower anti-droop resists head_dip while gaze_lock is high!
+	var blended_torso_rot := float(current_pose["torso_rot"]) * 0.45 + rag_roll * 0.60
+	var blended_head_rot := float(current_pose["head_rot"]) * 0.45 + rag_hrot * 0.60
+	var blended_head_dip := float(current_pose["head_dip"]) * (1.0 - 0.60 * glk) + rag_hdip * 0.65
+	torso.torso_rot = clampf(blended_torso_rot, -MAX_TORSO_ROT, MAX_TORSO_ROT)
+	torso.head_rot = clampf(blended_head_rot, -MAX_HEAD_ROT, MAX_HEAD_ROT)
+	torso.head_dip = clampf(blended_head_dip, -26.0, 44.0)
 	torso.breath_exp = breath_expansion
 	torso.update_mesh()
 

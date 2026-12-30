@@ -258,6 +258,20 @@ func _process(_delta: float) -> bool:
 		pl.step_realign(0.08, pl.realign_target)
 	_assert_true(not pl.realign_active and not pl.is_ko and pl.hp >= 40.0, "Player Focus Re-Align recovers from knockdown when cursor tracks ring (hp=%.1f)" % pl.hp)
 
+	# 17) Option A Hybrid: Shadow 3D Active-Ragdoll assists 2.5D BishoujoRig
+	rig.clear_all_dents()
+	rig.shadow_ragdoll.reset()
+	rig.trigger_zone_impact(BodyZone.ZoneId.UPPER_ABDOMEN, Vector2.ZERO, true, Vector2(0.0, -0.4))
+	for _sr in range(10):
+		rig.update_rig(0.016, 0.5, false, false, 95.0)
+	var ro := rig.shadow_ragdoll.get_25d_offsets()
+	_assert_true(float(ro["torso_pitch"]) > 0.08, "Shadow Ragdoll physically folds 3D lumbar spine on Solar Plexus hit (pitch=%.2f)" % float(ro["torso_pitch"]))
+	_assert_true(float(ro["gaze_lock"]) > 0.70 and float(ro["head_pitch"]) < -0.02, "Shadow Ragdoll willpower anti-droop keeps head lifted against torso fold (gaze=%.2f, h_pitch=%.2f)" % [float(ro["gaze_lock"]), float(ro["head_pitch"])])
+	rig.shadow_ragdoll.reset()
+	rig.trigger_zone_impact(BodyZone.ZoneId.CHIN, Vector2.ZERO, true, Vector2(1.0, -0.2))
+	rig.update_rig(0.016, 0.5, false, false, 90.0)
+	_assert_true(rig.shadow_ragdoll.head_whip_omega > 12.0, "Shadow Ragdoll imparts crisp 3D skull whip on Chin Hook (omega=%.1f rad/s)" % rig.shadow_ragdoll.head_whip_omega)
+
 	if _failures == 0:
 		print("=== ALL VERIFICATION CHECKS PASSED ===")
 		quit(0)
