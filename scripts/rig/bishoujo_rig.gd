@@ -323,6 +323,7 @@ func _build_live2d_rig() -> void:
 	arm_r.name = "RearArmRight"
 	arm_r.is_lead_arm = false
 	arm_r.z_index = 14
+	arm_r.modulate.a = 0.55
 	pelvis_root.add_child(arm_r)
 	arm_r.setup(
 		load("res://assets/sprites/sakura_arm_right.png"),
@@ -336,6 +337,7 @@ func _build_live2d_rig() -> void:
 	arm_l.name = "LeadArmLeft"
 	arm_l.is_lead_arm = true
 	arm_l.z_index = 18
+	arm_l.modulate.a = 0.55
 	pelvis_root.add_child(arm_l)
 	arm_l.setup(
 		load("res://assets/sprites/sakura_arm_left.png"),
