@@ -16,6 +16,10 @@ enum Mood {
 	AB_GASP,
 	AB_NAUSEA,
 	AB_SHOCK,
+	AB_EXHALE_BURST,
+	AB_WHEEZE_LOCK,
+	AB_HOLLOW_GASP,
+	AB_GAG_HEAVE,
 }
 
 var mood: Mood = Mood.CONFIDENT:

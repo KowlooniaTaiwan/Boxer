@@ -92,7 +92,7 @@ func _on_stomach_cramp_erupted(intensity: float, _hp_dmg: float) -> void:
 	state = AIState.STUNNED
 	state_timer = 1.25
 	rig.set_pose("stomach_cramp", 15.0)
-	rig.set_expression(BishoujoFace.Mood.TEARY)
+	rig.set_expression(BishoujoFace.Mood.AB_GAG_HEAVE)
 	if rig.shadow_ragdoll != null:
 		rig.shadow_ragdoll.trigger_visceral_shock(intensity * 0.65)
 	rig.set_shiver(0.65)
@@ -280,9 +280,18 @@ func _apply_hit_expression(zone_id: int) -> void:
 	var high_will: bool = (rig.shadow_ragdoll == null or rig.shadow_ragdoll.willpower >= 55.0) and physiology.lucidity >= 55.0
 	match zone_id:
 		BodyZone.ZoneId.UPPER_ABDOMEN:
-			rig.set_expression(BishoujoFace.Mood.AB_GRIT if (high_will and physiology.breath > 38.0) else BishoujoFace.Mood.AB_GASP)
-		BodyZone.ZoneId.STOMACH, BodyZone.ZoneId.LOWER_ABDOMEN:
-			rig.set_expression(BishoujoFace.Mood.AB_GRIT if (high_will and physiology.nausea_timer <= 0.0) else BishoujoFace.Mood.AB_NAUSEA)
+			if physiology.diaphragm_spasm_timer > 0.7:
+				rig.set_expression(BishoujoFace.Mood.AB_WHEEZE_LOCK)
+			elif physiology.breath < 32.0 or not high_will:
+				rig.set_expression(BishoujoFace.Mood.AB_HOLLOW_GASP)
+			elif physiology.breath < 68.0:
+				rig.set_expression(BishoujoFace.Mood.AB_EXHALE_BURST)
+			else:
+				rig.set_expression(BishoujoFace.Mood.AB_GRIT)
+		BodyZone.ZoneId.STOMACH:
+			rig.set_expression(BishoujoFace.Mood.AB_GAG_HEAVE if (physiology.nausea_timer > 0.0 or not high_will) else BishoujoFace.Mood.AB_NAUSEA)
+		BodyZone.ZoneId.LOWER_ABDOMEN:
+			rig.set_expression(BishoujoFace.Mood.AB_NAUSEA if physiology.balance < 50.0 else BishoujoFace.Mood.AB_EXHALE_BURST)
 		BodyZone.ZoneId.LIVER_FLANK, BodyZone.ZoneId.SPLEEN_FLANK:
 			rig.set_expression(BishoujoFace.Mood.AB_GRIT if high_will else BishoujoFace.Mood.AB_SHOCK)
 		BodyZone.ZoneId.FACE_CENTER:

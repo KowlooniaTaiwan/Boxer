@@ -110,8 +110,16 @@ func set_expression(expr: BishoujoFace.Mood) -> void:
 	match expr:
 		BishoujoFace.Mood.AB_GRIT:
 			_face_key = "ab_grit"; _target_face_blend = 1.0
+		BishoujoFace.Mood.AB_EXHALE_BURST:
+			_face_key = "ab_exhale_burst"; _target_face_blend = 1.0
+		BishoujoFace.Mood.AB_WHEEZE_LOCK:
+			_face_key = "ab_wheeze_lock"; _target_face_blend = 1.0
+		BishoujoFace.Mood.AB_HOLLOW_GASP:
+			_face_key = "ab_hollow_gasp"; _target_face_blend = 1.0
 		BishoujoFace.Mood.AB_GASP, BishoujoFace.Mood.WINDED:
 			_face_key = "ab_gasp"; _target_face_blend = 1.0
+		BishoujoFace.Mood.AB_GAG_HEAVE:
+			_face_key = "ab_gag_heave"; _target_face_blend = 1.0
 		BishoujoFace.Mood.AB_NAUSEA:
 			_face_key = "ab_nausea"; _target_face_blend = 1.0
 		BishoujoFace.Mood.AB_SHOCK, BishoujoFace.Mood.LIVER_AGONY:
