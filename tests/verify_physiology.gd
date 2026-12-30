@@ -99,11 +99,20 @@ func _process(_delta: float) -> bool:
 	rig.torso._process(0.70) # complete elastic rebound
 	_assert_true(rig.torso.active_dents.is_empty(), "Soft-body dent elastically rebounds cleanly after duration")
 
-	# Verify rig updates smoothly across all named poses without errors
+	# 7. Rule 4 Gate: Joint-Lock Integrity Verification across ALL 23 named poses!
+	var max_drift_r := 0.0
+	var max_drift_l := 0.0
 	for pose_name in BishoujoRig.NAMED_POSES.keys():
-		rig.set_pose(pose_name, 50.0)
+		rig.set_pose(pose_name, 100.0)
 		rig.update_rig(0.05, 0.5, false, false)
-	_assert_true(true, "All %d named skeletal poses blend cleanly" % BishoujoRig.NAMED_POSES.size())
+		var sh_r := rig.torso.deform_uv_to_local(BishoujoRig.SHOULDER_R_TORSO_UV.x, BishoujoRig.SHOULDER_R_TORSO_UV.y)
+		var sh_l := rig.torso.deform_uv_to_local(BishoujoRig.SHOULDER_L_TORSO_UV.x, BishoujoRig.SHOULDER_L_TORSO_UV.y)
+		var d_r := rig.arm_r.deform_uv_to_local(rig.arm_r.shoulder_uv.x, rig.arm_r.shoulder_uv.y).distance_to(sh_r)
+		var d_l := rig.arm_l.deform_uv_to_local(rig.arm_l.shoulder_uv.x, rig.arm_l.shoulder_uv.y).distance_to(sh_l)
+		max_drift_r = maxf(max_drift_r, d_r)
+		max_drift_l = maxf(max_drift_l, d_l)
+	_assert_true(max_drift_r <= BishoujoRig.MAX_SHOULDER_DRIFT + 0.05, "Rule 1 Gate: Right shoulder socket welded across all %d poses (max drift=%.1fpx <= 10px)" % [BishoujoRig.NAMED_POSES.size(), max_drift_r])
+	_assert_true(max_drift_l <= BishoujoRig.MAX_SHOULDER_DRIFT + 0.05, "Rule 1 Gate: Left shoulder socket welded across all %d poses (max drift=%.1fpx <= 10px)" % [BishoujoRig.NAMED_POSES.size(), max_drift_l])
 
 	if _failures == 0:
 		print("=== ALL VERIFICATION CHECKS PASSED ===")

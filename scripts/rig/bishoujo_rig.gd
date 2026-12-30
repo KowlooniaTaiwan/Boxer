@@ -2,17 +2,24 @@ class_name BishoujoRig
 extends Node2D
 
 ## Live2D-grade close-up anime boxer rig for Sakura in Godot 4.
-## Combines the triangulated SkinnedTorso anime mesh (with seamless facial expression blending
-## and real-time 3D soft-body indentation) with modular Sprite2D boxing arm layers and
-## 12 live UV-locked anatomical hitboxes.
+## Enforces RIGGING_RULES.md: shoulder sockets are mathematically locked to SkinnedTorso
+## (max clavicle drift <= 10px), arms deform via shoulder-pinned DeformableArm meshes
+## so limbs NEVER detach or fall apart during any guard, hit reaction, or attack.
+
+const MAX_SHOULDER_DRIFT := 10.0
+const MAX_TORSO_ROT := 0.22
+const MAX_HEAD_ROT := 0.28
+
+const SHOULDER_R_TORSO_UV := Vector2(0.32, 0.49)
+const SHOULDER_L_TORSO_UV := Vector2(0.66, 0.47)
 
 var pelvis_root: Node2D
 var torso: SkinnedTorso
-var arm_right_sprite: Sprite2D
-var arm_left_sprite: Sprite2D
+var arm_r: DeformableArm
+var arm_l: DeformableArm
 
 var hitboxes: Array[HitboxPart] = []
-var _zone_hb_map: Dictionary = {} # BodyZone.ZoneId -> HitboxPart
+var _zone_hb_map: Dictionary = {}
 
 var current_pose: Dictionary = {}
 var target_pose: Dictionary = {}
@@ -27,7 +34,6 @@ var _telegraph_flash: float = 0.0
 var _telegraph_color: Color = Color(1.0, 0.88, 0.22)
 var _telegraph_pos: Vector2 = Vector2.ZERO
 
-# Normalized UV hit zones on sakura_body.png (864 x 1152)
 const BODY_UV_ZONES: Dictionary = {
 	BodyZone.ZoneId.CHIN:           { "uv": Vector2(404.0/864.0, 442.0/1152.0), "r": Vector2(31.0, 23.0), "prio": 56 },
 	BodyZone.ZoneId.FACE_CENTER:    { "uv": Vector2(408.0/864.0, 372.0/1152.0), "r": Vector2(42.0, 34.0), "prio": 54 },
@@ -41,38 +47,43 @@ const BODY_UV_ZONES: Dictionary = {
 	BodyZone.ZoneId.SHOULDER_LEFT:  { "uv": Vector2(576.0/864.0, 528.0/1152.0), "r": Vector2(35.0, 36.0), "prio": 66 },
 }
 
+# Joint-Locked Pose Parameters (ONLY clavicle shrug <= 10px, rotation, glove pull, and foreshorten scale!)
 const BASE_POSE: Dictionary = {
 	"body_x": 0.0, "body_y": 0.0,
 	"torso_rot": 0.0, "head_rot": 0.0, "head_dip": 0.0,
 	"ab_crunch": 0.0, "flank_r": 0.0, "flank_l": 0.0,
-	"ar_x": 0.0, "ar_y": 0.0, "ar_rot": 0.0, "ar_sc": 1.0,
-	"al_x": 0.0, "al_y": 0.0, "al_rot": 0.0, "al_sc": 1.0,
+	# Right rear arm (screen-left)
+	"ar_sh_x": 0.0, "ar_sh_y": 0.0, "ar_rot": 0.0, "ar_px": 0.0, "ar_py": 0.0, "ar_sc": 1.0,
+	# Left lead arm (screen-right)
+	"al_sh_x": 0.0, "al_sh_y": 0.0, "al_rot": 0.0, "al_px": 0.0, "al_py": 0.0, "al_sc": 1.0,
 }
 
 const NAMED_POSES: Dictionary = {
-	"idle_balanced":      { "ar_x": 0.0, "ar_y": 0.0, "ar_rot": 0.0, "ar_sc": 1.0, "al_x": 0.0, "al_y": 0.0, "al_rot": 0.0, "al_sc": 1.0 },
-	"guard_high":         { "ar_x": 58.0, "ar_y": -30.0, "ar_rot": 0.12, "ar_sc": 1.06, "al_x": -68.0, "al_y": -95.0, "al_rot": -0.26, "al_sc": 1.08, "head_dip": 12.0 },
-	"guard_chest":        { "ar_x": 78.0, "ar_y": 95.0, "ar_rot": 0.25, "ar_sc": 0.98, "al_x": -56.0, "al_y": 28.0, "al_rot": -0.12, "al_sc": 1.00, "ab_crunch": 0.12 },
-	"guard_liver":        { "ar_x": 44.0, "ar_y": 110.0, "ar_rot": 0.18, "ar_sc": 1.00, "al_x": -15.0, "al_y": -25.0, "al_rot": -0.08, "al_sc": 1.02, "flank_r": 0.18 },
-	"guard_open":         { "ar_x": -92.0, "ar_y": 20.0, "ar_rot": -0.32, "ar_sc": 0.95, "al_x": 95.0, "al_y": 20.0, "al_rot": 0.28, "al_sc": 0.96, "head_rot": 0.08 },
-	"solar_plexus":       { "body_y": 32.0, "torso_rot": 0.04, "head_rot": 0.10, "head_dip": 42.0, "ab_crunch": 0.85, "ar_x": 76.0, "ar_y": 115.0, "ar_rot": 0.32, "ar_sc": 0.96, "al_x": -64.0, "al_y": 46.0, "al_rot": -0.20, "al_sc": 0.98 },
-	"lower_gut":          { "body_y": 92.0, "torso_rot": -0.05, "head_rot": -0.08, "head_dip": 14.0, "ab_crunch": 0.35, "ar_x": -36.0, "ar_y": -18.0, "ar_rot": -0.16, "ar_sc": 0.98, "al_x": 42.0, "al_y": -18.0, "al_rot": 0.16, "al_sc": 1.00 },
-	"liver_wince":        { "body_x": 18.0, "body_y": 18.0, "torso_rot": -0.10, "flank_r": 0.42, "ar_x": 36.0, "ar_y": 65.0, "ar_rot": 0.16, "al_x": 12.0, "al_y": 12.0, "al_rot": 0.05 },
-	"liver_agony":        { "body_x": -26.0, "body_y": 112.0, "torso_rot": -0.24, "head_rot": -0.22, "head_dip": 36.0, "ab_crunch": 0.55, "flank_r": 0.95, "ar_x": 64.0, "ar_y": 125.0, "ar_rot": 0.34, "ar_sc": 0.96, "al_x": 58.0, "al_y": 86.0, "al_rot": 0.36, "al_sc": 0.94 },
-	"spleen_crunch":      { "body_x": -20.0, "body_y": 24.0, "torso_rot": 0.18, "head_rot": 0.14, "flank_l": 0.85, "ar_x": -38.0, "ar_y": 38.0, "ar_rot": -0.14, "al_x": -48.0, "al_y": 56.0, "al_rot": -0.24 },
-	"chin_whip":          { "body_y": -10.0, "torso_rot": 0.12, "head_rot": 0.34, "head_dip": -24.0, "ar_x": -58.0, "ar_y": 12.0, "ar_rot": -0.24, "al_x": 58.0, "al_y": 12.0, "al_rot": 0.24 },
-	"nose_snap":          { "body_y": -6.0, "torso_rot": -0.04, "head_rot": -0.10, "head_dip": -22.0, "ar_x": 46.0, "ar_y": -28.0, "ar_rot": 0.10, "al_x": -52.0, "al_y": -80.0, "al_rot": -0.20 },
-	"temple_left":        { "body_x": -42.0, "body_y": 20.0, "torso_rot": -0.16, "head_rot": -0.28, "ar_x": -65.0, "ar_y": 16.0, "ar_rot": -0.22, "al_x": 20.0, "al_y": -10.0, "al_rot": 0.08 },
-	"temple_right":       { "body_x": 42.0, "body_y": 20.0, "torso_rot": 0.16, "head_rot": 0.28, "ar_x": -15.0, "ar_y": -10.0, "ar_rot": -0.06, "al_x": 70.0, "al_y": 16.0, "al_rot": 0.24 },
-	"guard_right":        { "ar_x": -22.0, "ar_y": -8.0, "ar_rot": -0.10, "ar_sc": 0.94, "torso_rot": 0.04 },
-	"guard_left":         { "al_x": 24.0, "al_y": -8.0, "al_rot": 0.10, "al_sc": 0.94, "torso_rot": -0.04 },
-	"ko_down":            { "body_y": 220.0, "torso_rot": 0.32, "head_rot": 0.42, "ar_x": -70.0, "ar_y": 80.0, "ar_rot": -0.40, "al_x": 75.0, "al_y": 80.0, "al_rot": 0.40 },
-	"telegraph_jab":      { "body_x": 18.0, "torso_rot": 0.08, "ar_x": 22.0, "ar_y": -14.0, "ar_rot": 0.06, "al_x": 38.0, "al_y": -24.0, "al_rot": 0.14, "al_sc": 1.06 },
-	"strike_jab":         { "body_x": -16.0, "body_y": 10.0, "torso_rot": -0.14, "ar_x": 26.0, "ar_y": -12.0, "ar_rot": 0.06, "al_x": -95.0, "al_y": -68.0, "al_rot": -0.30, "al_sc": 1.52 },
-	"telegraph_hook":     { "body_x": -34.0, "body_y": 14.0, "torso_rot": -0.18, "head_rot": -0.08, "ar_x": -82.0, "ar_y": 16.0, "ar_rot": -0.34, "ar_sc": 1.10, "al_x": -24.0, "al_y": -40.0, "al_rot": -0.12 },
-	"strike_hook":        { "body_x": 32.0, "body_y": 18.0, "torso_rot": 0.20, "ar_x": 115.0, "ar_y": -18.0, "ar_rot": 0.34, "ar_sc": 1.56, "al_x": 24.0, "al_y": 10.0, "al_rot": 0.10 },
-	"telegraph_uppercut": { "body_y": 44.0, "ab_crunch": -0.12, "ar_x": -48.0, "ar_y": 112.0, "ar_rot": -0.26, "ar_sc": 1.12, "al_x": -22.0, "al_y": -48.0, "al_rot": -0.14 },
-	"strike_uppercut":    { "body_y": -16.0, "torso_rot": 0.16, "ar_x": 86.0, "ar_y": -66.0, "ar_rot": 0.24, "ar_sc": 1.58, "al_x": 24.0, "al_y": 14.0, "al_rot": 0.12 },
+	"idle_balanced":      {},
+	"guard_high":         { "ar_sh_y": -6.0, "ar_rot": 0.24, "ar_px": 28.0, "ar_py": -18.0, "ar_sc": 1.06, "al_sh_y": -6.0, "al_rot": -0.30, "al_px": -32.0, "al_py": -34.0, "al_sc": 1.08, "head_dip": 10.0 },
+	"guard_chest":        { "ar_sh_y": 5.0,  "ar_rot": 0.28, "ar_px": 34.0, "ar_py": 32.0,  "ar_sc": 0.98, "al_sh_y": 4.0,  "al_rot": -0.18, "al_px": -34.0, "al_py": 18.0,  "al_sc": 1.00, "ab_crunch": 0.14 },
+	"guard_liver":        { "ar_sh_y": 6.0,  "ar_rot": 0.22, "ar_px": 22.0, "ar_py": 38.0,  "ar_sc": 1.00, "al_rot": -0.10, "al_px": -12.0, "al_py": -16.0, "al_sc": 1.02, "flank_r": 0.18 },
+	"guard_open":         { "ar_rot": -0.34, "ar_px": -36.0, "ar_py": 8.0,  "ar_sc": 0.95, "al_rot": 0.32, "al_px": 38.0, "al_py": 8.0, "al_sc": 0.96, "head_rot": 0.08 },
+	# === DISTINCT PHYSIOLOGICAL HIT POSES (100% Shoulder-Locked!) ===
+	"solar_plexus":       { "body_y": 28.0, "torso_rot": 0.04, "head_rot": 0.08, "head_dip": 36.0, "ab_crunch": 0.78, "ar_sh_y": 6.0, "ar_rot": 0.32, "ar_px": 36.0, "ar_py": 36.0, "ar_sc": 0.96, "al_sh_y": 6.0, "al_rot": -0.24, "al_px": -36.0, "al_py": 26.0, "al_sc": 0.98 },
+	"lower_gut":          { "body_y": 78.0, "torso_rot": -0.05, "head_rot": -0.07, "head_dip": 12.0, "ab_crunch": 0.32, "ar_sh_y": -5.0, "ar_rot": -0.18, "ar_px": -18.0, "ar_py": -12.0, "al_sh_y": -5.0, "al_rot": 0.18, "al_px": 20.0, "al_py": -12.0 },
+	"liver_wince":        { "body_x": 14.0, "body_y": 14.0, "torso_rot": -0.09, "flank_r": 0.40, "ar_sh_y": 4.0, "ar_rot": 0.18, "ar_px": 18.0, "ar_py": 24.0, "al_rot": 0.06 },
+	"liver_agony":        { "body_x": -22.0, "body_y": 96.0, "torso_rot": -0.20, "head_rot": -0.18, "head_dip": 30.0, "ab_crunch": 0.50, "flank_r": 0.90, "ar_sh_y": 7.0, "ar_rot": 0.34, "ar_px": 32.0, "ar_py": 38.0, "al_sh_y": 6.0, "al_rot": 0.30, "al_px": 24.0, "al_py": 32.0, "al_sc": 0.95 },
+	"spleen_crunch":      { "body_x": -16.0, "body_y": 20.0, "torso_rot": 0.16, "head_rot": 0.12, "flank_l": 0.80, "ar_rot": -0.14, "ar_px": -18.0, "ar_py": 18.0, "al_sh_y": 5.0, "al_rot": -0.24, "al_px": -26.0, "al_py": 28.0 },
+	"chin_whip":          { "body_y": -8.0, "torso_rot": 0.10, "head_rot": 0.26, "head_dip": -20.0, "ar_rot": -0.24, "ar_px": -26.0, "al_rot": 0.24, "al_px": 26.0 },
+	"nose_snap":          { "body_y": -5.0, "torso_rot": -0.04, "head_rot": -0.09, "head_dip": -18.0, "ar_sh_y": -5.0, "ar_rot": 0.16, "ar_px": 22.0, "ar_py": -14.0, "al_sh_y": -5.0, "al_rot": -0.24, "al_px": -26.0, "al_py": -28.0 },
+	"temple_left":        { "body_x": -34.0, "body_y": 16.0, "torso_rot": -0.14, "head_rot": -0.24, "ar_rot": -0.22, "ar_px": -28.0, "al_rot": 0.10, "al_px": 14.0 },
+	"temple_right":       { "body_x": 34.0,  "body_y": 16.0, "torso_rot": 0.14,  "head_rot": 0.24,  "ar_rot": -0.08, "ar_px": -12.0, "al_rot": 0.24, "al_px": 28.0 },
+	"guard_right":        { "ar_sh_x": -4.0, "ar_rot": -0.12, "ar_px": -14.0, "ar_sc": 0.94, "torso_rot": 0.03 },
+	"guard_left":         { "al_sh_x": 4.0,  "al_rot": 0.12,  "al_px": 14.0,  "al_sc": 0.94, "torso_rot": -0.03 },
+	"ko_down":            { "body_y": 195.0, "torso_rot": 0.22, "head_rot": 0.28, "ar_rot": -0.36, "ar_px": -28.0, "ar_py": 32.0, "al_rot": 0.36, "al_px": 28.0, "al_py": 32.0 },
+	# === TELEGRAPH & STRIKE POSES (Shoulder welded, glove thrusts forward via foreshortening!) ===
+	"telegraph_jab":      { "body_x": 14.0, "torso_rot": 0.07, "ar_rot": 0.10, "ar_px": 14.0, "al_sh_x": 5.0, "al_rot": 0.18, "al_px": 22.0, "al_py": -14.0, "al_sc": 1.05 },
+	"strike_jab":         { "body_x": -14.0, "body_y": 8.0, "torso_rot": -0.12, "ar_rot": 0.10, "ar_px": 14.0, "al_sh_x": -6.0, "al_rot": -0.30, "al_px": -42.0, "al_py": -24.0, "al_sc": 1.36 },
+	"telegraph_hook":     { "body_x": -28.0, "body_y": 12.0, "torso_rot": -0.16, "head_rot": -0.08, "ar_sh_x": -6.0, "ar_rot": -0.34, "ar_px": -36.0, "ar_py": 8.0, "ar_sc": 1.08, "al_rot": -0.14, "al_px": -16.0, "al_py": -18.0 },
+	"strike_hook":        { "body_x": 26.0,  "body_y": 14.0, "torso_rot": 0.18,  "ar_sh_x": 6.0,  "ar_rot": 0.34,  "ar_px": 44.0,  "ar_py": -10.0, "ar_sc": 1.36, "al_rot": 0.12, "al_px": 16.0 },
+	"telegraph_uppercut": { "body_y": 38.0, "ab_crunch": -0.10, "ar_sh_y": 6.0, "ar_rot": -0.26, "ar_px": -20.0, "ar_py": 42.0, "ar_sc": 1.10, "al_rot": -0.16, "al_px": -16.0, "al_py": -20.0 },
+	"strike_uppercut":    { "body_y": -14.0, "torso_rot": 0.14, "ar_sh_y": -6.0, "ar_rot": 0.28, "ar_px": 36.0, "ar_py": -34.0, "ar_sc": 1.38, "al_rot": 0.14, "al_px": 16.0 },
 }
 
 func _ready() -> void:
@@ -121,9 +132,9 @@ func trigger_zone_impact(zone_id: int, global_hit_pos: Vector2 = Vector2.ZERO, i
 			impact_pos = hb.global_position
 
 	if zone_id in [BodyZone.ZoneId.GUARD_RIGHT, BodyZone.ZoneId.SHOULDER_RIGHT]:
-		arm_right_sprite.modulate = Color(1.0, 0.80, 0.82)
+		arm_r.trigger_impact()
 	elif zone_id in [BodyZone.ZoneId.GUARD_LEFT, BodyZone.ZoneId.SHOULDER_LEFT]:
-		arm_left_sprite.modulate = Color(1.0, 0.80, 0.82)
+		arm_l.trigger_impact()
 	else:
 		var is_flank := zone_id in [BodyZone.ZoneId.LIVER_FLANK, BodyZone.ZoneId.SPLEEN_FLANK]
 		var is_ab := zone_id in [BodyZone.ZoneId.UPPER_ABDOMEN, BodyZone.ZoneId.LOWER_ABDOMEN] or is_flank
@@ -164,9 +175,6 @@ func update_rig(delta: float, breath_expansion: float, _is_winded: bool, is_ko: 
 	_face_blend = lerpf(_face_blend, _target_face_blend, clampf(delta * 16.0, 0.0, 1.0))
 	torso.set_face_overlay(_face_key, _face_blend)
 
-	arm_right_sprite.modulate = arm_right_sprite.modulate.lerp(Color.WHITE, clampf(delta * 10.0, 0.0, 1.0))
-	arm_left_sprite.modulate = arm_left_sprite.modulate.lerp(Color.WHITE, clampf(delta * 10.0, 0.0, 1.0))
-
 	if _telegraph_flash > 0.0:
 		_telegraph_flash = maxf(0.0, _telegraph_flash - delta * 3.2)
 		queue_redraw()
@@ -183,28 +191,33 @@ func _apply_pose(_delta: float, breath_expansion: float, is_ko: bool = false) ->
 		float(current_pose["body_y"]) + bob_y
 	)
 
-	torso.torso_rot = float(current_pose["torso_rot"])
-	torso.head_rot = float(current_pose["head_rot"])
-	torso.head_dip = float(current_pose["head_dip"])
-	torso.ab_crunch = float(current_pose["ab_crunch"])
-	torso.flank_r = float(current_pose["flank_r"])
-	torso.flank_l = float(current_pose["flank_l"])
+	# Enforce Rule 3: Hard Anatomical Clamps on Spine & Head
+	torso.torso_rot = clampf(float(current_pose["torso_rot"]), -MAX_TORSO_ROT, MAX_TORSO_ROT)
+	torso.head_rot = clampf(float(current_pose["head_rot"]), -MAX_HEAD_ROT, MAX_HEAD_ROT)
+	torso.head_dip = clampf(float(current_pose["head_dip"]), -26.0, 44.0)
+	torso.ab_crunch = clampf(float(current_pose["ab_crunch"]), -0.15, 0.90)
+	torso.flank_r = clampf(float(current_pose["flank_r"]), 0.0, 1.0)
+	torso.flank_l = clampf(float(current_pose["flank_l"]), 0.0, 1.0)
 	torso.breath_exp = breath_expansion
 	torso.update_mesh()
 
-	# Position modular anime boxing arm sprites locked to Sakura's deformed shoulder anchors!
-	var g_bob := 0.0 if is_ko else sin(_time * 6.2 + 0.6) * 5.0
-	var sh_r := torso.deform_uv_to_local(0.32, 0.49)
-	arm_right_sprite.position = sh_r + Vector2(-46.0 + float(current_pose["ar_x"]), 58.0 + float(current_pose["ar_y"]) + g_bob)
-	arm_right_sprite.rotation = torso.torso_rot * 0.5 + float(current_pose["ar_rot"])
-	var ar_s := 0.55 * float(current_pose["ar_sc"])
-	arm_right_sprite.scale = Vector2(ar_s, ar_s)
+	# Enforce Rule 1 & Rule 2: Weld shoulder-pinned DeformableArm meshes directly to deformed torso sockets!
+	var g_bob := 0.0 if is_ko else sin(_time * 6.2 + 0.6) * 4.5
+	var sh_r := torso.deform_uv_to_local(SHOULDER_R_TORSO_UV.x, SHOULDER_R_TORSO_UV.y)
+	arm_r.shoulder_anchor = sh_r
+	arm_r.clavicle_shift = Vector2(float(current_pose["ar_sh_x"]), float(current_pose["ar_sh_y"]))
+	arm_r.arm_rot = torso.torso_rot * 0.45 + float(current_pose["ar_rot"])
+	arm_r.glove_pull = Vector2(float(current_pose["ar_px"]), float(current_pose["ar_py"]) + g_bob)
+	arm_r.glove_scale = float(current_pose["ar_sc"])
+	arm_r.update_arm_mesh()
 
-	var sh_l := torso.deform_uv_to_local(0.67, 0.47)
-	arm_left_sprite.position = sh_l + Vector2(64.0 + float(current_pose["al_x"]), 92.0 + float(current_pose["al_y"]) - g_bob)
-	arm_left_sprite.rotation = torso.torso_rot * 0.5 + float(current_pose["al_rot"])
-	var al_s := 0.58 * float(current_pose["al_sc"])
-	arm_left_sprite.scale = Vector2(al_s, al_s)
+	var sh_l := torso.deform_uv_to_local(SHOULDER_L_TORSO_UV.x, SHOULDER_L_TORSO_UV.y)
+	arm_l.shoulder_anchor = sh_l
+	arm_l.clavicle_shift = Vector2(float(current_pose["al_sh_x"]), float(current_pose["al_sh_y"]))
+	arm_l.arm_rot = torso.torso_rot * 0.45 + float(current_pose["al_rot"])
+	arm_l.glove_pull = Vector2(float(current_pose["al_px"]), float(current_pose["al_py"]) - g_bob)
+	arm_l.glove_scale = float(current_pose["al_sc"])
+	arm_l.update_arm_mesh()
 
 	# Sync all 12 anatomical hitboxes to exact live deformed mesh & glove coordinates!
 	for z_id in BODY_UV_ZONES.keys():
@@ -214,12 +227,12 @@ func _apply_pose(_delta: float, breath_expansion: float, is_ko: bool = false) ->
 		hb.position = torso.deform_uv_to_local(uv.x, uv.y)
 
 	var hb_gr: HitboxPart = _zone_hb_map[BodyZone.ZoneId.GUARD_RIGHT]
-	hb_gr.position = arm_right_sprite.position + Vector2(0.0, -78.0).rotated(arm_right_sprite.rotation) * float(current_pose["ar_sc"])
-	hb_gr.ellipse_radii = Vector2(64.0, 66.0) * float(current_pose["ar_sc"])
+	hb_gr.position = arm_r.get_glove_local_position()
+	hb_gr.ellipse_radii = Vector2(62.0, 64.0) * clampf(arm_r.glove_scale, 0.92, 1.38)
 
 	var hb_gl: HitboxPart = _zone_hb_map[BodyZone.ZoneId.GUARD_LEFT]
-	hb_gl.position = arm_left_sprite.position + Vector2(-34.0, 82.0).rotated(arm_left_sprite.rotation) * float(current_pose["al_sc"])
-	hb_gl.ellipse_radii = Vector2(76.0, 64.0) * float(current_pose["al_sc"])
+	hb_gl.position = arm_l.get_glove_local_position()
+	hb_gl.ellipse_radii = Vector2(72.0, 62.0) * clampf(arm_l.glove_scale, 0.92, 1.38)
 
 func _draw() -> void:
 	if _telegraph_flash > 0.0:
@@ -255,21 +268,36 @@ func _build_live2d_rig() -> void:
 	torso.z_index = 5
 	pelvis_root.add_child(torso)
 
-	arm_right_sprite = Sprite2D.new()
-	arm_right_sprite.name = "RearArmRight"
-	arm_right_sprite.texture = load("res://assets/sprites/sakura_arm_right.png")
-	arm_right_sprite.z_index = 14
-	pelvis_root.add_child(arm_right_sprite)
+	# Shoulder-pinned mesh arms (Rule 1 & Rule 2)
+	arm_r = DeformableArm.new()
+	arm_r.name = "RearArmRight"
+	arm_r.is_lead_arm = false
+	arm_r.z_index = 14
+	pelvis_root.add_child(arm_r)
+	arm_r.setup(
+		load("res://assets/sprites/sakura_arm_right.png"),
+		191.0, 333.0,
+		Vector2(0.84, 0.44), # Shoulder/armpit weld point on arm_right texture
+		Vector2(0.50, 0.25), # Red boxing glove center
+		0.45
+	)
 
-	arm_left_sprite = Sprite2D.new()
-	arm_left_sprite.name = "LeadArmLeft"
-	arm_left_sprite.texture = load("res://assets/sprites/sakura_arm_left.png")
-	arm_left_sprite.z_index = 18
-	pelvis_root.add_child(arm_left_sprite)
+	arm_l = DeformableArm.new()
+	arm_l.name = "LeadArmLeft"
+	arm_l.is_lead_arm = true
+	arm_l.z_index = 18
+	pelvis_root.add_child(arm_l)
+	arm_l.setup(
+		load("res://assets/sprites/sakura_arm_left.png"),
+		256.0, 304.0,
+		Vector2(0.20, 0.20), # Deltoid shoulder cap weld point on arm_left texture
+		Vector2(0.40, 0.72), # Red boxing glove center
+		0.44
+	)
 
 	for z_id in BODY_UV_ZONES.keys():
 		var cfg: Dictionary = BODY_UV_ZONES[z_id]
 		_add_hitbox(pelvis_root, z_id, int(cfg["prio"]), Vector2.ZERO, cfg["r"])
 
-	_add_hitbox(pelvis_root, BodyZone.ZoneId.GUARD_RIGHT, 100, Vector2.ZERO, Vector2(64.0, 66.0))
-	_add_hitbox(pelvis_root, BodyZone.ZoneId.GUARD_LEFT, 100, Vector2.ZERO, Vector2(76.0, 64.0))
+	_add_hitbox(pelvis_root, BodyZone.ZoneId.GUARD_RIGHT, 100, Vector2.ZERO, Vector2(62.0, 64.0))
+	_add_hitbox(pelvis_root, BodyZone.ZoneId.GUARD_LEFT, 100, Vector2.ZERO, Vector2(72.0, 62.0))
