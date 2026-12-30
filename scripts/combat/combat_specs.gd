@@ -71,20 +71,36 @@ static func classify_gesture(start_pos: Vector2, end_pos: Vector2, duration_s: f
 	var delta := end_pos - start_pos
 	var dist := delta.length()
 	if dist < DRAG_THRESHOLD_PX:
+		if duration_s >= 0.20:
+			var charge_t := clampf((duration_s - 0.20) / 0.55, 0.0, 1.0)
+			var use_left := start_pos.x < 640.0
+			return {
+				"punch_type": "uppercut",
+				"is_heavy": true,
+				"charge_t": charge_t,
+				"dir": Vector2(0.14 if use_left else -0.14, -0.99).normalized(),
+				"power": 1.08 + charge_t * 0.57,
+				"speed": 0.92 + charge_t * 0.22,
+				"target": start_pos,
+				"use_left": use_left,
+			}
+		var jab_t := clampf(duration_s / 0.20, 0.0, 1.0)
 		return {
 			"punch_type": "jab",
 			"is_heavy": false,
+			"charge_t": 0.0,
 			"dir": Vector2(0.0, -0.25).normalized(),
-			"power": 0.72,
-			"speed": 1.25,
-			"target": end_pos,
-			"use_left": end_pos.x < 640.0,
+			"power": 0.72 + jab_t * 0.18,
+			"speed": 1.28,
+			"target": start_pos,
+			"use_left": start_pos.x < 640.0,
 		}
 
 	var dir := delta / dist
 	var drag_speed := clampf(dist / maxf(duration_s, 0.06) / 950.0, 0.75, 1.50)
-	var is_heavy := dist >= 105.0
-	var power := clampf(0.85 + (dist / 220.0) * 0.65, 0.85, 1.55) * (0.85 + 0.15 * drag_speed)
+	var charge_bonus := minf(0.35, (duration_s - 0.20) * 0.55) if duration_s >= 0.20 else 0.0
+	var is_heavy := dist >= 105.0 or duration_s >= 0.20
+	var power := clampf(0.85 + (dist / 220.0) * 0.65 + charge_bonus, 0.85, 1.65) * (0.85 + 0.15 * drag_speed)
 
 	var p_type: String
 	var use_left: bool
@@ -101,6 +117,7 @@ static func classify_gesture(start_pos: Vector2, end_pos: Vector2, duration_s: f
 	return {
 		"punch_type": p_type,
 		"is_heavy": is_heavy,
+		"charge_t": clampf(charge_bonus / 0.35, 0.0, 1.0),
 		"dir": dir,
 		"power": power,
 		"speed": drag_speed,
@@ -113,12 +130,27 @@ static func compute_synergy(punch_type: String, zone_id: int) -> Dictionary:
 	var res := { "dmg_mult": 1.0, "breath_mult": 1.0, "stun_mult": 1.0, "visceral_mult": 1.0, "tag": "" }
 	match punch_type:
 		"uppercut":
-			if zone_id in [BodyZone.ZoneId.UPPER_ABDOMEN, BodyZone.ZoneId.STOMACH, BodyZone.ZoneId.LOWER_ABDOMEN]:
-				res["dmg_mult"] = 1.22; res["breath_mult"] = 1.38; res["visceral_mult"] = 1.32
-				res["tag"] = "BODY UPPERCUT! 腹部上鉤深掘!"
-			elif zone_id in [BodyZone.ZoneId.CHIN, BodyZone.ZoneId.FACE_CENTER]:
-				res["dmg_mult"] = 1.30; res["stun_mult"] = 1.65
-				res["tag"] = "HEAD UPPERCUT! 猛掀下巴!"
+			if zone_id == BodyZone.ZoneId.UPPER_ABDOMEN:
+				res["dmg_mult"] = 1.28; res["breath_mult"] = 1.48; res["visceral_mult"] = 1.38
+				res["tag"] = "SOLAR UPPERCUT!! 肋下掘穿橫膈膜!"
+			elif zone_id == BodyZone.ZoneId.STOMACH:
+				res["dmg_mult"] = 1.24; res["breath_mult"] = 1.28; res["visceral_mult"] = 1.46
+				res["tag"] = "STOMACH UPPERCUT!! 胃部上頂劇烈乾嘔!"
+			elif zone_id == BodyZone.ZoneId.LOWER_ABDOMEN:
+				res["dmg_mult"] = 1.22; res["breath_mult"] = 1.25; res["visceral_mult"] = 1.28
+				res["tag"] = "GUT UPPERCUT!! 下腹上掘重心崩潰!"
+			elif zone_id == BodyZone.ZoneId.LIVER_FLANK:
+				res["dmg_mult"] = 1.26; res["breath_mult"] = 1.20; res["visceral_mult"] = 1.45
+				res["tag"] = "LIVER UPPERCUT!! 肋下掘入肝臟!"
+			elif zone_id == BodyZone.ZoneId.CHIN:
+				res["dmg_mult"] = 1.34; res["stun_mult"] = 1.72
+				res["tag"] = "CHIN UPPERCUT!! 下巴猛掀腦震盪!"
+			elif zone_id == BodyZone.ZoneId.FACE_CENTER:
+				res["dmg_mult"] = 1.22; res["stun_mult"] = 1.45
+				res["tag"] = "NOSE UPPERCUT!! 鼻樑猛掀淚目!"
+			elif zone_id in [BodyZone.ZoneId.TEMPLE_RIGHT, BodyZone.ZoneId.TEMPLE_LEFT]:
+				res["dmg_mult"] = 1.20; res["stun_mult"] = 1.48
+				res["tag"] = "SIDE UPPERCUT!! 側臉斜掀失衡!"
 		"hook_left":
 			if zone_id == BodyZone.ZoneId.LIVER_FLANK:
 				res["dmg_mult"] = 1.28; res["visceral_mult"] = 1.45

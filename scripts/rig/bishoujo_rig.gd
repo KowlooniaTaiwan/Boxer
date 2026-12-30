@@ -80,6 +80,10 @@ const NAMED_POSES: Dictionary = {
 	"temple_right":       { "body_x": 34.0,  "body_y": 16.0, "torso_rot": 0.14,  "head_rot": 0.24,  "ar_sh_y": 5.0, "ar_rot": -0.20, "ar_px": -22.0, "ar_py": 24.0, "ar_sc": 0.96, "al_sh_y": 5.0, "al_rot": 0.28, "al_px": 30.0, "al_py": 26.0, "al_sc": 0.95 },
 	"guard_right":        { "ar_sh_x": -4.0, "ar_rot": -0.12, "ar_px": -14.0, "ar_sc": 0.94, "torso_rot": 0.03 },
 	"guard_left":         { "al_sh_x": 4.0,  "al_rot": 0.12,  "al_px": 14.0,  "al_sc": 0.94, "torso_rot": -0.03 },
+	"uppercut_chin":      { "body_y": -20.0, "torso_rot": 0.12, "head_rot": 0.22, "head_dip": -24.0, "ar_sh_y": -4.0, "ar_rot": -0.36, "ar_px": -38.0, "ar_py": 20.0, "ar_sc": 0.94, "al_sh_y": -4.0, "al_rot": 0.36, "al_px": 38.0, "al_py": 20.0, "al_sc": 0.94 },
+	"uppercut_solar":     { "body_y": -12.0, "torso_rot": 0.05, "head_rot": 0.08, "head_dip": 30.0, "ar_sh_y": 8.0, "ar_rot": -0.30, "ar_px": -34.0, "ar_py": 42.0, "ar_sc": 0.93, "al_sh_y": 8.0, "al_rot": 0.30, "al_px": 34.0, "al_py": 40.0, "al_sc": 0.94 },
+	"uppercut_gut":       { "body_y": -14.0, "torso_rot": -0.06, "head_rot": -0.06, "head_dip": 16.0, "ar_sh_y": 6.0, "ar_rot": -0.28, "ar_px": -32.0, "ar_py": 34.0, "ar_sc": 0.94, "al_sh_y": 6.0, "al_rot": 0.28, "al_px": 34.0, "al_py": 34.0, "al_sc": 0.95 },
+	"uppercut_guard_split":{ "body_y": -8.0, "torso_rot": 0.02, "ar_sh_y": -6.0, "ar_rot": -0.38, "ar_px": -40.0, "ar_py": -14.0, "ar_sc": 0.95, "al_sh_y": -6.0, "al_rot": 0.38, "al_px": 40.0, "al_py": -14.0, "al_sc": 0.95 },
 	"ko_down":            { "body_y": 195.0, "torso_rot": 0.22, "head_rot": 0.28, "ar_rot": -0.36, "ar_px": -28.0, "ar_py": 32.0, "al_rot": 0.36, "al_px": 28.0, "al_py": 32.0 },
 	# === TELEGRAPH & STRIKE POSES (Shoulder welded, glove thrusts forward via foreshortening!) ===
 	"telegraph_jab":      { "body_x": 14.0, "torso_rot": 0.07, "ar_rot": 0.10, "ar_px": 14.0, "al_sh_x": 5.0, "al_rot": 0.18, "al_px": 22.0, "al_py": -14.0, "al_sc": 1.05 },

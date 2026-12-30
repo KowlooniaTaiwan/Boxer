@@ -37,7 +37,7 @@
         </button>
       </div>
       <div class="text-[var(--muted-foreground)] text-xs">
-        點按 Tap 刺拳 · 下→上滑 上鉤拳 · 左↔右滑 鉤拳（放開處＝落點）· A/D/S閃避
+        按下鎖定打擊點 · &lt;0.2s 放開＝刺拳 · &gt;0.2s 放開＝下勾拳（按愈久拳力愈重）· 左右滑＝鉤拳 · A/D/S閃避
       </div>
     </div>
 
@@ -139,29 +139,63 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
   function classifyGesture(sx, sy, ex, ey, durS) {
     const dx = ex - sx, dy = ey - sy;
     const dist = Math.hypot(dx, dy);
-    if (dist < 36) {
-      return { punchType: 'jab', isHeavy: false, dirX: 0, dirY: -0.25, power: 0.72, speed: 1.25, target: [ex, ey], useLeft: ex < 640 };
+    // Press-down locks target (sx, sy); release time decides punch type & charge power!
+    // Deliberate horizontal drag (>= 44px) still throws Left/Right Hook targeting press-down/release.
+    if (dist < 44 || (Math.abs(dx) <= Math.abs(dy) * 1.15 && dy >= -44)) {
+      if (durS >= 0.20) {
+        const chargeT = Math.max(0, Math.min(1, (durS - 0.20) / 0.55));
+        const power = 1.08 + chargeT * 0.57; // 1.08x at 0.20s -> 1.65x at 0.75s+ MAX charge!
+        const useLeft = sx < 640;
+        return {
+          punchType: 'uppercut', isHeavy: true, chargeT,
+          dirX: useLeft ? 0.14 : -0.14, dirY: -0.99,
+          power, speed: 0.92 + chargeT * 0.22,
+          target: [sx, sy], useLeft
+        };
+      }
+      const jabT = Math.max(0, Math.min(1, durS / 0.20));
+      return {
+        punchType: 'jab', isHeavy: false, chargeT: 0,
+        dirX: 0, dirY: -0.25,
+        power: 0.72 + jabT * 0.18, speed: 1.28,
+        target: [sx, sy], useLeft: sx < 640
+      };
     }
     const dragSpeed = Math.max(0.75, Math.min(1.50, (dist / Math.max(durS, 0.06)) / 950));
-    const isHeavy = dist >= 105;
-    const power = Math.max(0.85, Math.min(1.55, 0.85 + (dist / 220) * 0.65)) * (0.85 + 0.15 * dragSpeed);
+    const chargeBonus = durS >= 0.20 ? Math.min(0.35, (durS - 0.20) * 0.55) : 0;
+    const isHeavy = dist >= 105 || durS >= 0.20;
+    const power = Math.max(0.85, Math.min(1.65, 0.85 + (dist / 220) * 0.65 + chargeBonus)) * (0.85 + 0.15 * dragSpeed);
     let punchType, useLeft;
     if (dy < 0 && Math.abs(dy) >= Math.abs(dx) * 0.75) {
-      punchType = 'uppercut'; useLeft = ex < 640;
+      punchType = 'uppercut'; useLeft = sx < 640;
     } else if (dx >= 0) {
       punchType = 'hook_left'; useLeft = true;
     } else {
       punchType = 'hook_right'; useLeft = false;
     }
-    return { punchType, isHeavy, dirX: dx / dist, dirY: dy / dist, power, speed: dragSpeed, target: [ex, ey], useLeft };
+    return { punchType, isHeavy, chargeT: Math.min(1, chargeBonus / 0.35), dirX: dx / dist, dirY: dy / dist, power, speed: dragSpeed, target: [sx, sy], useLeft };
   }
 
   function computeSynergy(punchType, zone) {
     if (punchType === 'uppercut') {
-      if (['UPPER_ABDOMEN', 'STOMACH', 'LOWER_ABDOMEN'].includes(zone))
-        return { dmg: 1.22, breath: 1.38, stun: 1.0, visceral: 1.32, tag: 'BODY UPPERCUT! 腹部上鉤深掘!' };
-      if (zone === 'CHIN' || zone === 'FACE_CENTER')
-        return { dmg: 1.30, breath: 1.0, stun: 1.65, visceral: 1.0, tag: 'HEAD UPPERCUT! 猛掀下巴!' };
+      if (zone === 'UPPER_ABDOMEN')
+        return { dmg: 1.28, breath: 1.48, stun: 1.0, visceral: 1.38, tag: 'SOLAR UPPERCUT!! 肋下掘穿橫膈膜!' };
+      if (zone === 'STOMACH')
+        return { dmg: 1.24, breath: 1.28, stun: 1.0, visceral: 1.46, tag: 'STOMACH UPPERCUT!! 胃部上頂劇烈乾嘔!' };
+      if (zone === 'LOWER_ABDOMEN')
+        return { dmg: 1.22, breath: 1.25, stun: 1.0, visceral: 1.28, tag: 'GUT UPPERCUT!! 下腹上掘重心崩潰!' };
+      if (zone === 'LIVER_FLANK')
+        return { dmg: 1.26, breath: 1.20, stun: 1.0, visceral: 1.45, tag: 'LIVER UPPERCUT!! 肋下掘入肝臟!' };
+      if (zone === 'SPLEEN_FLANK')
+        return { dmg: 1.22, breath: 1.22, stun: 1.0, visceral: 1.32, tag: 'RIB UPPERCUT!! 側肋猛掀!' };
+      if (zone === 'CHIN')
+        return { dmg: 1.34, breath: 1.0, stun: 1.72, visceral: 1.0, tag: 'CHIN UPPERCUT!! 下巴猛掀腦震盪!' };
+      if (zone === 'FACE_CENTER')
+        return { dmg: 1.22, breath: 1.0, stun: 1.45, visceral: 1.0, tag: 'NOSE UPPERCUT!! 鼻樑猛掀淚目!' };
+      if (zone === 'TEMPLE_RIGHT' || zone === 'TEMPLE_LEFT')
+        return { dmg: 1.20, breath: 1.0, stun: 1.48, visceral: 1.0, tag: 'SIDE UPPERCUT!! 側臉斜掀失衡!' };
+      if (zone === 'GUARD_RIGHT' || zone === 'GUARD_LEFT')
+        return { dmg: 1.0, breath: 1.0, stun: 1.0, visceral: 1.0, tag: 'GUARD SPLIT!! 上鉤拳震開護架!' };
     } else if (punchType === 'hook_left') {
       if (zone === 'LIVER_FLANK')
         return { dmg: 1.28, breath: 1.15, stun: 1.0, visceral: 1.45, tag: 'LIVER HOOK! 切入右肋肝臟!' };
@@ -953,6 +987,10 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     temple_right:       { bodyX:34,  bodyY:16, torsoRot:0.14,  headRot:0.24,  arShY:5, arRot:-0.20, arPx:-22, arPy:24, arSc:0.96, alShY:5, alRot:0.28, alPx:30, alPy:26, alSc:0.95 },
     guard_right:        { arShX:-4, arRot:-0.12, arPx:-14, arSc:0.94, torsoRot:0.03 },
     guard_left:         { alShX:4,  alRot:0.12,  alPx:14,  alSc:0.94, torsoRot:-0.03 },
+    uppercut_chin:      { bodyY:-20, torsoRot:0.12, headRot:0.22, headDip:-24, arShY:-4, arRot:-0.36, arPx:-38, arPy:20, arSc:0.94, alShY:-4, alRot:0.36, alPx:38, alPy:20, alSc:0.94 },
+    uppercut_solar:     { bodyY:-12, torsoRot:0.05, headRot:0.08, headDip:30,  arShY:8,  arRot:-0.30, arPx:-34, arPy:42, arSc:0.93, alShY:8,  alRot:0.30, alPx:34, alPy:40, alSc:0.94 },
+    uppercut_gut:       { bodyY:-14, torsoRot:-0.06, headRot:-0.06, headDip:16, arShY:6, arRot:-0.28, arPx:-32, arPy:34, arSc:0.94, alShY:6,  alRot:0.28, alPx:34, alPy:34, alSc:0.95 },
+    uppercut_guard_split:{ bodyY:-8, torsoRot:0.02, arShY:-6, arRot:-0.38, arPx:-40, arPy:-14, arSc:0.95, alShY:-6, alRot:0.38, alPx:40, alPy:-14, alSc:0.95 },
     ko_down:            { bodyY:195, torsoRot:0.22, headRot:0.28, arRot:-0.36, arPx:-28, arPy:32, alRot:0.36, alPx:28, alPy:32 },
     telegraph_jab:      { bodyX:14, torsoRot:0.07, arRot:0.10, arPx:14, alShX:5, alRot:0.18, alPx:22, alPy:-14, alSc:1.05 },
     strike_jab:         { bodyX:-14, bodyY:8, torsoRot:-0.12, arRot:0.10, arPx:14, alShX:-6, alRot:-0.30, alPx:-42, alPy:-24, alSc:1.36 },
@@ -1600,22 +1638,23 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       if (isAb) triggerAbMangaAnim(hb.zone, g.isHeavy, false);
 
       // Redrawn 3D-Angle Head Keyframes (replaces flat 2D head rotation with true 3D perspective art!)
+      const isUp = g.punchType === 'uppercut';
       if (hb.zone === 'CHIN' || hb.zone === 'FACE_CENTER') {
-        if (g.punchType === 'hook_l') triggerHeadAngle('head_turn_right', g.isHeavy ? 0.56 : 0.38);
-        else if (g.punchType === 'hook_r') triggerHeadAngle('head_turn_left', g.isHeavy ? 0.56 : 0.38);
-        else triggerHeadAngle('head_up', g.isHeavy ? 0.58 : 0.40);
+        if (g.punchType === 'hook_left') triggerHeadAngle('head_turn_right', g.isHeavy ? 0.56 : 0.38);
+        else if (g.punchType === 'hook_right') triggerHeadAngle('head_turn_left', g.isHeavy ? 0.56 : 0.38);
+        else triggerHeadAngle('head_up', isUp ? (hb.zone === 'CHIN' ? 0.72 : 0.62) : (g.isHeavy ? 0.58 : 0.40));
       } else if (hb.zone === 'TEMPLE_RIGHT') {
-        triggerHeadAngle('head_turn_right', g.isHeavy ? 0.56 : 0.38);
+        triggerHeadAngle('head_turn_right', isUp ? 0.66 : (g.isHeavy ? 0.56 : 0.38));
       } else if (hb.zone === 'TEMPLE_LEFT') {
-        triggerHeadAngle('head_turn_left', g.isHeavy ? 0.56 : 0.38);
+        triggerHeadAngle('head_turn_left', isUp ? 0.66 : (g.isHeavy ? 0.56 : 0.38));
       } else if (hb.zone === 'UPPER_ABDOMEN') {
-        triggerHeadAngle('head_down_exhale', g.isHeavy ? 0.72 : 0.48);
+        triggerHeadAngle('head_down_exhale', isUp ? 0.84 : (g.isHeavy ? 0.72 : 0.48));
       } else if (hb.zone === 'STOMACH') {
-        triggerHeadAngle('head_down_gag', g.isHeavy ? 0.62 : 0.42);
+        triggerHeadAngle('head_down_gag', isUp ? 0.78 : (g.isHeavy ? 0.62 : 0.42));
       } else if (hb.zone === 'LIVER_FLANK') {
-        triggerHeadAngle('head_down_shock', g.isHeavy ? 0.52 : 0.36);
+        triggerHeadAngle('head_down_shock', isUp ? 0.68 : (g.isHeavy ? 0.52 : 0.36));
       } else if (hb.zone === 'LOWER_ABDOMEN' || hb.zone === 'SPLEEN_FLANK') {
-        if (g.isHeavy) triggerHeadAngle('head_down_exhale', 0.48);
+        if (isUp || g.isHeavy) triggerHeadAngle('head_down_exhale', isUp ? 0.64 : 0.48);
       }
 
       // Creed Phantom Melee Flesh-Lodge Dwell: glove embeds & pauses inside soft tissue before pullback!
@@ -1675,16 +1714,16 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     opp.breath = Math.max(0, opp.breath - breathDmg);
     opp.balance = Math.max(0, opp.balance - balDmg);
     opp.stun = Math.min(100, opp.stun + stunDmg);
-    if (guardDmg > 0) opp.guard = Math.max(0, opp.guard - guardDmg);
+    if (guardDmg > 0) opp.guard = Math.max(0, opp.guard - guardDmg * (g.punchType === 'uppercut' ? 1.45 : 1.0));
 
     if (z.isGuard) {
       playPunch(0.10, 120, 75, 0.25, 0.22);
       hs.trigger(g.isHeavy ? 'guard_heavy' : 'guard_light');
       shake = Math.max(shake, g.isHeavy ? 5.5 : 2.5);
-      spawnSpark(gx, gy, '#73c7ff', 0.75);
-      spawnCallout(callout, gx, gy - 26, '#8cd4ff', false);
-      setPose(z.pose, 22);
-      if (opp.state === 'IDLE') { opp.state = 'HITSTUN'; opp.stateTimer = 0.16; }
+      spawnSpark(gx, gy, '#73c7ff', g.punchType === 'uppercut' ? 1.15 : 0.75);
+      spawnCallout(callout, gx, gy - 26, '#8cd4ff', g.punchType === 'uppercut');
+      setPose(g.punchType === 'uppercut' ? 'uppercut_guard_split' : z.pose, 22);
+      if (opp.state === 'IDLE') { opp.state = 'HITSTUN'; opp.stateTimer = g.punchType === 'uppercut' ? 0.28 : 0.16; }
       // SNES Punch-Out!! Guard-Punish: hitting her closed guard 2x triggers a fast Counter Jab!
       if (aiMode !== 'free' && opp.guardBroken <= 0 && opp.dizzy <= 0 && shadowRag.willpower >= 28) {
         opp.snesGuardHits = (opp.snesGuardHits || 0) + 1;
@@ -1727,8 +1766,15 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
         spawnSpark(gx, gy, z.color, g.isHeavy ? 1.15 : 0.85); spawnSweat(gx, gy, g.isHeavy ? 12 : 6);
         spawnCallout(callout, gx, gy - 26, z.color, g.isHeavy);
       }
-      opp.state = 'HITSTUN'; opp.stateTimer = g.isHeavy ? 0.62 : 0.38;
-      setPose(z.pose, 22);
+      opp.state = 'HITSTUN'; opp.stateTimer = g.punchType === 'uppercut' ? 0.72 : (g.isHeavy ? 0.62 : 0.38);
+      let reactPose = z.pose;
+      if (g.punchType === 'uppercut') {
+        if (hb.zone === 'CHIN' || hb.zone === 'FACE_CENTER') reactPose = 'uppercut_chin';
+        else if (hb.zone === 'UPPER_ABDOMEN') reactPose = 'uppercut_solar';
+        else if (hb.zone === 'STOMACH') reactPose = 'stomach_cramp';
+        else if (hb.zone === 'LOWER_ABDOMEN') reactPose = 'uppercut_gut';
+      }
+      setPose(reactPose, 22);
       // Physiologically deep multi-beat expression routing (Zone + Intensity + Breath + Willpower!)
       const highWill = shadowRag.willpower >= 55 && opp.lucidity >= 55;
       opp.exhaleBeatTimer = 0; opp.exhaleNextFace = '';
@@ -2815,29 +2861,55 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
 
     drawHUD();
 
-    // Live Tap/Drag Swipe Arc Preview + Precision Landing Reticle
+    // Live Press-Lock Charge Ring (>0.2s = Uppercut!) + Horizontal Drag Hook Preview
     const mx = player.mouseX, my = player.mouseY;
     if (player.leftDown) {
-      const sdx = mx - player.dragStartX, sdy = my - player.dragStartY;
+      const sx = player.dragStartX, sy = player.dragStartY;
+      const sdx = mx - sx, sdy = my - sy;
       const sdist = Math.hypot(sdx, sdy);
-      if (sdist >= 22) {
-        const gPrev = classifyGesture(player.dragStartX, player.dragStartY, mx, my, Math.max(0.08, player.leftHold));
-        const col = gPrev.punchType === 'uppercut' ? '#ffb833' : (gPrev.punchType === 'hook_left' ? '#ff5277' : '#40d9ff');
-        const label = gPrev.punchType === 'uppercut' ? (my < 370 ? 'HEAD UPPERCUT ↑' : 'BODY UPPERCUT ↑')
-                    : (gPrev.punchType === 'hook_left' ? 'LEFT HOOK →' : 'RIGHT HOOK ←');
-        hud.save();
+      const isHorizDrag = sdist >= 44 && Math.abs(sdx) > Math.abs(sdy) * 1.15;
+      hud.save();
+      if (isHorizDrag) {
+        const gPrev = classifyGesture(sx, sy, mx, my, Math.max(0.08, player.leftHold));
+        const col = gPrev.punchType === 'hook_left' ? '#ff5277' : '#40d9ff';
+        const label = gPrev.punchType === 'hook_left' ? 'LEFT HOOK →' : 'RIGHT HOOK ←';
         hud.strokeStyle = col; hud.lineWidth = gPrev.isHeavy ? 5 : 3; hud.lineCap = 'round';
         hud.globalAlpha = 0.85;
         hud.beginPath();
-        hud.moveTo(player.dragStartX, player.dragStartY);
-        const midX = (player.dragStartX + mx) * 0.5 - sdy * 0.14;
-        const midY = (player.dragStartY + my) * 0.5 + sdx * 0.14;
+        hud.moveTo(sx, sy);
+        const midX = (sx + mx) * 0.5 - sdy * 0.14;
+        const midY = (sy + my) * 0.5 + sdx * 0.14;
         hud.quadraticCurveTo(midX, midY, mx, my);
         hud.stroke();
         hud.font = 'bold 14px sans-serif'; hud.textAlign = 'center'; hud.fillStyle = col;
-        hud.fillText(label + (gPrev.isHeavy ? ' (重拳)' : ''), mx, my - 26);
-        hud.restore();
+        hud.fillText(label + (gPrev.isHeavy ? ' (重拳)' : ''), sx, sy - 30);
+      } else {
+        const hold = player.leftHold;
+        const isUp = hold >= 0.20;
+        const chT = isUp ? Math.min(1, (hold - 0.20) / 0.55) : Math.min(1, hold / 0.20);
+        const ringCol = !isUp ? '#66e0ff' : (chT > 0.85 ? '#ff3d59' : '#ffb833');
+        const ringR = isUp ? (24 + chT * 9) : 20;
+        // Locked target ring at press-down point (sx, sy)
+        hud.strokeStyle = 'rgba(255,255,255,0.22)'; hud.lineWidth = 4;
+        hud.beginPath(); hud.arc(sx, sy, ringR, 0, Math.PI * 2); hud.stroke();
+        hud.strokeStyle = ringCol; hud.lineWidth = isUp ? 5 : 3.5; hud.lineCap = 'round';
+        hud.beginPath();
+        hud.arc(sx, sy, ringR, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * chT);
+        hud.stroke();
+        if (isUp) {
+          // Upward digging arrow icon indicating Uppercut!
+          hud.strokeStyle = ringCol; hud.lineWidth = 3;
+          hud.beginPath();
+          hud.moveTo(sx, sy + 10); hud.lineTo(sx, sy - 10);
+          hud.moveTo(sx - 7, sy - 3); hud.lineTo(sx, sy - 10); hud.lineTo(sx + 7, sy - 3);
+          hud.stroke();
+        }
+        const powPct = Math.round((isUp ? (1.08 + chT * 0.57) : (0.72 + chT * 0.18)) * 100);
+        const lbl = isUp ? (chT > 0.85 ? `MAX 下勾拳 ↑ (${powPct}%)` : `下勾拳 UPPERCUT ↑ (${powPct}%)`) : `刺拳 JAB (${hold.toFixed(2)}s)`;
+        hud.font = 'bold 13px sans-serif'; hud.textAlign = 'center'; hud.fillStyle = ringCol;
+        hud.fillText(lbl, sx, sy - ringR - 10);
       }
+      hud.restore();
     }
     const isG = hoveredHB ? ZONES[hoveredHB.zone].isGuard : false;
     const rCol = isG ? '#66b8ff' : hoveredHB ? '#ff5973' : 'rgba(255,255,255,0.7)';

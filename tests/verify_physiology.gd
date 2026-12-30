@@ -189,7 +189,9 @@ func _process(_delta: float) -> bool:
 
 	# 12. Tap/Drag Directional Punches (Jab / Uppercut / Hook), Synergy & Parametric Glove/Body Scaling!
 	var g_tap := CombatSpecs.classify_gesture(Vector2(640, 420), Vector2(652, 412), 0.08)
-	_assert_true(g_tap["punch_type"] == "jab" and not bool(g_tap["is_heavy"]), "Short tap (<36px) classifies as fast Jab")
+	_assert_true(g_tap["punch_type"] == "jab" and not bool(g_tap["is_heavy"]) and g_tap["target"] == Vector2(640, 420), "Short tap (<0.20s) classifies as fast Jab locked on press-down point")
+	var g_hold_up := CombatSpecs.classify_gesture(Vector2(640, 480), Vector2(646, 484), 0.35)
+	_assert_true(g_hold_up["punch_type"] == "uppercut" and bool(g_hold_up["is_heavy"]) and g_hold_up["target"] == Vector2(640, 480) and float(g_hold_up["power"]) > 1.15, "Hold >=0.20s classifies as Charged Uppercut locked on press-down point (pow=%.2f)" % float(g_hold_up["power"]))
 	var g_up := CombatSpecs.classify_gesture(Vector2(640, 560), Vector2(640, 380), 0.14)
 	_assert_true(g_up["punch_type"] == "uppercut" and bool(g_up["is_heavy"]) and g_up["target"] == Vector2(640, 380), "Down-to-up drag classifies as Heavy Uppercut targeting release point")
 	var g_hl := CombatSpecs.classify_gesture(Vector2(420, 470), Vector2(580, 465), 0.15)
