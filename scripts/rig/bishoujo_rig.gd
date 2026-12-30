@@ -45,11 +45,13 @@ const BODY_UV_ZONES: Dictionary = {
 	BodyZone.ZoneId.CHEST_STERNUM:  { "uv": Vector2(388.0/864.0, 608.0/1152.0), "r": Vector2(37.0, 30.0), "prio": 50 },
 	BodyZone.ZoneId.CHEST_SOFT_R:   { "uv": Vector2(326.0/864.0, 680.0/1152.0), "r": Vector2(35.0, 33.0), "prio": 51 },
 	BodyZone.ZoneId.CHEST_SOFT_L:   { "uv": Vector2(458.0/864.0, 688.0/1152.0), "r": Vector2(35.0, 33.0), "prio": 51 },
-	BodyZone.ZoneId.UPPER_ABDOMEN:  { "uv": Vector2(430.0/864.0, 818.0/1152.0), "r": Vector2(40.0, 28.0), "prio": 47 },
-	BodyZone.ZoneId.STOMACH:        { "uv": Vector2(494.0/864.0, 845.0/1152.0), "r": Vector2(36.0, 30.0), "prio": 49 },
-	BodyZone.ZoneId.LOWER_ABDOMEN:  { "uv": Vector2(434.0/864.0, 932.0/1152.0), "r": Vector2(48.0, 32.0), "prio": 44 },
-	BodyZone.ZoneId.LIVER_FLANK:    { "uv": Vector2(336.0/864.0, 875.0/1152.0), "r": Vector2(34.0, 48.0), "prio": 48 },
-	BodyZone.ZoneId.SPLEEN_FLANK:   { "uv": Vector2(546.0/864.0, 886.0/1152.0), "r": Vector2(30.0, 44.0), "prio": 48 },
+	BodyZone.ZoneId.UPPER_ABDOMEN:  { "uv": Vector2(426.0/864.0, 796.0/1152.0), "r": Vector2(35.0, 24.0), "prio": 49 },
+	BodyZone.ZoneId.NAVEL_CENTER:   { "uv": Vector2(432.0/864.0, 864.0/1152.0), "r": Vector2(36.0, 25.0), "prio": 50 },
+	BodyZone.ZoneId.STOMACH:        { "uv": Vector2(498.0/864.0, 830.0/1152.0), "r": Vector2(31.0, 26.0), "prio": 50 },
+	BodyZone.ZoneId.LOWER_ABDOMEN:  { "uv": Vector2(432.0/864.0, 938.0/1152.0), "r": Vector2(39.0, 28.0), "prio": 46 },
+	BodyZone.ZoneId.LIVER_FLANK:    { "uv": Vector2(340.0/864.0, 858.0/1152.0), "r": Vector2(31.0, 40.0), "prio": 49 },
+	BodyZone.ZoneId.SPLEEN_FLANK:   { "uv": Vector2(544.0/864.0, 860.0/1152.0), "r": Vector2(28.0, 35.0), "prio": 49 },
+	BodyZone.ZoneId.OBLIQUE_LOW:    { "uv": Vector2(524.0/864.0, 930.0/1152.0), "r": Vector2(30.0, 32.0), "prio": 48 },
 	BodyZone.ZoneId.SHOULDER_RIGHT: { "uv": Vector2(302.0/864.0, 535.0/1152.0), "r": Vector2(31.0, 35.0), "prio": 66 },
 	BodyZone.ZoneId.SHOULDER_LEFT:  { "uv": Vector2(576.0/864.0, 528.0/1152.0), "r": Vector2(35.0, 36.0), "prio": 66 },
 }
@@ -72,13 +74,17 @@ const NAMED_POSES: Dictionary = {
 	"guard_liver":        { "ar_sh_y": 6.0,  "ar_rot": 0.22, "ar_px": 22.0, "ar_py": 38.0,  "ar_sc": 1.00, "al_rot": -0.10, "al_px": -12.0, "al_py": -16.0, "al_sc": 1.02, "flank_r": 0.18 },
 	"guard_open":         { "ar_rot": -0.34, "ar_px": -36.0, "ar_py": 8.0,  "ar_sc": 0.95, "al_rot": 0.32, "al_px": 38.0, "al_py": 8.0, "al_sc": 0.96, "head_rot": 0.08 },
 	# === DISTINCT PHYSIOLOGICAL HIT POSES (Guard slackens & opens outward on impact!) ===
-	"solar_plexus":       { "body_y": 0.0, "torso_rot": 0.03, "head_rot": 0.08, "head_dip": 36.0, "ar_sh_y": 8.0, "ar_rot": -0.20, "ar_px": -20.0, "ar_py": 40.0, "ar_sc": 1.09, "al_sh_y": 8.0, "al_rot": 0.20, "al_px": 22.0, "al_py": 38.0, "al_sc": 1.09 },
-	"stomach_wince":      { "body_x": -6.0, "body_y": 0.0, "torso_rot": 0.05, "head_rot": 0.06, "head_dip": 26.0, "ar_sh_y": 7.0, "ar_rot": -0.16, "ar_px": -16.0, "ar_py": 34.0, "ar_sc": 1.06, "al_sh_y": 7.0, "al_rot": 0.18, "al_px": 18.0, "al_py": 34.0, "al_sc": 1.06 },
-	"stomach_cramp":      { "body_x": -10.0, "body_y": 20.0, "torso_rot": 0.09, "head_rot": 0.12, "head_dip": 42.0, "ar_sh_y": 9.0, "ar_rot": -0.24, "ar_px": -22.0, "ar_py": 44.0, "ar_sc": 1.11, "al_sh_y": 9.0, "al_rot": 0.24, "al_px": 24.0, "al_py": 42.0, "al_sc": 1.11 },
-	"lower_gut":          { "body_y": 0.0, "torso_rot": -0.04, "head_rot": -0.06, "head_dip": 24.0, "ar_sh_y": 7.0, "ar_rot": -0.22, "ar_px": -20.0, "ar_py": 34.0, "ar_sc": 1.07, "al_sh_y": 7.0, "al_rot": 0.22, "al_px": 22.0, "al_py": 34.0, "al_sc": 1.07 },
-	"liver_wince":        { "body_x": 8.0, "body_y": 0.0, "torso_rot": -0.05, "head_dip": 22.0, "ar_sh_y": 7.0, "ar_rot": -0.14, "ar_px": -14.0, "ar_py": 32.0, "ar_sc": 1.06, "al_sh_y": 6.0, "al_rot": 0.16, "al_px": 16.0, "al_py": 28.0, "al_sc": 1.06 },
-	"liver_agony":        { "body_x": -18.0, "body_y": 64.0, "torso_rot": -0.14, "head_rot": -0.18, "head_dip": 40.0, "ar_sh_y": 9.0, "ar_rot": -0.18, "ar_px": -14.0, "ar_py": 46.0, "ar_sc": 1.11, "al_sh_y": 9.0, "al_rot": 0.30, "al_px": 28.0, "al_py": 44.0, "al_sc": 1.10 },
-	"spleen_crunch":      { "body_x": -10.0, "body_y": 0.0, "torso_rot": 0.08, "head_rot": 0.10, "head_dip": 26.0, "ar_sh_y": 7.0, "ar_rot": -0.22, "ar_px": -22.0, "ar_py": 34.0, "ar_sc": 1.07, "al_sh_y": 8.0, "al_rot": 0.20, "al_px": 20.0, "al_py": 36.0, "al_sc": 1.07 },
+	"jab_flinch":         { "body_y": 2.0, "torso_rot": 0.02, "head_rot": 0.03, "head_dip": 12.0, "ab_crunch": 0.22, "ar_sh_y": 3.0, "ar_rot": -0.08, "ar_px": -8.0, "ar_py": 14.0, "ar_sc": 1.02, "al_sh_y": 3.0, "al_rot": 0.08, "al_px": 10.0, "al_py": 14.0, "al_sc": 1.02 },
+	"straight_bow":       { "body_y": 4.0, "torso_rot": 0.03, "head_rot": 0.06, "head_dip": 48.0, "ab_crunch": 1.00, "ar_sh_y": 9.0, "ar_rot": -0.26, "ar_px": -24.0, "ar_py": 48.0, "ar_sc": 1.13, "al_sh_y": 9.0, "al_rot": 0.26, "al_px": 26.0, "al_py": 46.0, "al_sc": 1.13 },
+	"hook_crunch_l":      { "body_x": 26.0, "body_y": 6.0, "torso_rot": 0.19, "head_rot": 0.22, "head_dip": 32.0, "ab_crunch": 0.75, "flank_r": 0.85, "ar_sh_y": 8.0, "ar_rot": -0.24, "ar_px": -24.0, "ar_py": 38.0, "ar_sc": 1.09, "al_sh_y": 6.0, "al_rot": 0.30, "al_px": 30.0, "al_py": 34.0, "al_sc": 1.09 },
+	"hook_crunch_r":      { "body_x": -26.0, "body_y": 6.0, "torso_rot": -0.19, "head_rot": -0.22, "head_dip": 32.0, "ab_crunch": 0.75, "flank_l": 0.85, "ar_sh_y": 6.0, "ar_rot": -0.30, "ar_px": -30.0, "ar_py": 34.0, "ar_sc": 1.09, "al_sh_y": 8.0, "al_rot": 0.24, "al_px": 24.0, "al_py": 38.0, "al_sc": 1.09 },
+	"solar_plexus":       { "body_y": 0.0, "torso_rot": 0.03, "head_rot": 0.08, "head_dip": 42.0, "ab_crunch": 0.85, "ar_sh_y": 8.0, "ar_rot": -0.20, "ar_px": -20.0, "ar_py": 42.0, "ar_sc": 1.10, "al_sh_y": 8.0, "al_rot": 0.20, "al_px": 22.0, "al_py": 40.0, "al_sc": 1.10 },
+	"stomach_wince":      { "body_x": -6.0, "body_y": 0.0, "torso_rot": 0.05, "head_rot": 0.06, "head_dip": 34.0, "ab_crunch": 0.75, "ar_sh_y": 7.0, "ar_rot": -0.16, "ar_px": -16.0, "ar_py": 36.0, "ar_sc": 1.08, "al_sh_y": 7.0, "al_rot": 0.18, "al_px": 18.0, "al_py": 36.0, "al_sc": 1.08 },
+	"stomach_cramp":      { "body_x": -10.0, "body_y": 20.0, "torso_rot": 0.09, "head_rot": 0.12, "head_dip": 46.0, "ab_crunch": 0.95, "ar_sh_y": 9.0, "ar_rot": -0.24, "ar_px": -22.0, "ar_py": 46.0, "ar_sc": 1.12, "al_sh_y": 9.0, "al_rot": 0.24, "al_px": 24.0, "al_py": 44.0, "al_sc": 1.12 },
+	"lower_gut":          { "body_y": 0.0, "torso_rot": -0.04, "head_rot": -0.06, "head_dip": 32.0, "ab_crunch": 0.72, "ar_sh_y": 7.0, "ar_rot": -0.22, "ar_px": -20.0, "ar_py": 36.0, "ar_sc": 1.08, "al_sh_y": 7.0, "al_rot": 0.22, "al_px": 22.0, "al_py": 36.0, "al_sc": 1.08 },
+	"liver_wince":        { "body_x": 8.0, "body_y": 0.0, "torso_rot": -0.05, "head_dip": 30.0, "ab_crunch": 0.70, "ar_sh_y": 7.0, "ar_rot": -0.14, "ar_px": -14.0, "ar_py": 34.0, "ar_sc": 1.08, "al_sh_y": 6.0, "al_rot": 0.16, "al_px": 16.0, "al_py": 30.0, "al_sc": 1.08 },
+	"liver_agony":        { "body_x": -18.0, "body_y": 64.0, "torso_rot": -0.14, "head_rot": -0.18, "head_dip": 44.0, "ab_crunch": 0.95, "ar_sh_y": 9.0, "ar_rot": -0.18, "ar_px": -14.0, "ar_py": 48.0, "ar_sc": 1.12, "al_sh_y": 9.0, "al_rot": 0.30, "al_px": 28.0, "al_py": 46.0, "al_sc": 1.11 },
+	"spleen_crunch":      { "body_x": -10.0, "body_y": 0.0, "torso_rot": 0.08, "head_rot": 0.10, "head_dip": 32.0, "ab_crunch": 0.74, "ar_sh_y": 7.0, "ar_rot": -0.22, "ar_px": -22.0, "ar_py": 36.0, "ar_sc": 1.08, "al_sh_y": 8.0, "al_rot": 0.20, "al_px": 20.0, "al_py": 38.0, "al_sc": 1.08 },
 	"chin_whip":          { "body_y": -8.0, "torso_rot": 0.10, "head_rot": 0.26, "head_dip": -20.0, "ar_sh_y": 4.0, "ar_rot": -0.28, "ar_px": -30.0, "ar_py": 22.0, "ar_sc": 0.95, "al_sh_y": 4.0, "al_rot": 0.28, "al_px": 30.0, "al_py": 22.0, "al_sc": 0.95 },
 	"nose_snap":          { "body_y": -5.0, "torso_rot": -0.04, "head_rot": -0.09, "head_dip": -18.0, "ar_sh_y": 3.0, "ar_rot": -0.22, "ar_px": -26.0, "ar_py": 18.0, "ar_sc": 0.96, "al_sh_y": 3.0, "al_rot": 0.22, "al_px": 26.0, "al_py": 18.0, "al_sc": 0.96 },
 	"temple_left":        { "body_x": -34.0, "body_y": 16.0, "torso_rot": -0.14, "head_rot": -0.24, "ar_sh_y": 5.0, "ar_rot": -0.26, "ar_px": -30.0, "ar_py": 26.0, "ar_sc": 0.95, "al_sh_y": 5.0, "al_rot": 0.22, "al_px": 24.0, "al_py": 24.0, "al_sc": 0.96 },
@@ -88,9 +94,9 @@ const NAMED_POSES: Dictionary = {
 	"chest_wince_l":      { "body_x": -12.0, "body_y": 4.0, "torso_rot": 0.09,  "head_rot": 0.06,  "head_dip": 8.0, "ar_sh_y": 3.0, "ar_rot": 0.10, "ar_px": 12.0, "ar_py": 16.0, "ar_sc": 0.96, "al_sh_y": 4.0, "al_rot": -0.16, "al_px": -16.0, "al_py": 22.0, "al_sc": 0.96 },
 	"guard_right":        { "ar_sh_x": -4.0, "ar_rot": -0.12, "ar_px": -14.0, "ar_sc": 0.94, "torso_rot": 0.03 },
 	"guard_left":         { "al_sh_x": 4.0,  "al_rot": 0.12,  "al_px": 14.0,  "al_sc": 0.94, "torso_rot": -0.03 },
-	"uppercut_chin":      { "body_y": -20.0, "torso_rot": 0.12, "head_rot": 0.22, "head_dip": -24.0, "ar_sh_y": -4.0, "ar_rot": -0.36, "ar_px": -38.0, "ar_py": 20.0, "ar_sc": 0.94, "al_sh_y": -4.0, "al_rot": 0.36, "al_px": 38.0, "al_py": 20.0, "al_sc": 0.94 },
-	"uppercut_solar":     { "body_y": -8.0,  "torso_rot": 0.05, "head_rot": 0.08, "head_dip": 40.0, "ar_sh_y": 9.0, "ar_rot": -0.28, "ar_px": -30.0, "ar_py": 46.0, "ar_sc": 1.10, "al_sh_y": 9.0, "al_rot": 0.28, "al_px": 30.0, "al_py": 44.0, "al_sc": 1.10 },
-	"uppercut_gut":       { "body_y": -10.0, "torso_rot": -0.06, "head_rot": -0.06, "head_dip": 28.0, "ar_sh_y": 8.0, "ar_rot": -0.26, "ar_px": -28.0, "ar_py": 40.0, "ar_sc": 1.08, "al_sh_y": 8.0, "al_rot": 0.26, "al_px": 30.0, "al_py": 40.0, "al_sc": 1.08 },
+	"uppercut_chin":      { "body_y": -24.0, "torso_rot": 0.12, "head_rot": 0.22, "head_dip": -24.0, "ar_sh_y": -4.0, "ar_rot": -0.36, "ar_px": -38.0, "ar_py": 20.0, "ar_sc": 0.94, "al_sh_y": -4.0, "al_rot": 0.36, "al_px": 38.0, "al_py": 20.0, "al_sc": 0.94 },
+	"uppercut_solar":     { "body_y": -26.0, "torso_rot": 0.05, "head_rot": 0.08, "head_dip": 44.0, "ab_crunch": 0.90, "ar_sh_y": -2.0, "ar_rot": -0.34, "ar_px": -36.0, "ar_py": -12.0, "ar_sc": 1.10, "al_sh_y": -2.0, "al_rot": 0.34, "al_px": 36.0, "al_py": -12.0, "al_sc": 1.10 },
+	"uppercut_gut":       { "body_y": -26.0, "torso_rot": -0.06, "head_rot": -0.06, "head_dip": 38.0, "ab_crunch": 0.85, "ar_sh_y": -2.0, "ar_rot": -0.34, "ar_px": -36.0, "ar_py": -10.0, "ar_sc": 1.09, "al_sh_y": -2.0, "al_rot": 0.34, "al_px": 36.0, "al_py": -10.0, "al_sc": 1.09 },
 	"uppercut_guard_split":{ "body_y": -8.0, "torso_rot": 0.02, "ar_sh_y": -6.0, "ar_rot": -0.38, "ar_px": -40.0, "ar_py": -14.0, "ar_sc": 0.95, "al_sh_y": -6.0, "al_rot": 0.38, "al_px": 40.0, "al_py": -14.0, "al_sc": 0.95 },
 	"ko_down":            { "body_y": 195.0, "torso_rot": 0.22, "head_rot": 0.28, "ar_rot": -0.36, "ar_px": -28.0, "ar_py": 32.0, "al_rot": 0.36, "al_px": 28.0, "al_py": 32.0 },
 	# === TELEGRAPH & STRIKE POSES (Shoulder welded, glove thrusts forward via foreshortening!) ===
@@ -170,8 +176,8 @@ func trigger_zone_impact(zone_id: int, global_hit_pos: Vector2 = Vector2.ZERO, i
 	elif zone_id in [BodyZone.ZoneId.GUARD_LEFT, BodyZone.ZoneId.SHOULDER_LEFT]:
 		arm_l.trigger_impact()
 	else:
-		var is_flank := zone_id in [BodyZone.ZoneId.LIVER_FLANK, BodyZone.ZoneId.SPLEEN_FLANK]
-		var is_ab := zone_id in [BodyZone.ZoneId.UPPER_ABDOMEN, BodyZone.ZoneId.STOMACH, BodyZone.ZoneId.LOWER_ABDOMEN] or is_flank
+		var is_flank := zone_id in [BodyZone.ZoneId.LIVER_FLANK, BodyZone.ZoneId.SPLEEN_FLANK, BodyZone.ZoneId.OBLIQUE_LOW]
+		var is_ab := zone_id in [BodyZone.ZoneId.UPPER_ABDOMEN, BodyZone.ZoneId.NAVEL_CENTER, BodyZone.ZoneId.STOMACH, BodyZone.ZoneId.LOWER_ABDOMEN] or is_flank
 		var soft := 1.25 if is_flank else (1.15 if is_ab else 0.55)
 		torso.apply_dent(impact_pos, is_heavy, punch_dir, soft)
 		# Rule 5: Queue Phase-2 muscular contraction after 0.07s inertial hold!
@@ -181,6 +187,10 @@ func trigger_zone_impact(zone_id: int, global_hit_pos: Vector2 = Vector2.ZERO, i
 				torso.trigger_ab_manga_anim("solar", is_heavy, false)
 				torso.trigger_head_angle("", 0.0)
 				torso.queue_abdominal_contraction(0.92 * p_mult, 0.15 * p_mult, 0.15 * p_mult, 0.85 * p_mult, 0.18 * p_mult, 0.07, 0.48)
+			BodyZone.ZoneId.NAVEL_CENTER:
+				torso.trigger_ab_manga_anim("navel", is_heavy, false)
+				torso.trigger_head_angle("", 0.0)
+				torso.queue_abdominal_contraction(1.02 * p_mult, 0.22 * p_mult, 0.22 * p_mult, 0.96 * p_mult, 0.52 * p_mult, 0.07, 0.54)
 			BodyZone.ZoneId.STOMACH:
 				torso.trigger_ab_manga_anim("stomach", is_heavy, false)
 				torso.trigger_head_angle("", 0.0)
@@ -194,9 +204,13 @@ func trigger_zone_impact(zone_id: int, global_hit_pos: Vector2 = Vector2.ZERO, i
 				torso.trigger_head_angle("", 0.0)
 				torso.queue_abdominal_contraction(0.18 * p_mult, 0.62 * p_mult, 0.0, 0.25 * p_mult, 0.20 * p_mult, 0.07, 0.36)
 			BodyZone.ZoneId.SPLEEN_FLANK:
-				torso.trigger_ab_manga_anim("stomach", is_heavy, false)
+				torso.trigger_ab_manga_anim("spleen", is_heavy, false)
 				torso.trigger_head_angle("", 0.0)
 				torso.queue_abdominal_contraction(0.18 * p_mult, 0.0, 0.85 * p_mult, 0.22 * p_mult, 0.18 * p_mult, 0.07, 0.46)
+			BodyZone.ZoneId.OBLIQUE_LOW:
+				torso.trigger_ab_manga_anim("oblique", is_heavy, false)
+				torso.trigger_head_angle("", 0.0)
+				torso.queue_abdominal_contraction(0.30 * p_mult, 0.0, 0.82 * p_mult, 0.20 * p_mult, 0.72 * p_mult, 0.07, 0.48)
 			BodyZone.ZoneId.CHEST_STERNUM:
 				torso.trigger_chest_anim("chest_sternum", 0.56 if is_heavy else 0.38, 0.0)
 				if is_heavy:

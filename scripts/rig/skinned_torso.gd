@@ -97,6 +97,12 @@ func _load_textures() -> void:
 		for f in ["f1", "f2"]:
 			var k := "%s_%s" % [z, f]
 			ab_textures[k] = load("res://assets/sprites/sakura_torso_%s.png" % k)
+	ab_textures["navel_f1"] = ab_textures.get("solar_f1")
+	ab_textures["navel_f2"] = load("res://assets/sprites/sakura_torso_navel_f2.png")
+	ab_textures["spleen_f1"] = ab_textures.get("stomach_f1")
+	ab_textures["spleen_f2"] = load("res://assets/sprites/sakura_torso_spleen_f2.png")
+	ab_textures["oblique_f1"] = ab_textures.get("lower_f1")
+	ab_textures["oblique_f2"] = load("res://assets/sprites/sakura_torso_oblique_f2.png")
 	for ck in ["sternum", "chest_r", "chest_l"]:
 		ab_textures[ck] = load("res://assets/sprites/sakura_torso_%s.png" % ck)
 	for hk in ["head_up", "head_turn_left", "head_turn_right"]:
@@ -336,6 +342,12 @@ func deform_uv_to_local(u: float, v: float) -> Vector2:
 	else:
 		var w_head_rigid := 1.0 - smoothstep(0.445, 0.505, v)
 		var w_chest_only := 1.0 - w_head_rigid
+		var is_ab_bow := ab_anim_zone != "" and ab_anim_zone not in ["sternum", "chest_r", "chest_l"]
+		var bow_amt := clampf((ab_anim_blend * (1.0 if ab_anim_frame == "f2" else 0.42)) if is_ab_bow else maxf(0.0, rib_drop / 48.0), 0.0, 1.15)
+		var u_scale := 1.0 + bow_amt * 0.115
+		var rib_cy := (0.56 - 0.5) * BODY_H
+		x *= u_scale
+		y = rib_cy + (y - rib_cy) * u_scale + bow_amt * 18.0 * w_head_rigid
 		if v > 0.47:
 			var bw := sin(clampf((v - 0.47) / maxf(rib_edge_v - 0.47, 0.05), 0.0, 1.0) * PI) * w_chest_only
 			x *= (1.0 + (breath_exp - 0.5) * 0.032 * bw)
