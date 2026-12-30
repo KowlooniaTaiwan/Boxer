@@ -12,6 +12,10 @@ enum Mood {
 	LIVER_AGONY,
 	DIZZY,
 	KO,
+	AB_GRIT,
+	AB_GASP,
+	AB_NAUSEA,
+	AB_SHOCK,
 }
 
 var mood: Mood = Mood.CONFIDENT:

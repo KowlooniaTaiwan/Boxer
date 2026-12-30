@@ -108,12 +108,18 @@ func set_pose(pose_name: String, blend_speed: float = 13.0) -> void:
 
 func set_expression(expr: BishoujoFace.Mood) -> void:
 	match expr:
-		BishoujoFace.Mood.WINDED:
-			_face_key = "winded"; _target_face_blend = 1.0
+		BishoujoFace.Mood.AB_GRIT:
+			_face_key = "ab_grit"; _target_face_blend = 1.0
+		BishoujoFace.Mood.AB_GASP, BishoujoFace.Mood.WINDED:
+			_face_key = "ab_gasp"; _target_face_blend = 1.0
+		BishoujoFace.Mood.AB_NAUSEA:
+			_face_key = "ab_nausea"; _target_face_blend = 1.0
+		BishoujoFace.Mood.AB_SHOCK, BishoujoFace.Mood.LIVER_AGONY:
+			_face_key = "ab_shock"; _target_face_blend = 1.0
 		BishoujoFace.Mood.TEARY:
 			_face_key = "teary"; _target_face_blend = 1.0
-		BishoujoFace.Mood.LIVER_AGONY, BishoujoFace.Mood.GRIMACE:
-			_face_key = "agony"; _target_face_blend = 1.0
+		BishoujoFace.Mood.GRIMACE:
+			_face_key = "ab_grit"; _target_face_blend = 1.0
 		BishoujoFace.Mood.DIZZY, BishoujoFace.Mood.KO:
 			_face_key = "dizzy"; _target_face_blend = 1.0
 		_:

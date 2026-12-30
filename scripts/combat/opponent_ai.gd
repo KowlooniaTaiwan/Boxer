@@ -277,17 +277,20 @@ func receive_click_hit(global_click_pos: Vector2, is_heavy: bool) -> Dictionary:
 	return res
 
 func _apply_hit_expression(zone_id: int) -> void:
+	var high_will: bool = (rig.shadow_ragdoll == null or rig.shadow_ragdoll.willpower >= 55.0) and physiology.lucidity >= 55.0
 	match zone_id:
 		BodyZone.ZoneId.UPPER_ABDOMEN:
-			rig.set_expression(BishoujoFace.Mood.WINDED)
+			rig.set_expression(BishoujoFace.Mood.AB_GRIT if (high_will and physiology.breath > 38.0) else BishoujoFace.Mood.AB_GASP)
+		BodyZone.ZoneId.STOMACH, BodyZone.ZoneId.LOWER_ABDOMEN:
+			rig.set_expression(BishoujoFace.Mood.AB_GRIT if (high_will and physiology.nausea_timer <= 0.0) else BishoujoFace.Mood.AB_NAUSEA)
+		BodyZone.ZoneId.LIVER_FLANK, BodyZone.ZoneId.SPLEEN_FLANK:
+			rig.set_expression(BishoujoFace.Mood.AB_GRIT if high_will else BishoujoFace.Mood.AB_SHOCK)
 		BodyZone.ZoneId.FACE_CENTER:
 			rig.set_expression(BishoujoFace.Mood.TEARY)
 		BodyZone.ZoneId.CHIN, BodyZone.ZoneId.TEMPLE_LEFT, BodyZone.ZoneId.TEMPLE_RIGHT:
 			rig.set_expression(BishoujoFace.Mood.DIZZY)
-		BodyZone.ZoneId.LIVER_FLANK:
-			rig.set_expression(BishoujoFace.Mood.GRIMACE)
 		_:
-			rig.set_expression(BishoujoFace.Mood.GRIMACE)
+			rig.set_expression(BishoujoFace.Mood.AB_GRIT)
 
 func _apply_reflexive_guard_shift(shift: String) -> void:
 	match shift:

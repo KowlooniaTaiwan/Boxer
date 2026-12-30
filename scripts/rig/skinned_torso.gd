@@ -58,6 +58,10 @@ func _load_textures() -> void:
 	face_textures["teary"] = load("res://assets/sprites/sakura_face_teary.png")
 	face_textures["agony"] = load("res://assets/sprites/sakura_face_agony.png")
 	face_textures["dizzy"] = load("res://assets/sprites/sakura_face_dizzy.png")
+	face_textures["ab_grit"] = load("res://assets/sprites/sakura_face_ab_grit.png")
+	face_textures["ab_gasp"] = load("res://assets/sprites/sakura_face_ab_gasp.png")
+	face_textures["ab_nausea"] = load("res://assets/sprites/sakura_face_ab_nausea.png")
+	face_textures["ab_shock"] = load("res://assets/sprites/sakura_face_ab_shock.png")
 
 func _build_mesh() -> void:
 	mesh_poly = Polygon2D.new()
