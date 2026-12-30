@@ -340,10 +340,12 @@ func deform_uv_to_local(u: float, v: float) -> Vector2:
 			y -= breath_exp * 4.5 * bw
 
 		var rib_center_y := (0.57 - 0.5) * BODY_H
-		var persp_x := 1.0 + rib_pitch * (0.042 * w_chest_only + 0.032 * w_head_rigid)
-		var persp_y := 1.0 + rib_pitch * (-0.048 * w_chest_only + 0.032 * w_head_rigid)
+		var lean := clampf(rib_pitch * 1.15, -0.22, 1.15)
+		var persp_x := 1.0 + lean * (0.135 * w_chest_only + 0.165 * w_head_rigid)
+		var persp_y := 1.0 + lean * (-0.065 * w_chest_only + 0.165 * w_head_rigid)
+		var head_fwd_drop := maxf(0.0, lean) * 24.0 * w_head_rigid
 		x *= persp_x
-		y = rib_center_y + (y - rib_center_y) * persp_y + rib_drop
+		y = rib_center_y + (y - rib_center_y) * persp_y + rib_drop + head_fwd_drop
 
 		var head_swap_active := head_angle_blend if head_angle_name != "" else 0.0
 		var hair_keep := 1.0 - head_swap_active * 0.78
@@ -367,10 +369,11 @@ func deform_uv_to_local(u: float, v: float) -> Vector2:
 		if head_w > 0.001:
 			var nx := (0.48 - 0.5) * BODY_W
 			var ny := (0.465 - 0.5) * BODY_H + rib_drop
-			var proc_head_keep := 1.0 - head_swap_active * 0.82
-			var rel_h := Vector2(x - nx, y - ny).rotated(head_rot * proc_head_keep * head_w)
+			var proc_head_rot_keep := 1.0 - head_swap_active * 0.82
+			var proc_head_dip_keep := 1.0 - head_swap_active * 0.15
+			var rel_h := Vector2(x - nx, y - ny).rotated(head_rot * proc_head_rot_keep * head_w)
 			x = nx + rel_h.x
-			y = ny + rel_h.y + head_dip * proc_head_keep * head_w
+			y = ny + rel_h.y + head_dip * proc_head_dip_keep * head_w
 
 		var rel_r := Vector2(x - lumbar_pivot.x, y - lumbar_pivot.y).rotated(rib_roll)
 		x = lumbar_pivot.x + rel_r.x
