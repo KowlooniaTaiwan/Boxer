@@ -472,7 +472,59 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
 
   let liveHitboxes = []; // Computed each frame from deformed UV anchors & arm transforms!
   let hoveredHB = null, sparks = [], sweat = [], callouts = [];
-  let combo = 0, comboTimer = 0, hitstop = 0, shake = 0, zoomPulse = 0, zoomFx = 640, zoomFy = 480, tNow = 0, overlayMsg = '';
+  let combo = 0, comboTimer = 0, shake = 0, zoomPulse = 0, zoomFx = 640, zoomFy = 480, tNow = 0, overlayMsg = '';
+
+  // --- Selective Sakuga Hitstop Controller (Tiered Freeze, Time-Scale Ramp, Tremor, Impact Frame & 0.14s Input Buffer) ---
+  const HS_TIERS = {
+    guard_light: { freeze: 0.020, rampFrom: 1.00, rampDur: 0.00, tremor: 2.0, flash: 0.000, col: '#8cd9ff' },
+    guard_heavy: { freeze: 0.040, rampFrom: 1.00, rampDur: 0.00, tremor: 3.8, flash: 0.000, col: '#8cd9ff' },
+    light:       { freeze: 0.028, rampFrom: 1.00, rampDur: 0.00, tremor: 3.0, flash: 0.000, col: '#ffebb3' },
+    heavy_head:  { freeze: 0.072, rampFrom: 0.40, rampDur: 0.10, tremor: 5.5, flash: 0.000, col: '#ff8cb3' },
+    heavy_body:  { freeze: 0.088, rampFrom: 0.32, rampDur: 0.13, tremor: 6.5, flash: 0.000, col: '#ffb840' },
+    liver_hit:   { freeze: 0.035, rampFrom: 1.00, rampDur: 0.00, tremor: 3.5, flash: 0.000, col: '#ff4048' },
+    liver_erupt: { freeze: 0.130, rampFrom: 0.20, rampDur: 0.22, tremor: 8.8, flash: 0.034, col: '#ff2e3d' },
+    counter:     { freeze: 0.110, rampFrom: 0.22, rampDur: 0.18, tremor: 7.5, flash: 0.028, col: '#ffe640' },
+    ko:          { freeze: 0.160, rampFrom: 0.14, rampDur: 0.35, tremor: 9.2, flash: 0.038, col: '#fff5d9' },
+  };
+  const hs = {
+    freeze: 0, freezeDur: 0, ramp: 0, rampDur: 0, rampFrom: 1,
+    tremor: 0, phase: 0, flash: 0, flashDur: 0, flashCol: '#ffe640',
+    bufPunch: null, bufTtl: 0,
+    reset() { this.freeze=0; this.freezeDur=0; this.ramp=0; this.rampDur=0; this.rampFrom=1; this.tremor=0; this.flash=0; this.flashDur=0; this.bufPunch=null; this.bufTtl=0; },
+    trigger(name) {
+      const c = HS_TIERS[name] || HS_TIERS.light;
+      if (c.freeze >= this.freeze) {
+        this.freeze = c.freeze; this.freezeDur = c.freeze;
+        this.rampFrom = c.rampFrom; this.rampDur = c.rampDur; this.ramp = c.rampDur;
+        this.tremor = c.tremor;
+        if (c.flash > 0) { this.flash = c.flash; this.flashDur = c.flash; this.flashCol = c.col; }
+      }
+    },
+    isFrozen() { return this.freeze > 0; },
+    worldScale() {
+      if (this.freeze > 0) return 0;
+      if (this.ramp > 0 && this.rampDur > 0) {
+        const u = 1 - Math.max(0, Math.min(1, this.ramp / this.rampDur));
+        return this.rampFrom + (1 - this.rampFrom) * (u * u);
+      }
+      return 1;
+    },
+    vfxScale() { return this.freeze > 0 ? 0.18 : 0.5 + 0.5 * this.worldScale(); },
+    tremorXY() {
+      if (this.freeze <= 0 || this.freezeDur <= 0 || this.tremor <= 0) return [0, 0];
+      const amp = this.tremor * (this.freeze / this.freezeDur);
+      return [Math.sin(this.phase * 95) * amp, Math.cos(this.phase * 118) * amp * 0.55];
+    },
+    flashAlpha() { return (this.flash > 0 && this.flashDur > 0) ? (this.flash / this.flashDur) : 0; },
+    buffer(x, y, heavy) { this.bufPunch = { x, y, heavy }; this.bufTtl = 0.14; },
+    step(realDt) {
+      this.phase += realDt;
+      if (this.flash > 0) this.flash = Math.max(0, this.flash - realDt);
+      if (this.freeze > 0) this.freeze = Math.max(0, this.freeze - realDt);
+      else if (this.ramp > 0) this.ramp = Math.max(0, this.ramp - realDt);
+      if (this.bufPunch) { this.bufTtl -= realDt; if (this.bufTtl <= 0) this.bufPunch = null; }
+    }
+  };
 
   function setPose(name, speed = 13) {
     opp.targetPose = { ...BASE_POSE, ...(POSES[name] || {}) };
@@ -495,7 +547,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
     setPose('idle_balanced', 18);
     Object.assign(player, { hp: 100, stamina: 100, isKO: false, defState: 'NEUTRAL', defTimer: 0, punchActive: false, hurtFlash: 0 });
     sparks = []; sweat = []; callouts = [];
-    combo = 0; comboTimer = 0; hitstop = 0; shake = 0; overlayMsg = '';
+    combo = 0; comboTimer = 0; hs.reset(); shake = 0; zoomPulse = 0; overlayMsg = '';
   }
 
   function spawnCallout(text, x, y, color, big = false) {
@@ -632,7 +684,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
   function screenToBodyUV(gx, gy) {
     // Inverse-map screen pixel to approximate body UV for exact click dent placement
     const swayX = opp.isKO ? 0 : Math.cos(tNow * 3.1) * 9.0;
-    const bobY = opp.isKO ? 0 : Math.sin(tNow * 6.2) * 5.5;
+    const bobY = (opp.isKO ? 0 : Math.sin(tNow * 6.2) * 5.5) + hs.tremorXY()[1];
     const u = (gx - opp.pose.bodyX - swayX - BODY_BASE_X) / BODY_W;
     const v = (gy - opp.pose.bodyY - bobY - BODY_BASE_Y) / BODY_H;
     return [Math.max(0.05, Math.min(0.95, u)), Math.max(0.05, Math.min(0.95, v))];
@@ -650,7 +702,9 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
   }
 
   function applyPlayerPunch(gx, gy, isHeavy) {
-    if (player.isKO || opp.isKO || player.punchActive) return;
+    if (player.isKO || opp.isKO) return;
+    if (hs.isFrozen()) { hs.buffer(gx, gy, isHeavy); return; }
+    if (player.punchActive) return;
     const cost = isHeavy ? 20 : 10;
     if (player.stamina < cost) return;
     player.stamina = Math.max(0, player.stamina - cost);
@@ -739,6 +793,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
 
     if (z.isGuard) {
       playPunch(0.10, 120, 75, 0.25, 0.22);
+      hs.trigger(isHeavy ? 'guard_heavy' : 'guard_light');
       shake = Math.max(shake, isHeavy ? 5.5 : 2.5);
       spawnSpark(gx, gy, '#73c7ff', 0.75);
       spawnCallout(callout, gx, gy - 26, '#8cd4ff', false);
@@ -749,12 +804,14 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       if (isCounter) {
         playChime(0.22, 880, 1320, 0.20);
         playPunch(0.22, 150, 36, 0.72, 0.30);
-        hitstop = 0.085; shake = Math.max(shake, 14);
+        hs.trigger('counter'); shake = Math.max(shake, 14);
         spawnSpark(gx, gy, '#ffea40', 1.45); spawnSweat(gx, gy, 16);
         spawnCallout('COUNTER! ' + callout, gx, gy - 34, '#ffeb47', true);
       } else {
         playPunch(isHeavy ? 0.20 : 0.11, isHeavy ? 155 : 210, isHeavy ? 38 : 65, isHeavy ? 0.72 : 0.45, isHeavy ? 0.28 : 0.22);
-        hitstop = isHeavy ? 0.058 : 0.026; shake = Math.max(shake, isHeavy ? 10 : 4.5);
+        const isBodyZ = ['UPPER_ABDOMEN','LOWER_ABDOMEN','LIVER_FLANK','SPLEEN_FLANK'].includes(hb.zone);
+        hs.trigger(hb.zone === 'LIVER_FLANK' ? 'liver_hit' : (isHeavy ? (isBodyZ ? 'heavy_body' : 'heavy_head') : 'light'));
+        shake = Math.max(shake, isHeavy ? 10 : 4.5);
         spawnSpark(gx, gy, z.color, isHeavy ? 1.15 : 0.85); spawnSweat(gx, gy, isHeavy ? 12 : 6);
         spawnCallout(callout, gx, gy - 26, z.color, isHeavy);
       }
@@ -798,7 +855,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       opp.isKO = true; opp.state = 'KO'; opp.shiver = 0;
       setPose('ko_down', 7); setFace('face_dizzy');
       playChime(0.55, 659.25, 987.77, 0.24);
-      hitstop = 0.14; shake = 18;
+      hs.trigger('ko'); shake = 18; zoomPulse = 1.0;
       overlayMsg = 'K.O.!! 勝利! (按 R 重開)';
     }
   }
@@ -833,11 +890,36 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
   window.addEventListener('keyup', e => { if (e.code === 'Space' && player.defState === 'BLOCK') player.defState = 'NEUTRAL'; });
 
   // --- Update ---
-  function update(dt) {
+  function update(realDt) {
+    const wasFrozen = hs.isFrozen();
+    hs.step(realDt);
+    const frozen = hs.isFrozen();
+    if (shake > 0.1) shake *= Math.max(0, 1 - realDt * 14); else shake = 0;
+    if (zoomPulse > 0) zoomPulse = Math.max(0, zoomPulse - realDt * 3.8);
+
+    // VFX (sparks, sweat, callouts) keep drifting at 0.18x cinematic slow-mo during hitstop!
+    const vfxDt = realDt * hs.vfxScale();
+    for (let i = sparks.length - 1; i >= 0; i--) { sparks[i].life -= vfxDt; if (sparks[i].life <= 0) sparks.splice(i, 1); }
+    for (let i = sweat.length - 1; i >= 0; i--) { const s = sweat[i]; s.life -= vfxDt; s.vy += 780 * vfxDt; s.x += s.vx * vfxDt; s.y += s.vy * vfxDt; if (s.life <= 0) sweat.splice(i, 1); }
+    for (let i = callouts.length - 1; i >= 0; i--) { const c = callouts[i]; c.life -= vfxDt; c.y += c.vy * vfxDt; if (c.life <= 0) callouts.splice(i, 1); }
+
+    // Hold punching glove buried at peak impact during hitstop freeze!
+    if (frozen) {
+      if (player.punchActive) player.punchProg = 0.34;
+      return;
+    }
+
+    // Fire buffered combo punch on the exact frame hitstop releases!
+    if (wasFrozen && hs.bufPunch) {
+      const bp = hs.bufPunch; hs.bufPunch = null;
+      player.punchActive = false;
+      applyPlayerPunch(bp.x, bp.y, bp.heavy);
+      if (hs.isFrozen()) return;
+    }
+
+    // Post-hitstop slow-motion time-scale ramp (e.g. 0.22x -> 1.0x)!
+    const dt = realDt * hs.worldScale();
     tNow += dt;
-    if (shake > 0.1) shake *= Math.max(0, 1 - dt * 14); else shake = 0;
-    if (zoomPulse > 0) zoomPulse = Math.max(0, zoomPulse - dt * 3.8);
-    if (hitstop > 0) { hitstop -= dt; return; }
 
     if (!opp.isKO) {
       opp.breathPhase = (opp.breathPhase + dt * (opp.breath < 35 ? 4.4 : 2.6)) % (Math.PI * 2);
@@ -871,7 +953,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
           opp.dents.push({ u: 336/864, v: 875/1152, r: 0.14, strength: 1.25, pxDepth: 34, dirX: 0.94, dirY: -0.34, isAb: 1, time: 0, dur: 0.85 }); zoomPulse = 1.0; zoomFx = 540; zoomFy = 560;
           if (opp.dents.length > 4) opp.dents.shift();
           playPunch(0.38, 105, 25, 0.85, 0.34);
-          hitstop = 0.095; shake = 16;
+          hs.trigger('liver_erupt'); shake = 16;
           spawnSpark(540, 560, '#ff2e38', 1.6); spawnSweat(540, 550, 16);
           spawnCallout('LIVER SHOT!! 延遲劇痛爆發!', 540, 470, '#ff3340', true);
           if (opp.hp <= 0 && !opp.isKO) {
@@ -986,9 +1068,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
     player.bodyOffY += (ty - player.bodyOffY) * Math.min(1, dt * 16);
 
     if (comboTimer > 0) { comboTimer -= dt; if (comboTimer <= 0) combo = 0; }
-    for (let i = sparks.length - 1; i >= 0; i--) { sparks[i].life -= dt; if (sparks[i].life <= 0) sparks.splice(i, 1); }
-    for (let i = sweat.length - 1; i >= 0; i--) { const s = sweat[i]; s.life -= dt; s.vy += 780 * dt; s.x += s.vx * dt; s.y += s.vy * dt; if (s.life <= 0) sweat.splice(i, 1); }
-    for (let i = callouts.length - 1; i >= 0; i--) { const c = callouts[i]; c.life -= dt; c.y += c.vy * dt; if (c.life <= 0) callouts.splice(i, 1); }
+
   }
 
   function deformArmUV(u, v, socketX, socketY, w, h, shU, shV, pinRad, rot, pullX, pullY, glScale) {
@@ -1052,9 +1132,10 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
     const shY = shake > 0.1 ? (Math.random() - 0.5) * shake * 2 : 0;
     const p = opp.pose;
     const breathExp = (Math.sin(opp.breathPhase) * 0.5 + 0.5) * (opp.winded > 0 ? 0.35 : 1.0);
-    const bobY = opp.isKO ? 0 : Math.sin(tNow * 6.2) * 5.5;
+    const bobY = (opp.isKO ? 0 : Math.sin(tNow * 6.2) * 5.5) + hs.tremorXY()[1];
     const swayX = opp.isKO ? 0 : Math.cos(tNow * 3.1) * 9.0;
-    const shivX = Math.sin(tNow * 48) * opp.shiver * 6.0;
+    const [tremX, tremY] = hs.tremorXY();
+    const shivX = Math.sin(tNow * 48) * opp.shiver * 6.0 + tremX;
 
     // 1. Render Arena Backdrop & Ring Atmosphere on GL canvas background + HUD canvas
     hud.clearRect(0, 0, W, H);
@@ -1164,6 +1245,17 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
     // 3. Draw Spotlight Beam, X-Ray Hitboxes, VFX, Foreground Gloves & HUD on 2D Overlay
     hud.save();
     hud.translate(shX, shY);
+
+    // Sakuga Impact Frame (Counter / Liver Eruption / KO only!)
+    const fa = hs.flashAlpha();
+    if (fa > 0.01) {
+      hud.fillStyle = `rgba(8, 4, 18, ${0.42 * fa})`;
+      hud.fillRect(-30, -30, W + 60, H + 60);
+      hud.fillStyle = hs.flashCol;
+      hud.globalAlpha = 0.24 * fa;
+      hud.fillRect(-30, -30, W + 60, H + 60);
+      hud.globalAlpha = 1;
+    }
 
     // Subtle overhead boxing spotlight cone
     const cone = hud.createLinearGradient(640, 0, 640, 680);

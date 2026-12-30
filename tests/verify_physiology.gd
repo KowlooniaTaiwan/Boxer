@@ -130,6 +130,25 @@ func _process(_delta: float) -> bool:
 	rig.torso._process(0.08) # Let abdominal contraction pull the rigid ribcage down
 	_assert_true(rig.torso.get_ribcage_drop_px() > 15.0, "Rule 5 Phase 2 (0.17s): Abdominal contraction pulls rigid ribcage down (drop=%.1fpx)" % rig.torso.get_ribcage_drop_px())
 
+	# 9. Selective Sakuga Hitstop Gate: Tiered freeze, tremor, time-scale ramp & input buffer!
+	var hs: HitstopController = _arena.hitstop
+	_assert_true(hs != null, "HitstopController initialized on ArenaMain")
+	hs.reset()
+	hs.trigger("heavy_body")
+	_assert_true(hs.is_frozen(), "Heavy body punch activates selective hitstop freeze")
+	_assert_true(hs.get_world_time_scale() == 0.0, "World time_scale is 0.0 during freeze")
+	_assert_true(is_equal_approx(hs.get_vfx_time_scale(), 0.18), "VFX time_scale drifts at 0.18x slow-mo during freeze")
+	hs.buffer_punch(Vector2(640, 400), true)
+	hs.step(0.04)
+	_assert_true(hs.get_victim_tremor_offset().length() > 0.5, "Victim kinetic tremor stays alive during hitstop freeze")
+	hs.step(0.06) # finish 0.088s freeze -> enters slow-mo ramp!
+	_assert_true(not hs.is_frozen(), "Hitstop freeze releases after 88ms")
+	_assert_true(hs.get_world_time_scale() > 0.25 and hs.get_world_time_scale() < 0.95, "Post-hitstop slow-mo time-scale ramps smoothly (scale=%.2f)" % hs.get_world_time_scale())
+	var buf_p := hs.consume_buffered_punch()
+	_assert_true(not buf_p.is_empty() and bool(buf_p["is_heavy"]), "0.14s Hitstop Input Buffer preserves and fires queued combo punch")
+	hs.trigger("liver_erupt")
+	_assert_true(hs.get_impact_frame_alpha() > 0.9, "Liver eruption triggers Sakuga Impact Frame flash")
+
 	if _failures == 0:
 		print("=== ALL VERIFICATION CHECKS PASSED ===")
 		quit(0)

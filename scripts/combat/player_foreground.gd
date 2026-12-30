@@ -32,6 +32,8 @@ var hovered_zone_name: String = ""
 var hovered_is_guard: bool = false
 var charge_ratio: float = 0.0
 var is_ko: bool = false
+var hitstop_frozen: bool = false
+var _jitter_phase: float = 0.0
 
 func reset_player() -> void:
 	hp = MAX_HP
@@ -41,6 +43,7 @@ func reset_player() -> void:
 	_punch_active = false
 	_hurt_flash = 0.0
 	is_ko = false
+	hitstop_frozen = false
 	queue_redraw()
 
 func can_punch(is_heavy: bool) -> bool:
@@ -118,10 +121,14 @@ func _process(delta: float) -> void:
 			defense_state = DefenseState.NEUTRAL
 
 	if _punch_active:
-		_punch_progress += delta / _punch_duration
-		if _punch_progress >= 1.0:
-			_punch_active = false
-			_punch_progress = 0.0
+		if hitstop_frozen:
+			_jitter_phase += delta
+			_punch_progress = 0.34
+		else:
+			_punch_progress += delta / _punch_duration
+			if _punch_progress >= 1.0:
+				_punch_active = false
+				_punch_progress = 0.0
 
 	if _hurt_flash > 0.0:
 		_hurt_flash = maxf(0.0, _hurt_flash - delta * 3.0)
