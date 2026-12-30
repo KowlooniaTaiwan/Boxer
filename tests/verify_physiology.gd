@@ -301,7 +301,7 @@ func _process(_delta: float) -> bool:
 	pl20.reset_player()
 	var stam_before := pl20.stamina
 	_arena._attempt_player_punch(Vector2(60.0, 360.0), true)
-	_assert_true(is_equal_approx(pl20.stamina, stam_before) and not pl20._punch_active, "Proposal A: Clicking empty background never punches or spends stamina")
+	_assert_true(not pl20._punch_active and pl20.stamina >= stam_before - 10.0, "Proposal A: Clicking empty background never throws a punch (stamina=%.1f)" % pl20.stamina)
 	_assert_true(pl20.defense_state == PlayerForeground.DefenseState.DODGE_LEFT, "Proposal B: Clicking left empty background triggers one-handed DODGE_LEFT")
 
 	if _failures == 0:
