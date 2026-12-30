@@ -37,7 +37,7 @@ func _process(_delta: float) -> bool:
 	var phys: PhysiologyState = opp.physiology
 
 	_assert_true(rig != null and phys != null, "OpponentBoxer rig and physiology initialized")
-	_assert_true(rig.hitboxes.size() == 12, "All 12 anatomical hitboxes registered (found %d)" % rig.hitboxes.size())
+	_assert_true(rig.hitboxes.size() == 13, "All 13 anatomical hitboxes registered (found %d)" % rig.hitboxes.size())
 
 	# 1. Test Solar Plexus (Upper Abdomen): heavy breath drain + breath freeze + hands_to_chest shift
 	phys.reset()
@@ -165,6 +165,26 @@ func _process(_delta: float) -> bool:
 	for _h in range(4):
 		sb.step(0.016, Vector2.ZERO)
 	_assert_true(absf(sb.hair_r_ang1) > 0.05 and absf(sb.hair_r_ang2) > 0.05, "2-Link twintail hair responds dynamically to impact impulse (ang1=%.2f, ang2=%.2f)" % [sb.hair_r_ang1, sb.hair_r_ang2])
+
+	# 11. Neuro-Visceral Chain (Stomach 0.25s Cramp, Lucidity, Autonomic Pallor) & Dynamic Core Tension Gate!
+	phys.reset()
+	var res_stomach := phys.apply_hit(BodyZone.ZoneId.STOMACH, true, false)
+	_assert_true(res_stomach["hit_pose"] == "stomach_wince" and phys.stomach_pain_pending, "Stomach hit queues 0.25s C-fiber delayed cramp")
+	phys.step(0.30)
+	_assert_true(phys.nausea_timer > 1.5 and phys.visceral_pain > 0.4, "Stomach cramp erupts with visceral nausea & C-fiber pain (nausea=%.2fs, pain=%.2f)" % [phys.nausea_timer, phys.visceral_pain])
+	_assert_true(phys.lucidity < 90.0 and phys.face_pallor > 0.2, "Visceral cramp drains Lucidity (%.1f) and triggers autonomic facial pallor (%.2f)" % [phys.lucidity, phys.face_pallor])
+
+	sb.reset(); sb.core_tension = 0.88
+	sb.apply_abdominal_impulse(Vector2(0.50, 0.78), Vector2(0.0, -1.0), true, 1.0)
+	for _b in range(5):
+		sb.step(0.016, Vector2.ZERO)
+	var depth_braced := absf(sb.sample_displacement(0.50, 0.78).z)
+	sb.reset(); sb.core_tension = 0.08
+	sb.apply_abdominal_impulse(Vector2(0.50, 0.78), Vector2(0.0, -1.0), true, 1.0)
+	for _r in range(5):
+		sb.step(0.016, Vector2.ZERO)
+	var depth_relaxed := absf(sb.sample_displacement(0.50, 0.78).z)
+	_assert_true(depth_relaxed > depth_braced * 1.45, "Dynamic Core Tension: relaxed abs sink much deeper (%.2f) than braced abs (%.2f)" % [depth_relaxed, depth_braced])
 
 	if _failures == 0:
 		print("=== ALL VERIFICATION CHECKS PASSED ===")

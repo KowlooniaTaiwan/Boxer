@@ -39,10 +39,11 @@ const BODY_UV_ZONES: Dictionary = {
 	BodyZone.ZoneId.FACE_CENTER:    { "uv": Vector2(408.0/864.0, 372.0/1152.0), "r": Vector2(42.0, 34.0), "prio": 54 },
 	BodyZone.ZoneId.TEMPLE_RIGHT:   { "uv": Vector2(326.0/864.0, 344.0/1152.0), "r": Vector2(26.0, 30.0), "prio": 52 },
 	BodyZone.ZoneId.TEMPLE_LEFT:    { "uv": Vector2(484.0/864.0, 344.0/1152.0), "r": Vector2(26.0, 30.0), "prio": 52 },
-	BodyZone.ZoneId.UPPER_ABDOMEN:  { "uv": Vector2(430.0/864.0, 838.0/1152.0), "r": Vector2(46.0, 32.0), "prio": 46 },
+	BodyZone.ZoneId.UPPER_ABDOMEN:  { "uv": Vector2(430.0/864.0, 818.0/1152.0), "r": Vector2(40.0, 28.0), "prio": 47 },
+	BodyZone.ZoneId.STOMACH:        { "uv": Vector2(494.0/864.0, 845.0/1152.0), "r": Vector2(36.0, 30.0), "prio": 49 },
 	BodyZone.ZoneId.LOWER_ABDOMEN:  { "uv": Vector2(434.0/864.0, 932.0/1152.0), "r": Vector2(48.0, 32.0), "prio": 44 },
 	BodyZone.ZoneId.LIVER_FLANK:    { "uv": Vector2(336.0/864.0, 875.0/1152.0), "r": Vector2(34.0, 48.0), "prio": 48 },
-	BodyZone.ZoneId.SPLEEN_FLANK:   { "uv": Vector2(528.0/864.0, 872.0/1152.0), "r": Vector2(34.0, 48.0), "prio": 48 },
+	BodyZone.ZoneId.SPLEEN_FLANK:   { "uv": Vector2(546.0/864.0, 886.0/1152.0), "r": Vector2(30.0, 44.0), "prio": 48 },
 	BodyZone.ZoneId.SHOULDER_RIGHT: { "uv": Vector2(302.0/864.0, 535.0/1152.0), "r": Vector2(31.0, 35.0), "prio": 66 },
 	BodyZone.ZoneId.SHOULDER_LEFT:  { "uv": Vector2(576.0/864.0, 528.0/1152.0), "r": Vector2(35.0, 36.0), "prio": 66 },
 }
@@ -66,6 +67,8 @@ const NAMED_POSES: Dictionary = {
 	"guard_open":         { "ar_rot": -0.34, "ar_px": -36.0, "ar_py": 8.0,  "ar_sc": 0.95, "al_rot": 0.32, "al_px": 38.0, "al_py": 8.0, "al_sc": 0.96, "head_rot": 0.08 },
 	# === DISTINCT PHYSIOLOGICAL HIT POSES (Rule 5: Pelvis stays anchored on normal abdominal hits!) ===
 	"solar_plexus":       { "body_y": 0.0, "torso_rot": 0.03, "head_rot": 0.08, "head_dip": 22.0, "ar_sh_y": 6.0, "ar_rot": 0.30, "ar_px": 34.0, "ar_py": 32.0, "ar_sc": 0.96, "al_sh_y": 6.0, "al_rot": -0.24, "al_px": -34.0, "al_py": 24.0, "al_sc": 0.98 },
+	"stomach_wince":      { "body_x": -6.0, "body_y": 0.0, "torso_rot": 0.05, "head_rot": 0.06, "head_dip": 14.0, "ar_sh_y": 4.0, "ar_rot": 0.20, "ar_px": 22.0, "ar_py": 26.0, "al_sh_y": 5.0, "al_rot": -0.26, "al_px": -28.0, "al_py": 28.0 },
+	"stomach_cramp":      { "body_x": -10.0, "body_y": 24.0, "torso_rot": 0.09, "head_rot": 0.12, "head_dip": 28.0, "ar_sh_y": 6.0, "ar_rot": 0.32, "ar_px": 34.0, "ar_py": 36.0, "al_sh_y": 7.0, "al_rot": -0.28, "al_px": -36.0, "al_py": 32.0, "al_sc": 0.96 },
 	"lower_gut":          { "body_y": 0.0, "torso_rot": -0.04, "head_rot": -0.06, "head_dip": 6.0, "ar_sh_y": -4.0, "ar_rot": -0.16, "ar_px": -16.0, "ar_py": -10.0, "al_sh_y": -4.0, "al_rot": 0.16, "al_px": 18.0, "al_py": -10.0 },
 	"liver_wince":        { "body_x": 8.0, "body_y": 0.0, "torso_rot": -0.05, "ar_sh_y": 4.0, "ar_rot": 0.18, "ar_px": 18.0, "ar_py": 24.0, "al_rot": 0.05 },
 	"liver_agony":        { "body_x": -18.0, "body_y": 82.0, "torso_rot": -0.14, "head_rot": -0.18, "head_dip": 26.0, "ar_sh_y": 7.0, "ar_rot": 0.34, "ar_px": 32.0, "ar_py": 38.0, "al_sh_y": 6.0, "al_rot": 0.30, "al_px": 24.0, "al_py": 32.0, "al_sc": 0.95 },
@@ -137,23 +140,21 @@ func trigger_zone_impact(zone_id: int, global_hit_pos: Vector2 = Vector2.ZERO, i
 		arm_l.trigger_impact()
 	else:
 		var is_flank := zone_id in [BodyZone.ZoneId.LIVER_FLANK, BodyZone.ZoneId.SPLEEN_FLANK]
-		var is_ab := zone_id in [BodyZone.ZoneId.UPPER_ABDOMEN, BodyZone.ZoneId.LOWER_ABDOMEN] or is_flank
+		var is_ab := zone_id in [BodyZone.ZoneId.UPPER_ABDOMEN, BodyZone.ZoneId.STOMACH, BodyZone.ZoneId.LOWER_ABDOMEN] or is_flank
 		var soft := 1.25 if is_flank else (1.15 if is_ab else 0.55)
 		torso.apply_dent(impact_pos, is_heavy, punch_dir, soft)
 		# Rule 5: Queue Phase-2 muscular contraction after 0.07s inertial hold!
 		var p_mult := 1.0 if is_heavy else 0.65
 		match zone_id:
 			BodyZone.ZoneId.UPPER_ABDOMEN:
-				# Upper abdomen contracts -> rigid ribcage pitches forward & drops; pelvis stays anchored!
 				torso.queue_abdominal_contraction(0.92 * p_mult, 0.15 * p_mult, 0.15 * p_mult, 0.85 * p_mult, 0.18 * p_mult, 0.07, 0.48)
+			BodyZone.ZoneId.STOMACH:
+				torso.queue_abdominal_contraction(0.55 * p_mult, 0.0, 0.55 * p_mult, 0.58 * p_mult, 0.28 * p_mult, 0.07, 0.52)
 			BodyZone.ZoneId.LOWER_ABDOMEN:
-				# Lower abdomen contracts -> pelvis curls inward (posterior pelvic tilt); chest reacts minimally!
 				torso.queue_abdominal_contraction(0.42 * p_mult, 0.0, 0.0, -0.18 * p_mult, 0.95 * p_mult, 0.07, 0.45)
 			BodyZone.ZoneId.LIVER_FLANK:
-				# Right oblique contracts -> ribcage folds asymmetrically RIGHT toward right hip!
 				torso.queue_abdominal_contraction(0.18 * p_mult, 0.62 * p_mult, 0.0, 0.25 * p_mult, 0.20 * p_mult, 0.07, 0.36)
 			BodyZone.ZoneId.SPLEEN_FLANK:
-				# Left oblique contracts -> ribcage folds asymmetrically LEFT toward left hip!
 				torso.queue_abdominal_contraction(0.18 * p_mult, 0.0, 0.85 * p_mult, 0.22 * p_mult, 0.18 * p_mult, 0.07, 0.46)
 			BodyZone.ZoneId.CHIN, BodyZone.ZoneId.FACE_CENTER, BodyZone.ZoneId.TEMPLE_LEFT, BodyZone.ZoneId.TEMPLE_RIGHT:
 				if torso.phys != null:

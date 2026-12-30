@@ -3,6 +3,7 @@ extends Node
 
 signal hit_processed(result: Dictionary)
 signal liver_pain_erupted(intensity: float, hp_damage: float)
+signal stomach_cramp_erupted(intensity: float, hp_damage: float)
 signal winded_triggered()
 signal stagger_triggered()
 signal dizzy_triggered()
@@ -14,17 +15,24 @@ const MAX_BREATH: float = 100.0
 const MAX_BALANCE: float = 100.0
 const MAX_STUN: float = 100.0
 const MAX_GUARD: float = 100.0
+const MAX_LUCIDITY: float = 100.0
 
 var hp: float = MAX_HP
 var breath: float = MAX_BREATH
 var balance: float = MAX_BALANCE
 var stun: float = 0.0
 var guard_integrity: float = MAX_GUARD
+var lucidity: float = MAX_LUCIDITY # 神智值 (100=清醒專注, 0=缺氧/迷走神經休克斷片)
+
+# Dual-channel pain model: A-delta fast sharp pain (0..1) vs C-fiber slow deep visceral pain (0..1)
+var fast_pain: float = 0.0
+var visceral_pain: float = 0.0
 
 # Continuous respiratory cycle (0..TAU). sin(breath_phase) > 0.35 = deep inhale peak.
 var breath_phase: float = 0.0
 var breath_rate: float = 2.6
 var breath_freeze_timer: float = 0.0
+var diaphragm_spasm_timer: float = 0.0
 
 # Status debuff timers
 var winded_timer: float = 0.0
@@ -33,11 +41,23 @@ var dizzy_timer: float = 0.0
 var guard_broken_timer: float = 0.0
 var right_power_debuff_timer: float = 0.0
 var vision_blur_timer: float = 0.0
+var nausea_timer: float = 0.0
 
-# Delayed liver shot agony (realistic ~0.38s neurological delay)
+# Delayed liver shot agony (~0.38s C-fiber vagal shock)
 var liver_pain_pending: bool = false
 var liver_pain_timer: float = 0.0
 var liver_pain_intensity: float = 0.0
+
+# Delayed stomach visceral cramp (~0.25s C-fiber nausea & dry-heave)
+var stomach_pain_pending: bool = false
+var stomach_pain_timer: float = 0.0
+var stomach_pain_intensity: float = 0.0
+
+# Dynamic physiological face layer outputs (0..1)
+var face_pallor: float = 0.0
+var face_flush: float = 0.0
+var cold_sweat: float = 0.0
+var tear_glint: float = 0.0
 
 var is_ko: bool = false
 
@@ -47,34 +67,75 @@ func reset() -> void:
 	balance = MAX_BALANCE
 	stun = 0.0
 	guard_integrity = MAX_GUARD
+	lucidity = MAX_LUCIDITY
+	fast_pain = 0.0
+	visceral_pain = 0.0
 	breath_phase = 0.0
 	breath_freeze_timer = 0.0
+	diaphragm_spasm_timer = 0.0
 	winded_timer = 0.0
 	stagger_timer = 0.0
 	dizzy_timer = 0.0
 	guard_broken_timer = 0.0
 	right_power_debuff_timer = 0.0
 	vision_blur_timer = 0.0
+	nausea_timer = 0.0
 	liver_pain_pending = false
 	liver_pain_timer = 0.0
 	liver_pain_intensity = 0.0
+	stomach_pain_pending = false
+	stomach_pain_timer = 0.0
+	stomach_pain_intensity = 0.0
+	face_pallor = 0.0
+	face_flush = 0.0
+	cold_sweat = 0.0
+	tear_glint = 0.0
 	is_ko = false
 
 func is_inhaling() -> bool:
 	return sin(breath_phase) > 0.35
 
 func get_breath_expansion() -> float:
-	# 0.0 (exhaled) to 1.0 (inhaled), suppressed when winded
+	# 0.0 (exhaled) to 1.0 (inhaled), locked inward when diaphragm is in spasm!
+	if diaphragm_spasm_timer > 0.0:
+		return 0.08
 	var amp := 0.35 if winded_timer > 0.0 else 1.0
 	return (sin(breath_phase) * 0.5 + 0.5) * amp
+
+func get_core_tension(is_attacking_or_recovering: bool = false) -> float:
+	# Dynamic Rectus Abdominis muscle tension (1.0 = braced athlete abs, 0.0 = relaxed/compromised soft belly!)
+	if is_ko or winded_timer > 0.0 or diaphragm_spasm_timer > 0.0 or stagger_timer > 0.0 or nausea_timer > 0.0 or dizzy_timer > 0.0:
+		return 0.08
+	if is_attacking_or_recovering or is_inhaling():
+		return 0.20
+	var luc_factor := clampf(lucidity / 100.0, 0.15, 1.0)
+	return clampf(0.86 * luc_factor * (1.0 - visceral_pain * 0.75), 0.10, 0.92)
+
+func get_face_physiology() -> Dictionary:
+	var eye_tremor := clampf((1.0 - lucidity / 100.0) * 0.8 + visceral_pain * 0.65 + fast_pain * 0.35, 0.0, 1.0)
+	return {
+		"pallor": face_pallor,
+		"flush": face_flush,
+		"cold_sweat": cold_sweat,
+		"tear_glint": tear_glint,
+		"eye_tremor": eye_tremor,
+		"lucidity": lucidity,
+	}
 
 func step(delta: float) -> void:
 	if is_ko:
 		return
 
-	# Breathing oscillation speeds up when low on breath (panting)
-	var rate := breath_rate * (1.75 if breath < 35.0 else 1.0)
-	breath_phase = fmod(breath_phase + delta * rate, TAU)
+	# Breathing oscillation speeds up when low on breath (panting), stalls during diaphragm spasm
+	if diaphragm_spasm_timer > 0.0:
+		diaphragm_spasm_timer = maxf(0.0, diaphragm_spasm_timer - delta)
+	else:
+		var rate := breath_rate * (1.75 if breath < 35.0 else 1.0)
+		breath_phase = fmod(breath_phase + delta * rate, TAU)
+
+	# Decay dual-channel pain (fast A-delta fades quickly; slow C-fiber visceral pain lingers!)
+	fast_pain = maxf(0.0, fast_pain - delta * 2.2)
+	visceral_pain = maxf(0.0, visceral_pain - delta * 0.32)
 
 	# Tick timers
 	if breath_freeze_timer > 0.0:
@@ -105,12 +166,41 @@ func step(delta: float) -> void:
 		right_power_debuff_timer = maxf(0.0, right_power_debuff_timer - delta)
 	if vision_blur_timer > 0.0:
 		vision_blur_timer = maxf(0.0, vision_blur_timer - delta)
+	if nausea_timer > 0.0:
+		nausea_timer = maxf(0.0, nausea_timer - delta)
 
-	# Process delayed liver agony
+	# Hypoxia & visceral shock drain Lucidity (神智), otherwise recover slowly
+	if breath < 22.0 or diaphragm_spasm_timer > 0.0:
+		lucidity = maxf(0.0, lucidity - delta * 9.0)
+	elif visceral_pain > 0.45:
+		lucidity = maxf(0.0, lucidity - delta * 6.0)
+	elif dizzy_timer <= 0.0:
+		lucidity = minf(MAX_LUCIDITY, lucidity + delta * 6.5)
+
+	# Process delayed liver agony (0.38s C-fiber vagal shock)
 	if liver_pain_pending:
 		liver_pain_timer -= delta
+		# Pre-eruption autonomic dread: face turns pale right before shock erupts!
+		if liver_pain_timer < 0.18:
+			face_pallor = maxf(face_pallor, 0.55)
 		if liver_pain_timer <= 0.0:
 			_erupt_liver_pain()
+
+	# Process delayed stomach nausea cramp (0.25s C-fiber visceral pain)
+	if stomach_pain_pending:
+		stomach_pain_timer -= delta
+		if stomach_pain_timer <= 0.0:
+			_erupt_stomach_cramp()
+
+	# Smoothly update dynamic facial physiology layers
+	var target_pallor := clampf(visceral_pain * 0.85 + (0.45 if nausea_timer > 0.0 else 0.0), 0.0, 1.0)
+	var target_flush := clampf((1.0 - breath / 100.0) * 0.78 + (0.35 if winded_timer > 0.0 else 0.0), 0.0, 1.0) * (1.0 - target_pallor * 0.65)
+	var target_sweat := clampf(visceral_pain * 0.90 + (1.0 - lucidity / 100.0) * 0.65 + (0.45 if nausea_timer > 0.0 else 0.0), 0.0, 1.0)
+	var target_tear := clampf((0.92 if vision_blur_timer > 0.0 else 0.0) + (0.55 if diaphragm_spasm_timer > 0.0 else 0.0) + visceral_pain * 0.50, 0.0, 1.0)
+	face_pallor = lerpf(face_pallor, target_pallor, clampf(delta * 5.0, 0.0, 1.0))
+	face_flush = lerpf(face_flush, target_flush, clampf(delta * 4.0, 0.0, 1.0))
+	cold_sweat = lerpf(cold_sweat, target_sweat, clampf(delta * 3.5, 0.0, 1.0))
+	tear_glint = lerpf(tear_glint, target_tear, clampf(delta * 6.0, 0.0, 1.0))
 
 func _erupt_liver_pain() -> void:
 	liver_pain_pending = false
@@ -120,7 +210,12 @@ func _erupt_liver_pain() -> void:
 	hp = maxf(0.0, hp - burst_hp)
 	breath = maxf(0.0, breath - 28.0 * intensity)
 	balance = maxf(0.0, balance - 36.0 * intensity)
+	lucidity = maxf(0.0, lucidity - 28.0 * intensity)
+	visceral_pain = minf(1.0, visceral_pain + 0.85 * intensity)
+	face_pallor = 1.0
+	cold_sweat = 1.0
 	breath_freeze_timer = maxf(breath_freeze_timer, 2.2)
+	diaphragm_spasm_timer = maxf(diaphragm_spasm_timer, 1.4)
 	winded_timer = maxf(winded_timer, 2.0)
 	stagger_timer = maxf(stagger_timer, 1.8)
 	liver_pain_erupted.emit(intensity, burst_hp)
@@ -128,12 +223,28 @@ func _erupt_liver_pain() -> void:
 		is_ko = true
 		knocked_down.emit("LIVER SHOT KO! 肝臟延遲擊倒!")
 
+func _erupt_stomach_cramp() -> void:
+	stomach_pain_pending = false
+	var intensity := stomach_pain_intensity
+	stomach_pain_intensity = 0.0
+	var burst_hp := 6.5 * intensity
+	hp = maxf(0.0, hp - burst_hp)
+	breath = maxf(0.0, breath - 18.0 * intensity)
+	lucidity = maxf(0.0, lucidity - 16.0 * intensity)
+	visceral_pain = minf(1.0, visceral_pain + 0.62 * intensity)
+	nausea_timer = maxf(nausea_timer, 2.6 * intensity)
+	breath_freeze_timer = maxf(breath_freeze_timer, 1.3)
+	stomach_cramp_erupted.emit(intensity, burst_hp)
+	if hp <= 0.0 and not is_ko:
+		is_ko = true
+		knocked_down.emit("STOMACH KO! 胃部絞痛擊倒!")
+
 func apply_hit(zone_id: int, is_heavy: bool, is_counter: bool, opponent_inhaling_attack: bool = false) -> Dictionary:
 	var info := BodyZone.get_info(zone_id)
 	var base_power := 12.0 if is_heavy else 6.5
 	var counter_mult := 1.45 if is_counter else 1.0
 	var vulnerable_mult := 1.0
-	if winded_timer > 0.0 or stagger_timer > 0.0 or dizzy_timer > 0.0 or guard_broken_timer > 0.0:
+	if winded_timer > 0.0 or stagger_timer > 0.0 or dizzy_timer > 0.0 or guard_broken_timer > 0.0 or nausea_timer > 0.0:
 		vulnerable_mult = 1.25
 
 	var hp_dmg: float = base_power * float(info["hp_mult"]) * counter_mult * vulnerable_mult
@@ -145,6 +256,9 @@ func apply_hit(zone_id: int, is_heavy: bool, is_counter: bool, opponent_inhaling
 	var special_callout: String = String(info["callout"])
 	var triggered_states: Array[String] = []
 
+	if not bool(info["is_guard"]):
+		fast_pain = minf(1.0, fast_pain + (0.72 if is_heavy else 0.42))
+
 	# Unique physiological interactions per anatomical zone
 	match zone_id:
 		BodyZone.ZoneId.UPPER_ABDOMEN:
@@ -152,11 +266,23 @@ func apply_hit(zone_id: int, is_heavy: bool, is_counter: bool, opponent_inhaling
 				breath_dmg *= 1.55
 				hp_dmg *= 1.2
 				special_callout = "INHALE COUNTER! 吸氣心窩岔氣!"
+				diaphragm_spasm_timer = maxf(diaphragm_spasm_timer, 1.85)
+			else:
+				diaphragm_spasm_timer = maxf(diaphragm_spasm_timer, 1.2 if is_heavy else 0.55)
 			breath_freeze_timer = maxf(breath_freeze_timer, 2.4 if is_heavy else 1.4)
+			lucidity = maxf(0.0, lucidity - (14.0 if is_heavy else 7.0))
+		BodyZone.ZoneId.STOMACH:
+			stomach_pain_pending = true
+			stomach_pain_timer = 0.25
+			var add_st := (1.15 if is_heavy else 0.70) * counter_mult
+			stomach_pain_intensity = minf(1.8, stomach_pain_intensity + add_st)
+			triggered_states.append("stomach_delayed")
 		BodyZone.ZoneId.LOWER_ABDOMEN:
 			if is_counter:
 				balance_dmg *= 1.4
 				special_callout = "GUT COUNTER! 重心崩潰!"
+			visceral_pain = minf(1.0, visceral_pain + (0.28 if is_heavy else 0.14))
+			lucidity = maxf(0.0, lucidity - (9.0 if is_heavy else 4.0))
 		BodyZone.ZoneId.LIVER_FLANK:
 			liver_pain_pending = true
 			liver_pain_timer = 0.38
@@ -168,7 +294,10 @@ func apply_hit(zone_id: int, is_heavy: bool, is_counter: bool, opponent_inhaling
 			triggered_states.append("right_weakened")
 		BodyZone.ZoneId.FACE_CENTER:
 			vision_blur_timer = maxf(vision_blur_timer, 3.5 if is_heavy else 2.0)
+			tear_glint = 1.0
 			triggered_states.append("vision_blur")
+		BodyZone.ZoneId.CHIN, BodyZone.ZoneId.TEMPLE_LEFT, BodyZone.ZoneId.TEMPLE_RIGHT:
+			lucidity = maxf(0.0, lucidity - (20.0 if is_heavy else 10.0) * counter_mult)
 
 	# Apply damage to physiological gauges
 	hp = maxf(0.0, hp - hp_dmg)
@@ -193,6 +322,7 @@ func apply_hit(zone_id: int, is_heavy: bool, is_counter: bool, opponent_inhaling
 	if stun >= MAX_STUN and dizzy_timer <= 0.0:
 		dizzy_timer = 2.8
 		stun = 35.0
+		lucidity = maxf(0.0, lucidity - 22.0)
 		triggered_states.append("dizzy")
 		dizzy_triggered.emit()
 

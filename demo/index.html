@@ -141,6 +141,9 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
     uniform float uPhysActive;
     uniform float uFaceBlend;
     uniform vec4 uFaceRect;
+    uniform float uFacePallor;
+    uniform float uFaceFlush;
+    uniform vec2 uFaceTremor;
     uniform float uImpactTint;
     uniform vec4 uDents[4];
     uniform vec4 uDentMeta[4]; // xy=dir, z=age_norm, w=is_abdomen
@@ -226,11 +229,23 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       vec4 col = texture2D(uBaseTex, clamp(uv, 0.0, 1.0));
       if (col.a < 0.02) discard;
 
-      if (uFaceBlend > 0.01) {
-        vec2 fuv = (uv - uFaceRect.xy) / uFaceRect.zw;
-        if (fuv.x > 0.0 && fuv.x < 1.0 && fuv.y > 0.0 && fuv.y < 1.0) {
-          vec4 fcol = texture2D(uFaceTex, fuv);
+      vec2 fuv = (uv - uFaceRect.xy) / uFaceRect.zw;
+      if (fuv.x > 0.0 && fuv.x < 1.0 && fuv.y > 0.0 && fuv.y < 1.0) {
+        if (uFaceBlend > 0.01) {
+          vec4 fcol = texture2D(uFaceTex, clamp(fuv + uFaceTremor, 0.0, 1.0));
           col.rgb = mix(col.rgb, fcol.rgb, clamp(fcol.a * uFaceBlend, 0.0, 1.0));
+        }
+        float fmask = sin(fuv.x * 3.1415926) * sin(fuv.y * 3.1415926);
+        if (uFacePallor > 0.01) {
+          float lum = dot(col.rgb, vec3(0.299, 0.587, 0.114));
+          vec3 pale = mix(vec3(lum), vec3(0.84, 0.89, 0.96), 0.35);
+          col.rgb = mix(col.rgb, pale, clamp(uFacePallor * 0.55 * fmask, 0.0, 0.55));
+        }
+        if (uFaceFlush > 0.01) {
+          vec2 cl = (fuv - vec2(0.28, 0.64)) * vec2(3.6, 4.5);
+          vec2 cr = (fuv - vec2(0.72, 0.64)) * vec2(3.6, 4.5);
+          float cheek = exp(-dot(cl, cl)) + exp(-dot(cr, cr));
+          col.rgb = mix(col.rgb, vec3(0.98, 0.42, 0.50), clamp(cheek * uFaceFlush * 0.48, 0.0, 0.45));
         }
       }
 
@@ -425,16 +440,27 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
     const du = Math.abs(u - 0.50);
     return Math.max(0.665, Math.min(0.765, 0.665 + Math.pow(du / 0.24, 1.35) * 0.092));
   }
+  const COMP_BONE = 0, COMP_SOLAR = 1, COMP_STOMACH = 2, COMP_LIVER = 3, COMP_ABS = 4, COMP_FLANK = 5, COMP_LOWER = 6;
+  function classifyCompartment(u, v) {
+    if (v <= costalArchV(u) || v >= 0.870) return COMP_BONE;
+    if (u < 0.35 || u > 0.65) return COMP_FLANK;
+    if (v >= 0.815) return COMP_LOWER;
+    if (u >= 0.43 && u <= 0.57) return v < 0.745 ? COMP_SOLAR : COMP_ABS;
+    return u > 0.57 ? COMP_STOMACH : COMP_LIVER;
+  }
 
   const phys = {
     NX: PHYS_NX, NY: PHYS_NY,
     U_MIN: 0.24, U_MAX: 0.76, V_MIN: 0.655, V_MAX: 0.875,
     K_RESTORE: 26.0, K_NEIGHBOR: 72.0, K_PRESSURE: 0.14, DAMPING: 11.2,
-    MAX_DISP_XY: 14.0, MAX_DISP_Z: 2.40,
+    MAX_DISP_XY: 22.0, MAX_DISP_Z: 2.60,
     dx: new Float32Array(PHYS_N), dy: new Float32Array(PHYS_N), dz: new Float32Array(PHYS_N),
     vx: new Float32Array(PHYS_N), vy: new Float32Array(PHYS_N), vz: new Float32Array(PHYS_N),
     fx: new Float32Array(PHYS_N), fy: new Float32Array(PHYS_N), fz: new Float32Array(PHYS_N),
-    pinned: new Uint8Array(PHYS_N),
+    pinned: new Uint8Array(PHYS_N), comp: new Uint8Array(PHYS_N),
+    nodeK: new Float32Array(PHYS_N), nodeD: new Float32Array(PHYS_N),
+    nodeMaxZ: new Float32Array(PHYS_N), nodeLat: new Float32Array(PHYS_N),
+    coreTension: 0.80, diaphragmSpasm: 0, nauseaSpasm: 0, pTime: 0,
     ribDrop: 0, ribVDrop: 0, ribPitch: 0, ribVPitch: 0, ribRoll: 0, ribVRoll: 0,
     pelTilt: 0, pelVTilt: 0,
     mCenter: 0, mRight: 0, mLeft: 0, mPitch: 0, mPelvis: 0, mHold: 0,
@@ -442,11 +468,25 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
     hairLAng1: 0, hairLVel1: 0, hairLAng2: 0, hairLVel2: 0,
     prevHeadX: 0, prevHeadY: 0, prevHeadVx: 0, prevHeadVy: 0, hasPrevHead: false,
     initPins() {
+      const mat = {
+        [COMP_SOLAR]:   [18.0, 11.5, 2.60, 0.22],
+        [COMP_STOMACH]: [16.0, 14.5, 2.45, 0.30],
+        [COMP_LIVER]:   [38.0, 10.5, 1.85, 0.45],
+        [COMP_ABS]:     [22.0,  9.2, 2.35, 0.20],
+        [COMP_FLANK]:   [24.0, 10.0, 2.15, 1.00],
+        [COMP_LOWER]:   [19.0, 13.0, 2.45, 0.25],
+      };
       for (let iy = 0; iy < this.NY; iy++) {
         const pv = this.V_MIN + (this.V_MAX - this.V_MIN) * (iy / (this.NY - 1));
         for (let ix = 0; ix < this.NX; ix++) {
           const pu = this.U_MIN + (this.U_MAX - this.U_MIN) * (ix / (this.NX - 1));
-          this.pinned[iy * this.NX + ix] = (iy === 0 || iy === this.NY - 1 || pv <= costalArchV(pu)) ? 1 : 0;
+          const idx = iy * this.NX + ix;
+          const pin = (iy === 0 || iy === this.NY - 1 || pv <= costalArchV(pu));
+          this.pinned[idx] = pin ? 1 : 0;
+          const cid = pin ? COMP_BONE : classifyCompartment(pu, pv);
+          this.comp[idx] = cid;
+          const m = mat[cid] || [26.0, 11.2, 0.0, 0.0];
+          this.nodeK[idx] = m[0]; this.nodeD[idx] = m[1]; this.nodeMaxZ[idx] = m[2]; this.nodeLat[idx] = m[3];
         }
       }
     },
@@ -456,28 +496,32 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       this.ribDrop = 0; this.ribVDrop = 0; this.ribPitch = 0; this.ribVPitch = 0;
       this.ribRoll = 0; this.ribVRoll = 0; this.pelTilt = 0; this.pelVTilt = 0;
       this.mCenter = 0; this.mRight = 0; this.mLeft = 0; this.mPitch = 0; this.mPelvis = 0; this.mHold = 0;
+      this.coreTension = 0.80; this.diaphragmSpasm = 0; this.nauseaSpasm = 0;
       this.hairRAng1 = 0; this.hairRVel1 = 0; this.hairRAng2 = 0; this.hairRVel2 = 0;
       this.hairLAng1 = 0; this.hairLVel1 = 0; this.hairLAng2 = 0; this.hairLVel2 = 0;
       this.hasPrevHead = false;
     },
     applyAbdominalImpulse(u, v, dirX, dirY, isHeavy, softMult = 1.0) {
-      const rU = (isHeavy ? 0.205 : 0.148) * softMult;
-      const rV = (isHeavy ? 0.098 : 0.072) * softMult;
+      const rU = (isHeavy ? 0.195 : 0.142) * softMult;
+      const rV = (isHeavy ? 0.092 : 0.068) * softMult;
       const impZ = -(isHeavy ? 28.0 : 16.5) * softMult;
-      const impXY = (isHeavy ? 115.0 : 70.0) * softMult;
+      const impXY = (isHeavy ? 165.0 : 95.0) * softMult;
       for (let iy = 1; iy < this.NY - 1; iy++) {
         const pv = this.V_MIN + (this.V_MAX - this.V_MIN) * (iy / (this.NY - 1));
         for (let ix = 0; ix < this.NX; ix++) {
           const idx = iy * this.NX + ix;
-          if (this.pinned[idx]) continue; // Rigid bony ribcage refuses to cave in!
+          if (this.pinned[idx]) continue;
           const pu = this.U_MIN + (this.U_MAX - this.U_MIN) * (ix / (this.NX - 1));
           const nu = (pu - u) / rU, nv = (pv - v) / rV;
           const d2 = nu * nu + nv * nv;
           if (d2 < 1.0) {
             const w = Math.pow(Math.cos(Math.sqrt(d2) * Math.PI * 0.5), 1.35);
-            this.vz[idx] += impZ * w;
-            this.vx[idx] += dirX * impXY * w;
-            this.vy[idx] += dirY * impXY * w;
+            const cid = this.comp[idx];
+            const zMod = (cid === COMP_ABS) ? (1.0 - this.coreTension * 0.52) : (cid === COMP_LIVER ? 0.78 : 1.05);
+            const latMod = this.nodeLat[idx];
+            this.vz[idx] += impZ * w * zMod;
+            this.vx[idx] += dirX * impXY * w * latMod;
+            this.vy[idx] += dirY * impXY * w * (0.35 + 0.65 * latMod);
           }
         }
       }
@@ -497,6 +541,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
     step(delta, headX, headY) {
       const dt = Math.min(delta, 0.033);
       if (dt <= 0.0001) return;
+      this.pTime += dt;
       const subDt = dt * 0.5;
       for (let s = 0; s < 2; s++) {
         this._stepAbdomen(subDt);
@@ -520,9 +565,14 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
         for (let ix = 0; ix < this.NX; ix++) {
           const i = row + ix;
           if (this.pinned[i]) continue;
-          let fx = -this.K_RESTORE * this.dx[i] - this.DAMPING * this.vx[i];
-          let fy = -this.K_RESTORE * this.dy[i] - this.DAMPING * this.vy[i];
-          let fz = -this.K_RESTORE * this.dz[i] - this.DAMPING * this.vz[i];
+          const cid = this.comp[i];
+          const kLoc = this.nodeK[i] + (cid === COMP_ABS ? this.coreTension * 58.0 : 0.0);
+          const dLoc = this.nodeD[i];
+          let fx = -kLoc * this.dx[i] - dLoc * this.vx[i];
+          let fy = -kLoc * this.dy[i] - dLoc * this.vy[i];
+          let fz = -kLoc * this.dz[i] - dLoc * this.vz[i];
+          if (cid === COMP_SOLAR && this.diaphragmSpasm > 0.01) fz += (-0.75 * this.diaphragmSpasm - this.dz[i]) * 22.0;
+          if (cid === COMP_STOMACH && this.nauseaSpasm > 0.01) fz -= Math.max(0, Math.sin(this.pTime * 16.0)) * this.nauseaSpasm * 18.0;
           if (this.dz[i] > -0.22) fz += pressureZ * edgeSoft;
           let sdx = 0, sdy = 0, sdz = 0, wSum = 0;
           for (let oy = -1; oy <= 1; oy++) {
@@ -532,8 +582,9 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
               if (ox === 0 && oy === 0) continue;
               const nx = ix + ox;
               if (nx < 0 || nx >= this.NX) continue;
-              const w = (ox === 0 || oy === 0) ? 1.0 : 0.5;
+              let w = (ox === 0 || oy === 0) ? 1.0 : 0.5;
               const ni = ny * this.NX + nx;
+              if (this.comp[ni] !== cid) w *= 0.38;
               sdx += (this.dx[ni] - this.dx[i]) * w;
               sdy += (this.dy[ni] - this.dy[i]) * w;
               sdz += (this.dz[ni] - this.dz[i]) * w;
@@ -553,12 +604,15 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
           this.vx[i] = 0; this.vy[i] = 0; this.vz[i] = 0;
           continue;
         }
+        const cid = this.comp[i];
+        const maxZ = this.nodeMaxZ[i] - (cid === COMP_ABS ? this.coreTension * 1.10 : 0.0);
+        const maxXY = this.MAX_DISP_XY * (0.45 + 0.55 * this.nodeLat[i]);
         this.vx[i] += this.fx[i] * dt;
         this.vy[i] += this.fy[i] * dt;
         this.vz[i] += this.fz[i] * dt;
-        this.dx[i] = Math.max(-this.MAX_DISP_XY, Math.min(this.MAX_DISP_XY, this.dx[i] + this.vx[i] * dt));
-        this.dy[i] = Math.max(-this.MAX_DISP_XY, Math.min(this.MAX_DISP_XY, this.dy[i] + this.vy[i] * dt));
-        this.dz[i] = Math.max(-this.MAX_DISP_Z, Math.min(0.24, this.dz[i] + this.vz[i] * dt));
+        this.dx[i] = Math.max(-maxXY, Math.min(maxXY, this.dx[i] + this.vx[i] * dt));
+        this.dy[i] = Math.max(-maxXY, Math.min(maxXY, this.dy[i] + this.vy[i] * dt));
+        this.dz[i] = Math.max(-maxZ, Math.min(0.24, this.dz[i] + this.vz[i] * dt));
       }
     },
     _stepRibcageAndPelvis(dt) {
@@ -663,10 +717,11 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
     FACE_CENTER:   { nameZh: '鼻樑 / 眉心', nameEn: 'NOSE', callout: 'NOSE JAB! 淚目護臉!', color: '#ff73a6', hpMult: 0.95, breath: 6, balance: 6, stun: 16, guard: 0, isGuard: false, pose: 'nose_snap', shift: 'hands_to_face', priority: 54, uv: [408/864, 372/1152], ur: [0.078, 0.048] },
     TEMPLE_RIGHT:  { nameZh: '右太陽穴', nameEn: 'R.TEMPLE', callout: 'TEMPLE! 平衡失調!', color: '#f273ff', hpMult: 1.15, breath: 4, balance: 26, stun: 24, guard: 0, isGuard: false, pose: 'temple_right', shift: 'expose_spleen', priority: 52, uv: [326/864, 344/1152], ur: [0.048, 0.042] },
     TEMPLE_LEFT:   { nameZh: '左太陽穴', nameEn: 'L.TEMPLE', callout: 'TEMPLE! 平衡失調!', color: '#f273ff', hpMult: 1.15, breath: 4, balance: 26, stun: 24, guard: 0, isGuard: false, pose: 'temple_left', shift: 'expose_liver', priority: 52, uv: [484/864, 344/1152], ur: [0.048, 0.042] },
-    UPPER_ABDOMEN: { nameZh: '上腹 / 心窩', nameEn: 'SOLAR PLEXUS', callout: 'SOLAR PLEXUS! 橫膈膜岔氣!', color: '#ffa626', hpMult: 1.15, breath: 36, balance: 10, stun: 8, guard: 0, isGuard: false, pose: 'solar_plexus', shift: 'hands_to_chest', priority: 46, uv: [430/864, 838/1152], ur: [0.085, 0.045] },
+    UPPER_ABDOMEN: { nameZh: '上腹 / 心窩', nameEn: 'SOLAR PLEXUS', callout: 'SOLAR PLEXUS! 橫膈膜岔氣!', color: '#ffa626', hpMult: 1.15, breath: 36, balance: 10, stun: 8, guard: 0, isGuard: false, pose: 'solar_plexus', shift: 'hands_to_chest', priority: 47, uv: [430/864, 818/1152], ur: [0.074, 0.039] },
+    STOMACH:       { nameZh: '胃部 (左上腹)', nameEn: 'STOMACH', callout: 'STOMACH! 胃部悶擊...', color: '#9ee640', hpMult: 1.05, breath: 22, balance: 16, stun: 6, guard: 0, isGuard: false, pose: 'stomach_wince', shift: 'hands_to_chest', priority: 49, uv: [494/864, 845/1152], ur: [0.066, 0.042] },
     LOWER_ABDOMEN: { nameZh: '下腹 / 丹田', nameEn: 'LOWER GUT', callout: 'LOWER GUT! 下盤發軟!', color: '#ffd933', hpMult: 1.0, breath: 14, balance: 34, stun: 6, guard: 0, isGuard: false, pose: 'lower_gut', shift: 'sink_low', priority: 44, uv: [434/864, 932/1152], ur: [0.088, 0.045] },
     LIVER_FLANK:   { nameZh: '右側腹 / 肝臟', nameEn: 'LIVER SHOT', callout: 'LIVER HIT! 肝臟衝擊...', color: '#f22626', hpMult: 0.85, breath: 18, balance: 16, stun: 8, guard: 0, isGuard: false, pose: 'liver_wince', shift: 'clamp_liver', priority: 48, uv: [336/864, 875/1152], ur: [0.062, 0.066] },
-    SPLEEN_FLANK:  { nameZh: '左側腹 / 脾臟', nameEn: 'SPLEEN / RIBS', callout: 'RIB CRUNCH! 轉體發力受損!', color: '#40d9f2', hpMult: 1.05, breath: 16, balance: 18, stun: 5, guard: 0, isGuard: false, pose: 'spleen_crunch', shift: 'drop_right', priority: 48, uv: [528/864, 872/1152], ur: [0.062, 0.066] },
+    SPLEEN_FLANK:  { nameZh: '左側腹 / 脾臟', nameEn: 'SPLEEN / RIBS', callout: 'RIB CRUNCH! 轉體發力受損!', color: '#40d9f2', hpMult: 1.05, breath: 16, balance: 18, stun: 5, guard: 0, isGuard: false, pose: 'spleen_crunch', shift: 'drop_right', priority: 48, uv: [546/864, 886/1152], ur: [0.056, 0.062] },
     SHOULDER_RIGHT:{ nameZh: '右肩', nameEn: 'R.SHOULDER', callout: 'SHOULDER! 震偏防禦!', color: '#73cca6', hpMult: 0.45, breath: 4, balance: 10, stun: 2, guard: 18, isGuard: true, pose: 'guard_right', shift: 'expose_liver', priority: 66, uv: [302/864, 535/1152], ur: [0.058, 0.048] },
     SHOULDER_LEFT: { nameZh: '左肩', nameEn: 'L.SHOULDER', callout: 'SHOULDER! 震偏防禦!', color: '#73cca6', hpMult: 0.45, breath: 4, balance: 10, stun: 2, guard: 18, isGuard: true, pose: 'guard_left', shift: 'expose_spleen', priority: 66, uv: [576/864, 528/1152], ur: [0.065, 0.050] },
     GUARD_RIGHT:   { nameZh: '右護架 (後手)', nameEn: 'REAR GUARD', callout: 'BLOCKED! 消耗護架', color: '#59a6ff', hpMult: 0.15, breath: 2, balance: 4, stun: 0, guard: 22, isGuard: true, pose: 'guard_right', shift: '', priority: 100 },
@@ -689,6 +744,8 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
     guard_liver:        { arShY:6,  arRot:0.22, arPx:22, arPy:38,  arSc:1.00, alRot:-0.10, alPx:-12, alPy:-16, alSc:1.02, flankR:0.18 },
     guard_open:         { arRot:-0.34, arPx:-36, arPy:8, arSc:0.95, alRot:0.32, alPx:38, alPy:8, alSc:0.96, headRot:0.08 },
     solar_plexus:       { bodyY:0, torsoRot:0.03, headRot:0.08, headDip:22, arShY:6, arRot:0.30, arPx:34, arPy:32, arSc:0.96, alShY:6, alRot:-0.24, alPx:-34, alPy:24, alSc:0.98 },
+    stomach_wince:      { bodyX:-6, bodyY:0, torsoRot:0.05, headRot:0.06, headDip:14, arShY:4, arRot:0.20, arPx:22, arPy:26, alShY:5, alRot:-0.26, alPx:-28, alPy:28 },
+    stomach_cramp:      { bodyX:-10, bodyY:24, torsoRot:0.09, headRot:0.12, headDip:28, arShY:6, arRot:0.32, arPx:34, arPy:36, alShY:7, alRot:-0.28, alPx:-36, alPy:32, alSc:0.96 },
     lower_gut:          { bodyY:0, torsoRot:-0.04, headRot:-0.06, headDip:6, arShY:-4, arRot:-0.16, arPx:-16, arPy:-10, alShY:-4, alRot:0.16, alPx:18, alPy:-10 },
     liver_wince:        { bodyX:8, bodyY:0, torsoRot:-0.05, arShY:4, arRot:0.18, arPx:18, arPy:24, alRot:0.05 },
     liver_agony:        { bodyX:-18, bodyY:82, torsoRot:-0.14, headRot:-0.18, headDip:26, arShY:7, arRot:0.34, arPx:32, arPy:38, alShY:6, alRot:0.30, alPx:24, alPy:32, alSc:0.95 },
@@ -716,10 +773,14 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
   const BODY_BASE_Y = -58;
 
   const opp = {
-    hp: 100, breath: 100, balance: 100, stun: 0, guard: 100,
+    hp: 100, breath: 100, balance: 100, stun: 0, guard: 100, lucidity: 100,
+    fastPain: 0, visceralPain: 0, diaphragmSpasm: 0, nausea: 0,
     breathPhase: 0, breathFreeze: 0, winded: 0, stagger: 0, dizzy: 0, guardBroken: 0,
     rightWeak: 0, visionBlur: 0,
-    liverPending: false, liverTimer: 0, liverIntensity: 0, isKO: false,
+    liverPending: false, liverTimer: 0, liverIntensity: 0,
+    stomachPending: false, stomachTimer: 0, stomachIntensity: 0,
+    facePallor: 0, faceFlush: 0, coldSweat: 0, tearGlint: 0, breathMist: 0,
+    isKO: false,
     state: 'IDLE', stateTimer: 0, attackCd: 1.7, currentAttack: '',
     currentGuardPose: 'idle_balanced', guardShiftTimer: 0,
     pose: { ...BASE_POSE }, targetPose: { ...BASE_POSE }, blendSpeed: 13,
@@ -805,9 +866,13 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
   }
   function resetMatch() {
     Object.assign(opp, {
-      hp: 100, breath: 100, balance: 100, stun: 0, guard: 100,
+      hp: 100, breath: 100, balance: 100, stun: 0, guard: 100, lucidity: 100,
+      fastPain: 0, visceralPain: 0, diaphragmSpasm: 0, nausea: 0,
       breathFreeze: 0, winded: 0, stagger: 0, dizzy: 0, guardBroken: 0,
-      rightWeak: 0, visionBlur: 0, liverPending: false, liverTimer: 0, liverIntensity: 0,
+      rightWeak: 0, visionBlur: 0,
+      liverPending: false, liverTimer: 0, liverIntensity: 0,
+      stomachPending: false, stomachTimer: 0, stomachIntensity: 0,
+      facePallor: 0, faceFlush: 0, coldSweat: 0, tearGlint: 0, breathMist: 0,
       isKO: false, state: 'IDLE', stateTimer: 0, attackCd: 1.7, currentAttack: '',
       currentGuardPose: 'idle_balanced', guardShiftTimer: 0,
       faceName: 'none', faceBlend: 0, targetFaceBlend: 0,
@@ -1011,14 +1076,26 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
     let guardDmg = z.guard * (isHeavy ? 1.6 : 1.0);
     let callout = z.callout;
 
+    if (!z.isGuard) opp.fastPain = Math.min(1, opp.fastPain + (isHeavy ? 0.72 : 0.42));
+
     if (hb.zone === 'UPPER_ABDOMEN') {
       if (inhalingAtk || Math.sin(opp.breathPhase) > 0.35) {
         breathDmg *= 1.5; hpDmg *= 1.2;
-        callout = 'INHALE COUNTER! 吸氣心窩岔氣!';
+        callout = 'INHALE COUNTER! 吸氣橫膈膜痙攣!';
+        opp.diaphragmSpasm = Math.max(opp.diaphragmSpasm, 1.85);
+      } else {
+        opp.diaphragmSpasm = Math.max(opp.diaphragmSpasm, isHeavy ? 1.2 : 0.55);
       }
       opp.breathFreeze = Math.max(opp.breathFreeze, isHeavy ? 2.4 : 1.4);
-    } else if (hb.zone === 'LOWER_ABDOMEN' && isCounter) {
-      balDmg *= 1.4; callout = 'GUT COUNTER! 重心崩潰!';
+      opp.lucidity = Math.max(0, opp.lucidity - (isHeavy ? 14 : 7));
+      opp.breathMist = 1.0; // Forced-exhale breath puff from solar plexus hit!
+    } else if (hb.zone === 'STOMACH') {
+      opp.stomachPending = true; opp.stomachTimer = 0.25;
+      opp.stomachIntensity = Math.min(1.8, opp.stomachIntensity + (isHeavy ? 1.15 : 0.70) * cMult);
+    } else if (hb.zone === 'LOWER_ABDOMEN') {
+      if (isCounter) { balDmg *= 1.4; callout = 'GUT COUNTER! 重心崩潰!'; }
+      opp.visceralPain = Math.min(1, opp.visceralPain + (isHeavy ? 0.28 : 0.14));
+      opp.lucidity = Math.max(0, opp.lucidity - (isHeavy ? 9 : 4));
     } else if (hb.zone === 'LIVER_FLANK') {
       opp.liverPending = true; opp.liverTimer = 0.38;
       opp.liverIntensity = Math.min(2.0, opp.liverIntensity + (isHeavy ? 1.25 : 0.75) * cMult);
@@ -1026,16 +1103,19 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       opp.rightWeak = Math.max(opp.rightWeak, isHeavy ? 5.0 : 3.0);
     } else if (hb.zone === 'FACE_CENTER') {
       opp.visionBlur = Math.max(opp.visionBlur, isHeavy ? 3.5 : 2.0);
+      opp.tearGlint = 1.0;
+    } else if (hb.zone === 'CHIN' || hb.zone === 'TEMPLE_LEFT' || hb.zone === 'TEMPLE_RIGHT') {
+      opp.lucidity = Math.max(0, opp.lucidity - (isHeavy ? 20 : 10) * cMult);
     }
 
     // Apply pixel-exact soft-body dent directly onto Sakura's anime texture mesh!
     if (!z.isGuard) {
       const [du, dv] = screenToBodyUV(gx, gy);
       const isFlank = hb.zone === 'LIVER_FLANK' || hb.zone === 'SPLEEN_FLANK';
-      const isAb = hb.zone === 'UPPER_ABDOMEN' || hb.zone === 'LOWER_ABDOMEN' || isFlank;
+      const isAb = hb.zone === 'UPPER_ABDOMEN' || hb.zone === 'STOMACH' || hb.zone === 'LOWER_ABDOMEN' || isFlank;
       // Push inward toward torso midline on flank hits, or upward-inward on center abdomen hits!
       let dirX = isFlank ? (hb.zone === 'LIVER_FLANK' ? 0.94 : -0.94) : ((0.5 - du) * 0.8);
-      let dirY = hb.zone === 'UPPER_ABDOMEN' ? -0.82 : (hb.zone === 'LOWER_ABDOMEN' ? 0.62 : (isFlank ? -0.25 : -0.65));
+      let dirY = hb.zone === 'UPPER_ABDOMEN' ? -0.82 : (hb.zone === 'LOWER_ABDOMEN' ? 0.62 : (hb.zone === 'STOMACH' ? -0.45 : (isFlank ? -0.25 : -0.65)));
       const dlen = Math.hypot(dirX, dirY) || 1;
       dirX /= dlen; dirY /= dlen;
 
@@ -1061,6 +1141,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       if (isHeavy || isCounter) { zoomPulse = isCounter ? 1.0 : 0.82; zoomFx = gx; zoomFy = gy; }
       const pm = isHeavy ? 1.0 : 0.65;
       if (hb.zone === 'UPPER_ABDOMEN') queueAbContraction(0.92*pm, 0.15*pm, 0.15*pm, 0.85*pm, 0.18*pm, 0.07, 0.48);
+      else if (hb.zone === 'STOMACH') queueAbContraction(0.55*pm, 0, 0.55*pm, 0.58*pm, 0.28*pm, 0.07, 0.52);
       else if (hb.zone === 'LOWER_ABDOMEN') queueAbContraction(0.42*pm, 0, 0, -0.18*pm, 0.95*pm, 0.07, 0.45);
       else if (hb.zone === 'LIVER_FLANK') queueAbContraction(0.18*pm, 0.62*pm, 0, 0.25*pm, 0.20*pm, 0.07, 0.36);
       else if (hb.zone === 'SPLEEN_FLANK') queueAbContraction(0.18*pm, 0, 0.85*pm, 0.22*pm, 0.18*pm, 0.07, 0.46);
@@ -1097,7 +1178,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
         spawnCallout('COUNTER! ' + callout, gx, gy - 34, '#ffeb47', true);
       } else {
         playPunch(isHeavy ? 0.20 : 0.11, isHeavy ? 155 : 210, isHeavy ? 38 : 65, isHeavy ? 0.72 : 0.45, isHeavy ? 0.28 : 0.22);
-        const isBodyZ = ['UPPER_ABDOMEN','LOWER_ABDOMEN','LIVER_FLANK','SPLEEN_FLANK'].includes(hb.zone);
+        const isBodyZ = ['UPPER_ABDOMEN','STOMACH','LOWER_ABDOMEN','LIVER_FLANK','SPLEEN_FLANK'].includes(hb.zone);
         hs.trigger(hb.zone === 'LIVER_FLANK' ? 'liver_hit' : (isHeavy ? (isBodyZ ? 'heavy_body' : 'heavy_head') : 'light'));
         shake = Math.max(shake, isHeavy ? 10 : 4.5);
         spawnSpark(gx, gy, z.color, isHeavy ? 1.15 : 0.85); spawnSweat(gx, gy, isHeavy ? 12 : 6);
@@ -1105,9 +1186,9 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       }
       opp.state = 'HITSTUN'; opp.stateTimer = isHeavy ? 0.62 : 0.38;
       setPose(z.pose, 22);
-      // Swap to authentic anime facial expression!
+      // 3-Beat Micro-Expression entry!
       if (hb.zone === 'UPPER_ABDOMEN' || hb.zone === 'LOWER_ABDOMEN') setFace('face_winded');
-      else if (hb.zone === 'FACE_CENTER') setFace('face_teary');
+      else if (hb.zone === 'FACE_CENTER' || hb.zone === 'STOMACH') setFace('face_teary');
       else if (hb.zone === 'CHIN' || hb.zone === 'TEMPLE_LEFT' || hb.zone === 'TEMPLE_RIGHT') setFace('face_dizzy');
       else setFace('face_agony');
 
@@ -1210,7 +1291,12 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
     tNow += dt;
 
     if (!opp.isKO) {
-      opp.breathPhase = (opp.breathPhase + dt * (opp.breath < 35 ? 4.4 : 2.6)) % (Math.PI * 2);
+      if (opp.diaphragmSpasm > 0) opp.diaphragmSpasm = Math.max(0, opp.diaphragmSpasm - dt);
+      else opp.breathPhase = (opp.breathPhase + dt * (opp.breath < 35 ? 4.4 : 2.6)) % (Math.PI * 2);
+      opp.fastPain = Math.max(0, opp.fastPain - dt * 2.2);
+      opp.visceralPain = Math.max(0, opp.visceralPain - dt * 0.32);
+      if (opp.breathMist > 0) opp.breathMist = Math.max(0, opp.breathMist - dt * 1.9);
+
       if (opp.breathFreeze > 0) opp.breathFreeze = Math.max(0, opp.breathFreeze - dt);
       else opp.breath = Math.min(100, opp.breath + dt * 12);
       if (opp.winded > 0) opp.winded = Math.max(0, opp.winded - dt);
@@ -1224,16 +1310,28 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       } else opp.guard = Math.min(100, opp.guard + dt * 8);
       if (opp.rightWeak > 0) opp.rightWeak = Math.max(0, opp.rightWeak - dt);
       if (opp.visionBlur > 0) opp.visionBlur = Math.max(0, opp.visionBlur - dt);
+      if (opp.nausea > 0) opp.nausea = Math.max(0, opp.nausea - dt);
+
+      // Hypoxia & visceral shock drain Lucidity (神智), else recover slowly
+      if (opp.breath < 22 || opp.diaphragmSpasm > 0) opp.lucidity = Math.max(0, opp.lucidity - dt * 9.0);
+      else if (opp.visceralPain > 0.45) opp.lucidity = Math.max(0, opp.lucidity - dt * 6.0);
+      else if (opp.dizzy <= 0) opp.lucidity = Math.min(100, opp.lucidity + dt * 6.5);
 
       if (opp.liverPending) {
         opp.liverTimer -= dt;
+        // 3-Beat Micro-Expression Beat 2: sudden autonomic pallor right before shock erupts!
+        if (opp.liverTimer < 0.18) opp.facePallor = Math.max(opp.facePallor, 0.60);
         if (opp.liverTimer <= 0) {
           opp.liverPending = false;
           const inten = opp.liverIntensity; opp.liverIntensity = 0;
           if (aiEnabled) opp.hp = Math.max(0, opp.hp - 11 * inten);
           opp.breath = Math.max(0, opp.breath - 28 * inten);
           opp.balance = Math.max(0, opp.balance - 36 * inten);
+          opp.lucidity = Math.max(0, opp.lucidity - 28 * inten);
+          opp.visceralPain = Math.min(1, opp.visceralPain + 0.85 * inten);
+          opp.facePallor = 1.0; opp.coldSweat = 1.0;
           opp.breathFreeze = Math.max(opp.breathFreeze, 2.2);
+          opp.diaphragmSpasm = Math.max(opp.diaphragmSpasm, 1.4);
           opp.winded = Math.max(opp.winded, 2.0); opp.stagger = Math.max(opp.stagger, 1.8);
           opp.state = 'LIVER_AGONY'; opp.stateTimer = 1.75;
           setPose('liver_agony', 16); setFace('face_agony'); opp.shiver = 1.0; queueAbContraction(0.45, 1.0, 0, 0.55, 0.40, 0.0, 1.45);
@@ -1244,13 +1342,52 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
           playPunch(0.38, 105, 25, 0.85, 0.34);
           hs.trigger('liver_erupt'); shake = 16;
           spawnSpark(540, 560, '#ff2e38', 1.6); spawnSweat(540, 550, 16);
-          spawnCallout('LIVER SHOT!! 延遲劇痛爆發!', 540, 470, '#ff3340', true);
+          spawnCallout('LIVER SHOT!! 迷走神經休克爆發!', 540, 470, '#ff3340', true);
           if (opp.hp <= 0 && !opp.isKO) {
             opp.isKO = true; opp.state = 'KO'; opp.shiver = 0; setPose('ko_down', 7); setFace('face_dizzy');
             overlayMsg = 'LIVER SHOT K.O.!! (按 R 重開)';
           }
         }
       }
+
+      // 0.25s C-fiber delayed Stomach Nausea Cramp!
+      if (opp.stomachPending) {
+        opp.stomachTimer -= dt;
+        if (opp.stomachTimer <= 0) {
+          opp.stomachPending = false;
+          const inten = opp.stomachIntensity; opp.stomachIntensity = 0;
+          if (aiEnabled) opp.hp = Math.max(0, opp.hp - 6.5 * inten);
+          opp.breath = Math.max(0, opp.breath - 18 * inten);
+          opp.lucidity = Math.max(0, opp.lucidity - 16 * inten);
+          opp.visceralPain = Math.min(1, opp.visceralPain + 0.62 * inten);
+          opp.nausea = Math.max(opp.nausea, 2.6 * inten);
+          opp.breathFreeze = Math.max(opp.breathFreeze, 1.3);
+          opp.state = 'STUNNED'; opp.stateTimer = 1.25;
+          setPose('stomach_cramp', 15); setFace('face_teary'); opp.shiver = 0.65;
+          queueAbContraction(0.65, 0, 0.65, 0.68, 0.32, 0.0, 1.15);
+          phys.applyAbdominalImpulse(494/864, 845/1152, -0.35, -0.65, true, 1.15);
+          playPunch(0.24, 125, 38, 0.68, 0.26);
+          shake = Math.max(shake, 10);
+          spawnCallout('STOMACH CRAMP! 胃部反胃絞痛!', 680, 460, '#9ee640', true);
+        }
+      }
+
+      // Smoothly update autonomic facial physiology layers
+      const tPal = Math.min(1, opp.visceralPain * 0.85 + (opp.nausea > 0 ? 0.45 : 0));
+      const tFlu = Math.min(1, (1 - opp.breath / 100) * 0.78 + (opp.winded > 0 ? 0.35 : 0)) * (1 - tPal * 0.65);
+      const tSw  = Math.min(1, opp.visceralPain * 0.90 + (1 - opp.lucidity / 100) * 0.65 + (opp.nausea > 0 ? 0.45 : 0));
+      const tTr  = Math.min(1, (opp.visionBlur > 0 ? 0.92 : 0) + (opp.diaphragmSpasm > 0 ? 0.55 : 0) + opp.visceralPain * 0.50);
+      opp.facePallor += (tPal - opp.facePallor) * Math.min(1, dt * 5.0);
+      opp.faceFlush  += (tFlu - opp.faceFlush)  * Math.min(1, dt * 4.0);
+      opp.coldSweat  += (tSw  - opp.coldSweat)  * Math.min(1, dt * 3.5);
+      opp.tearGlint  += (tTr  - opp.tearGlint)  * Math.min(1, dt * 6.0);
+
+      // Live dynamic core tension: braced athlete abs vs compromised soft belly!
+      const compromised = opp.winded > 0 || opp.diaphragmSpasm > 0 || opp.stagger > 0 || opp.nausea > 0 || opp.dizzy > 0;
+      const inhaling = Math.sin(opp.breathPhase) > 0.35 || opp.state === 'TELEGRAPH' || opp.state === 'RECOVER';
+      phys.coreTension = compromised ? 0.08 : (inhaling ? 0.20 : Math.max(0.10, Math.min(0.92, 0.86 * (opp.lucidity / 100) * (1 - opp.visceralPain * 0.75))));
+      phys.diaphragmSpasm = Math.min(1, opp.diaphragmSpasm);
+      phys.nauseaSpasm = Math.min(1, opp.nausea * 0.5);
 
       if (opp.guardShiftTimer > 0) {
         opp.guardShiftTimer -= dt;
@@ -1461,6 +1598,10 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       gl.uniform2f(gl.getUniformLocation(progBody, 'uShake'), shX, shY);
       gl.uniform1f(gl.getUniformLocation(progBody, 'uFaceBlend'), opp.faceName === 'none' ? 0 : opp.faceBlend);
       gl.uniform4f(gl.getUniformLocation(progBody, 'uFaceRect'), FACE_UV_RECT[0], FACE_UV_RECT[1], FACE_UV_RECT[2], FACE_UV_RECT[3]);
+      gl.uniform1f(gl.getUniformLocation(progBody, 'uFacePallor'), opp.facePallor);
+      gl.uniform1f(gl.getUniformLocation(progBody, 'uFaceFlush'), opp.faceFlush);
+      const eyeTrem = Math.min(1, (1 - opp.lucidity / 100) * 0.8 + opp.visceralPain * 0.65 + opp.fastPain * 0.35) * 0.008;
+      gl.uniform2f(gl.getUniformLocation(progBody, 'uFaceTremor'), Math.sin(tNow * 55) * eyeTrem, Math.cos(tNow * 71) * eyeTrem);
       gl.uniform1f(gl.getUniformLocation(progBody, 'uImpactTint'), opp.impactTint);
       gl.uniform1f(gl.getUniformLocation(progBody, 'uAspect'), BODY_W / BODY_H);
 
@@ -1600,6 +1741,41 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       hud.fillStyle = `rgba(255,255,255,${r0 * 0.95})`; hud.beginPath(); hud.arc(s.x, s.y, s.r * 0.85, 0, Math.PI * 2); hud.fill();
     }
 
+    // Live Anchored Facial Physiology Micro-Details (Cold Sweat Beads, Eye Tear Glints & Forced-Exhale Breath Mist!)
+    if (assetsReady && !opp.isKO) {
+      if (opp.coldSweat > 0.15) {
+        const swA = Math.min(1, (opp.coldSweat - 0.15) * 1.25);
+        const dropProg = (tNow * 0.85) % 1.0;
+        const tPt = deformBodyUV(0.385, 0.285 + dropProg * 0.055, p, breathExp, swayX, bobY, shivX);
+        hud.save();
+        hud.fillStyle = `rgba(210, 242, 255, ${swA * (1 - dropProg * 0.7) * 0.88})`;
+        hud.beginPath(); hud.ellipse(tPt[0], tPt[1], 3.2, 5.8, 0.12, 0, Math.PI * 2); hud.fill();
+        hud.fillStyle = `rgba(255, 255, 255, ${swA * 0.9})`;
+        hud.beginPath(); hud.arc(tPt[0] - 0.8, tPt[1] - 1.5, 1.2, 0, Math.PI * 2); hud.fill();
+        hud.restore();
+      }
+      if (opp.tearGlint > 0.18) {
+        const tgA = Math.min(1, (opp.tearGlint - 0.18) * 1.25) * (0.72 + 0.28 * Math.sin(tNow * 9.0));
+        const eR = deformBodyUV(0.415, 0.322, p, breathExp, swayX, bobY, shivX);
+        const eL = deformBodyUV(0.525, 0.320, p, breathExp, swayX, bobY, shivX);
+        [eR, eL].forEach(([ex, ey]) => {
+          hud.fillStyle = `rgba(215, 246, 255, ${tgA * 0.85})`;
+          hud.beginPath(); hud.ellipse(ex, ey, 5.2, 3.0, 0, 0, Math.PI * 2); hud.fill();
+          hud.fillStyle = `rgba(255, 255, 255, ${tgA * 0.95})`;
+          hud.beginPath(); hud.arc(ex - 1.2, ey - 0.5, 1.8, 0, Math.PI * 2); hud.fill();
+        });
+      }
+      if (opp.breathMist > 0.04) {
+        const mPt = deformBodyUV(0.468, 0.372, p, breathExp, swayX, bobY, shivX);
+        const spread = (1 - opp.breathMist) * 44;
+        const mg = hud.createRadialGradient(mPt[0], mPt[1] + spread * 0.35, 4, mPt[0], mPt[1] + spread * 0.45, 24 + spread);
+        mg.addColorStop(0, `rgba(245, 250, 255, ${opp.breathMist * 0.55})`);
+        mg.addColorStop(1, 'rgba(245, 250, 255, 0)');
+        hud.fillStyle = mg;
+        hud.beginPath(); hud.arc(mPt[0], mPt[1] + spread * 0.4, 24 + spread, 0, Math.PI * 2); hud.fill();
+      }
+    }
+
     // Full-Size 12oz Protagonist Boxing Gloves (scaled to match Sakura's close-up proportions!)
     const bx = 640 + player.bodyOffX, by = 720 + player.bodyOffY;
     let lx = bx - (player.defState === 'BLOCK' ? 115 : 375), ly = by - (player.defState === 'BLOCK' ? 215 : 52);
@@ -1689,11 +1865,12 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
   function drawHUD() {
     hud.fillStyle = '#ffd9e6'; hud.font = 'bold 18px sans-serif'; hud.textAlign = 'left';
     hud.fillText('SAKURA 櫻 — 紅蓮雙馬尾', 24, 34);
-    drawGauge(24, 44, 330, 'HP 意識', opp.hp, '#f2385c');
-    drawGauge(24, 66, 330, '呼吸 (上腹弱點)', opp.breath, '#ffa626');
-    drawGauge(24, 88, 330, '下盤平衡 (下腹)', opp.balance, '#fadc38');
-    drawGauge(24, 110, 330, '腦震盪暈眩 (下巴)', opp.stun, '#eb52f2');
-    drawGauge(24, 132, 330, '護架耐久 (雙臂)', opp.guard, '#52adff');
+    drawGauge(24, 44, 330, 'HP 體力', opp.hp, '#f2385c');
+    drawGauge(24, 66, 330, '神智 (內臟/缺氧)', opp.lucidity, '#a78bfa');
+    drawGauge(24, 88, 330, '呼吸 (橫膈膜)', opp.breath, '#ffa626');
+    drawGauge(24, 110, 330, '下盤平衡 (下腹)', opp.balance, '#fadc38');
+    drawGauge(24, 132, 330, '腦震盪暈眩 (下巴)', opp.stun, '#eb52f2');
+    drawGauge(24, 154, 330, '護架耐久 (雙臂)', opp.guard, '#52adff');
 
     hud.fillStyle = '#ade0ff'; hud.font = 'bold 18px sans-serif'; hud.textAlign = 'right';
     hud.fillText('CHALLENGER 挑戰者', W - 24, 34);
@@ -1719,12 +1896,17 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
     }
     const tags = [];
     if (opp.liverPending) tags.push('肝臟延遲痛倒數中...');
+    if (opp.stomachPending) tags.push('胃部絞痛湧上中...');
+    if (opp.diaphragmSpasm > 0) tags.push('橫膈膜痙攣鎖死');
+    if (opp.nausea > 0) tags.push('胃部反胃乾嘔');
     if (opp.winded > 0) tags.push('岔氣虛弱');
     if (opp.stagger > 0) tags.push('下盤失衡');
     if (opp.dizzy > 0) tags.push('腦震盪暈眩');
     if (opp.guardBroken > 0) tags.push('破防');
     if (opp.rightWeak > 0) tags.push('右拳無力');
     if (opp.visionBlur > 0) tags.push('淚目視線模糊');
+    if (opp.lucidity < 45) tags.push('神智恍惚');
+    if (phys.coreTension < 0.25) tags.push('核心失守 (腹肌軟化)');
     if (tags.length > 0) {
       hud.fillStyle = '#ff8ca6'; hud.font = 'bold 16px sans-serif';
       hud.fillText(tags.join(' | '), 640, 96);

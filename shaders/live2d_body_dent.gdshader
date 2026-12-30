@@ -12,6 +12,9 @@ uniform sampler2D phys_field : filter_linear; // Live 13x9 SoftBodyPhysics (dx, 
 uniform float phys_active = 0.0;
 uniform float face_blend : hint_range(0.0, 1.0) = 0.0;
 uniform vec4 face_rect = vec4(0.34259, 0.23090, 0.25463, 0.17361);
+uniform float face_pallor : hint_range(0.0, 1.0) = 0.0;  // Vagal shock / nausea sudden pallor!
+uniform float face_flush : hint_range(0.0, 1.0) = 0.0;   // Hypoxia / panting cheek flush!
+uniform vec2 face_tremor = vec2(0.0);                    // Micro eye/expression tremor on low lucidity!
 uniform float impact_tint : hint_range(0.0, 1.0) = 0.0;
 uniform float body_aspect = 0.75;
 uniform float ab_brace : hint_range(0.0, 1.2) = 0.0;       // Phase-2 rectus abdominis tensing
@@ -140,12 +143,23 @@ void fragment() {
 		discard;
 	}
 
-	// Seamless facial expression overlay
-	if (face_blend > 0.01) {
-		vec2 fuv = (uv - face_rect.xy) / face_rect.zw;
-		if (fuv.x > 0.0 && fuv.x < 1.0 && fuv.y > 0.0 && fuv.y < 1.0) {
-			vec4 fcol = texture(face_tex, fuv);
+	// Seamless facial expression overlay + autonomic pallor/flush/eye-tremor physiology layer!
+	vec2 fuv = (uv - face_rect.xy) / face_rect.zw;
+	if (fuv.x > 0.0 && fuv.x < 1.0 && fuv.y > 0.0 && fuv.y < 1.0) {
+		if (face_blend > 0.01) {
+			vec4 fcol = texture(face_tex, clamp(fuv + face_tremor, vec2(0.0), vec2(1.0)));
 			col.rgb = mix(col.rgb, fcol.rgb, clamp(fcol.a * face_blend, 0.0, 1.0));
+		}
+		float fmask = sin(fuv.x * 3.1415926) * sin(fuv.y * 3.1415926);
+		if (face_pallor > 0.01) {
+			float lum = dot(col.rgb, vec3(0.299, 0.587, 0.114));
+			vec3 pale = mix(vec3(lum), vec3(0.84, 0.89, 0.96), 0.35);
+			col.rgb = mix(col.rgb, pale, clamp(face_pallor * 0.55 * fmask, 0.0, 0.55));
+		}
+		if (face_flush > 0.01) {
+			float cheek_l = exp(-dot((fuv - vec2(0.28, 0.64)) * vec2(3.6, 4.5), (fuv - vec2(0.28, 0.64)) * vec2(3.6, 4.5)));
+			float cheek_r = exp(-dot((fuv - vec2(0.72, 0.64)) * vec2(3.6, 4.5), (fuv - vec2(0.72, 0.64)) * vec2(3.6, 4.5)));
+			col.rgb = mix(col.rgb, vec3(0.98, 0.42, 0.50), clamp((cheek_l + cheek_r) * face_flush * 0.48, 0.0, 0.45));
 		}
 	}
 

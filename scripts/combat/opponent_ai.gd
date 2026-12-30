@@ -37,6 +37,7 @@ func _ready() -> void:
 		add_child(physiology)
 
 	physiology.liver_pain_erupted.connect(_on_liver_pain_erupted)
+	physiology.stomach_cramp_erupted.connect(_on_stomach_cramp_erupted)
 	physiology.winded_triggered.connect(_on_winded_triggered)
 	physiology.stagger_triggered.connect(_on_stagger_triggered)
 	physiology.dizzy_triggered.connect(_on_dizzy_triggered)
@@ -65,12 +66,30 @@ func is_inhaling_attack() -> bool:
 func _process(delta: float) -> void:
 	physiology.step(delta)
 	_update_ai(delta)
+	if rig.torso != null and rig.torso.phys != null:
+		rig.torso.phys.core_tension = physiology.get_core_tension(is_counter_window())
+		rig.torso.phys.diaphragm_spasm = clampf(physiology.diaphragm_spasm_timer, 0.0, 1.0)
+		rig.torso.phys.nausea_spasm = clampf(physiology.nausea_timer * 0.5, 0.0, 1.0)
+		var fp := physiology.get_face_physiology()
+		var tr_amp := float(fp["eye_tremor"]) * 0.008
+		var tr_vec := Vector2(sin(Time.get_ticks_msec() * 0.055), cos(Time.get_ticks_msec() * 0.071)) * tr_amp
+		rig.torso.set_face_physiology(float(fp["pallor"]), float(fp["flush"]), tr_vec)
 	rig.update_rig(
 		delta,
 		physiology.get_breath_expansion(),
 		physiology.winded_timer > 0.0 or physiology.breath < 35.0,
 		physiology.is_ko
 	)
+
+func _on_stomach_cramp_erupted(_intensity: float, _hp_dmg: float) -> void:
+	state = AIState.STUNNED
+	state_timer = 1.25
+	rig.set_pose("stomach_cramp", 15.0)
+	rig.set_expression(BishoujoFace.Mood.TEARY)
+	rig.set_shiver(0.65)
+	if rig.torso != null:
+		rig.torso.queue_abdominal_contraction(0.65, 0.0, 0.65, 0.68, 0.32, 0.0, 1.15)
+	callout_requested.emit("STOMACH CRAMP! 胃部反胃絞痛!", global_position + Vector2(36, 40), Color(0.62, 0.95, 0.25), true)
 
 func _update_ai(delta: float) -> void:
 	if state == AIState.KO:

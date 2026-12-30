@@ -303,6 +303,13 @@ func update_mesh() -> void:
 	mesh_poly.polygon = _verts
 	_sync_shader_uniforms()
 
+func set_face_physiology(pallor: float, flush: float, tremor: Vector2) -> void:
+	if shader_mat == null:
+		return
+	shader_mat.set_shader_parameter("face_pallor", clampf(pallor, 0.0, 1.0))
+	shader_mat.set_shader_parameter("face_flush", clampf(flush, 0.0, 1.0))
+	shader_mat.set_shader_parameter("face_tremor", tremor)
+
 func _sync_shader_uniforms() -> void:
 	if shader_mat == null:
 		return
