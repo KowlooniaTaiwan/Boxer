@@ -66,18 +66,18 @@ const NAMED_POSES: Dictionary = {
 	"guard_chest":        { "ar_sh_y": 5.0,  "ar_rot": 0.28, "ar_px": 34.0, "ar_py": 32.0,  "ar_sc": 0.98, "al_sh_y": 4.0,  "al_rot": -0.18, "al_px": -34.0, "al_py": 18.0,  "al_sc": 1.00, "ab_crunch": 0.14 },
 	"guard_liver":        { "ar_sh_y": 6.0,  "ar_rot": 0.22, "ar_px": 22.0, "ar_py": 38.0,  "ar_sc": 1.00, "al_rot": -0.10, "al_px": -12.0, "al_py": -16.0, "al_sc": 1.02, "flank_r": 0.18 },
 	"guard_open":         { "ar_rot": -0.34, "ar_px": -36.0, "ar_py": 8.0,  "ar_sc": 0.95, "al_rot": 0.32, "al_px": 38.0, "al_py": 8.0, "al_sc": 0.96, "head_rot": 0.08 },
-	# === DISTINCT PHYSIOLOGICAL HIT POSES (Rule 5: Pelvis stays anchored on normal abdominal hits!) ===
-	"solar_plexus":       { "body_y": 0.0, "torso_rot": 0.03, "head_rot": 0.08, "head_dip": 22.0, "ar_sh_y": 6.0, "ar_rot": 0.30, "ar_px": 34.0, "ar_py": 32.0, "ar_sc": 0.96, "al_sh_y": 6.0, "al_rot": -0.24, "al_px": -34.0, "al_py": 24.0, "al_sc": 0.98 },
-	"stomach_wince":      { "body_x": -6.0, "body_y": 0.0, "torso_rot": 0.05, "head_rot": 0.06, "head_dip": 14.0, "ar_sh_y": 4.0, "ar_rot": 0.20, "ar_px": 22.0, "ar_py": 26.0, "al_sh_y": 5.0, "al_rot": -0.26, "al_px": -28.0, "al_py": 28.0 },
-	"stomach_cramp":      { "body_x": -10.0, "body_y": 24.0, "torso_rot": 0.09, "head_rot": 0.12, "head_dip": 28.0, "ar_sh_y": 6.0, "ar_rot": 0.32, "ar_px": 34.0, "ar_py": 36.0, "al_sh_y": 7.0, "al_rot": -0.28, "al_px": -36.0, "al_py": 32.0, "al_sc": 0.96 },
-	"lower_gut":          { "body_y": 0.0, "torso_rot": -0.04, "head_rot": -0.06, "head_dip": 6.0, "ar_sh_y": -4.0, "ar_rot": -0.16, "ar_px": -16.0, "ar_py": -10.0, "al_sh_y": -4.0, "al_rot": 0.16, "al_px": 18.0, "al_py": -10.0 },
-	"liver_wince":        { "body_x": 8.0, "body_y": 0.0, "torso_rot": -0.05, "ar_sh_y": 4.0, "ar_rot": 0.18, "ar_px": 18.0, "ar_py": 24.0, "al_rot": 0.05 },
-	"liver_agony":        { "body_x": -18.0, "body_y": 82.0, "torso_rot": -0.14, "head_rot": -0.18, "head_dip": 26.0, "ar_sh_y": 7.0, "ar_rot": 0.34, "ar_px": 32.0, "ar_py": 38.0, "al_sh_y": 6.0, "al_rot": 0.30, "al_px": 24.0, "al_py": 32.0, "al_sc": 0.95 },
-	"spleen_crunch":      { "body_x": -10.0, "body_y": 0.0, "torso_rot": 0.08, "head_rot": 0.10, "ar_rot": -0.14, "ar_px": -16.0, "ar_py": 16.0, "al_sh_y": 5.0, "al_rot": -0.22, "al_px": -24.0, "al_py": 24.0 },
-	"chin_whip":          { "body_y": -8.0, "torso_rot": 0.10, "head_rot": 0.26, "head_dip": -20.0, "ar_rot": -0.24, "ar_px": -26.0, "al_rot": 0.24, "al_px": 26.0 },
-	"nose_snap":          { "body_y": -5.0, "torso_rot": -0.04, "head_rot": -0.09, "head_dip": -18.0, "ar_sh_y": -5.0, "ar_rot": 0.16, "ar_px": 22.0, "ar_py": -14.0, "al_sh_y": -5.0, "al_rot": -0.24, "al_px": -26.0, "al_py": -28.0 },
-	"temple_left":        { "body_x": -34.0, "body_y": 16.0, "torso_rot": -0.14, "head_rot": -0.24, "ar_rot": -0.22, "ar_px": -28.0, "al_rot": 0.10, "al_px": 14.0 },
-	"temple_right":       { "body_x": 34.0,  "body_y": 16.0, "torso_rot": 0.14,  "head_rot": 0.24,  "ar_rot": -0.08, "ar_px": -12.0, "al_rot": 0.24, "al_px": 28.0 },
+	# === DISTINCT PHYSIOLOGICAL HIT POSES (Guard slackens & opens outward on impact!) ===
+	"solar_plexus":       { "body_y": 0.0, "torso_rot": 0.03, "head_rot": 0.08, "head_dip": 22.0, "ar_sh_y": 6.0, "ar_rot": -0.20, "ar_px": -22.0, "ar_py": 34.0, "ar_sc": 0.95, "al_sh_y": 6.0, "al_rot": 0.20, "al_px": 24.0, "al_py": 32.0, "al_sc": 0.96 },
+	"stomach_wince":      { "body_x": -6.0, "body_y": 0.0, "torso_rot": 0.05, "head_rot": 0.06, "head_dip": 14.0, "ar_sh_y": 5.0, "ar_rot": -0.16, "ar_px": -18.0, "ar_py": 30.0, "ar_sc": 0.96, "al_sh_y": 5.0, "al_rot": 0.18, "al_px": 20.0, "al_py": 30.0, "al_sc": 0.96 },
+	"stomach_cramp":      { "body_x": -10.0, "body_y": 24.0, "torso_rot": 0.09, "head_rot": 0.12, "head_dip": 28.0, "ar_sh_y": 7.0, "ar_rot": -0.24, "ar_px": -24.0, "ar_py": 38.0, "ar_sc": 0.94, "al_sh_y": 7.0, "al_rot": 0.24, "al_px": 26.0, "al_py": 36.0, "al_sc": 0.95 },
+	"lower_gut":          { "body_y": 0.0, "torso_rot": -0.04, "head_rot": -0.06, "head_dip": 6.0, "ar_sh_y": 4.0, "ar_rot": -0.22, "ar_px": -24.0, "ar_py": 26.0, "ar_sc": 0.96, "al_sh_y": 4.0, "al_rot": 0.22, "al_px": 26.0, "al_py": 26.0, "al_sc": 0.96 },
+	"liver_wince":        { "body_x": 8.0, "body_y": 0.0, "torso_rot": -0.05, "ar_sh_y": 5.0, "ar_rot": -0.14, "ar_px": -16.0, "ar_py": 28.0, "ar_sc": 0.96, "al_sh_y": 4.0, "al_rot": 0.16, "al_px": 18.0, "al_py": 24.0, "al_sc": 0.97 },
+	"liver_agony":        { "body_x": -18.0, "body_y": 82.0, "torso_rot": -0.14, "head_rot": -0.18, "head_dip": 26.0, "ar_sh_y": 7.0, "ar_rot": -0.18, "ar_px": -16.0, "ar_py": 42.0, "ar_sc": 0.94, "al_sh_y": 7.0, "al_rot": 0.30, "al_px": 30.0, "al_py": 40.0, "al_sc": 0.94 },
+	"spleen_crunch":      { "body_x": -10.0, "body_y": 0.0, "torso_rot": 0.08, "head_rot": 0.10, "ar_sh_y": 5.0, "ar_rot": -0.22, "ar_px": -24.0, "ar_py": 28.0, "ar_sc": 0.96, "al_sh_y": 6.0, "al_rot": 0.20, "al_px": 22.0, "al_py": 30.0, "al_sc": 0.96 },
+	"chin_whip":          { "body_y": -8.0, "torso_rot": 0.10, "head_rot": 0.26, "head_dip": -20.0, "ar_sh_y": 4.0, "ar_rot": -0.28, "ar_px": -30.0, "ar_py": 22.0, "ar_sc": 0.95, "al_sh_y": 4.0, "al_rot": 0.28, "al_px": 30.0, "al_py": 22.0, "al_sc": 0.95 },
+	"nose_snap":          { "body_y": -5.0, "torso_rot": -0.04, "head_rot": -0.09, "head_dip": -18.0, "ar_sh_y": 3.0, "ar_rot": -0.22, "ar_px": -26.0, "ar_py": 18.0, "ar_sc": 0.96, "al_sh_y": 3.0, "al_rot": 0.22, "al_px": 26.0, "al_py": 18.0, "al_sc": 0.96 },
+	"temple_left":        { "body_x": -34.0, "body_y": 16.0, "torso_rot": -0.14, "head_rot": -0.24, "ar_sh_y": 5.0, "ar_rot": -0.26, "ar_px": -30.0, "ar_py": 26.0, "ar_sc": 0.95, "al_sh_y": 5.0, "al_rot": 0.22, "al_px": 24.0, "al_py": 24.0, "al_sc": 0.96 },
+	"temple_right":       { "body_x": 34.0,  "body_y": 16.0, "torso_rot": 0.14,  "head_rot": 0.24,  "ar_sh_y": 5.0, "ar_rot": -0.20, "ar_px": -22.0, "ar_py": 24.0, "ar_sc": 0.96, "al_sh_y": 5.0, "al_rot": 0.28, "al_px": 30.0, "al_py": 26.0, "al_sc": 0.95 },
 	"guard_right":        { "ar_sh_x": -4.0, "ar_rot": -0.12, "ar_px": -14.0, "ar_sc": 0.94, "torso_rot": 0.03 },
 	"guard_left":         { "al_sh_x": 4.0,  "al_rot": 0.12,  "al_px": 14.0,  "al_sc": 0.94, "torso_rot": -0.03 },
 	"ko_down":            { "body_y": 195.0, "torso_rot": 0.22, "head_rot": 0.28, "ar_rot": -0.36, "ar_px": -28.0, "ar_py": 32.0, "al_rot": 0.36, "al_px": 28.0, "al_py": 32.0 },
@@ -214,7 +214,7 @@ func update_rig(delta: float, breath_expansion: float, _is_winded: bool, is_ko: 
 	if shadow_ragdoll != null:
 		shadow_ragdoll.step(delta, lucidity, is_ko)
 
-	_face_blend = lerpf(_face_blend, _target_face_blend, clampf(delta * 16.0, 0.0, 1.0))
+	_face_blend = lerpf(_face_blend, _target_face_blend, clampf(delta * 42.0, 0.0, 1.0))
 	torso.set_face_overlay(_face_key, _face_blend)
 
 	if _telegraph_flash > 0.0:
