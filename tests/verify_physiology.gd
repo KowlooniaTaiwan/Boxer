@@ -338,6 +338,13 @@ func _process(_delta: float) -> bool:
 	_assert_true(kd_ab_set.size() == 5, "Knockdown system routes 5 distinct abdominal slow-mo animations (%s)" % str(kd_ab))
 	_assert_true(kd_head_1 == "kd_head_chin_lift" and kd_head_2 == "kd_head_temple_spin", "Knockdown system routes 2 distinct head slow-mo animations (%s, %s)" % [kd_head_1, kd_head_2])
 
+	# 24) Physiological Retching ("想吐") Condition System
+	phys.reset()
+	var r_low := phys.add_retch_pressure(45.0)
+	_assert_true(not r_low and phys.retch_meter >= 44.9 and phys.retch_timer == 0.0, "Moderate nausea pressure builds retch_meter (%.1f) without premature trigger" % phys.retch_meter)
+	var r_trig := phys.add_retch_pressure(60.0)
+	_assert_true(r_trig and phys.retch_timer > 1.2 and phys.face_pallor >= 0.90 and phys.cold_sweat >= 0.80, "Crossing 100 retch pressure triggers retching episode (timer=%.2fs, pallor=%.2f)" % [phys.retch_timer, phys.face_pallor])
+
 	if _failures == 0:
 		print("=== ALL VERIFICATION CHECKS PASSED ===")
 		quit(0)

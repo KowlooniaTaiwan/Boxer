@@ -74,6 +74,10 @@ var tear_glint: float = 0.0
 var zone_damage: Dictionary = {}
 # Persistent 4-Organ Internal Trauma System (0..100, reflected directly in idle baseline expression!)
 var organ_trauma: Dictionary = { "diaphragm": 0.0, "stomach": 0.0, "liver": 0.0, "spleen_core": 0.0 }
+# Physiological Retching ("想吐") Condition System
+var retch_meter: float = 0.0
+var retch_timer: float = 0.0
+var post_rise_vuln: float = 0.0
 
 var is_ko: bool = false
 
@@ -114,7 +118,23 @@ func reset() -> void:
 	tear_glint = 0.0
 	zone_damage.clear()
 	organ_trauma = { "diaphragm": 0.0, "stomach": 0.0, "liver": 0.0, "spleen_core": 0.0 }
+	retch_meter = 0.0
+	retch_timer = 0.0
+	post_rise_vuln = 0.0
 	is_ko = false
+
+func add_retch_pressure(amount: float) -> bool:
+	if is_ko or is_down_counting or retch_timer > 0.0:
+		return false
+	retch_meter = minf(100.0, retch_meter + amount)
+	if retch_meter >= 100.0:
+		retch_meter = 38.0
+		retch_timer = 1.48
+		nausea_timer = maxf(nausea_timer, 2.2)
+		face_pallor = maxf(face_pallor, 0.92)
+		cold_sweat = maxf(cold_sweat, 0.85)
+		return true
+	return false
 
 func apply_organ_trauma(zone_id: int, power: float = 1.0, is_counter: bool = false) -> void:
 	var base := 18.5 * clampf(power, 0.5, 1.5) * (1.3 if is_counter else 1.0)

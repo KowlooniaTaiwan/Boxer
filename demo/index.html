@@ -989,6 +989,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     solar_plexus:       { bodyY:8, torsoRot:0.03, headRot:0.06, arShY:7, arRot:-0.20, arPx:-20, arPy:40, arSc:1.07, alShY:7, alRot:0.20, alPx:22, alPy:38, alSc:1.07 },
     stomach_wince:      { bodyX:-8, bodyY:6, torsoRot:0.05, headRot:0.06, arShY:6, arRot:-0.16, arPx:-16, arPy:34, arSc:1.05, alShY:6, alRot:0.18, alPx:18, alPy:34, alSc:1.05 },
     stomach_cramp:      { bodyX:-12, bodyY:18, torsoRot:0.08, headRot:0.10, arShY:8, arRot:-0.24, arPx:-22, arPy:44, arSc:1.08, alShY:8, alRot:0.24, alPx:24, alPy:42, alSc:1.08 },
+    retch_heave:        { bodyX:-10, bodyY:24, torsoRot:0.11, headRot:0.12, arShY:8, arRot:0.18, arPx:26, arPy:44, arSc:1.04, alShY:8, alRot:0.32, alPx:34, alPy:36, alSc:1.06 },
     lower_gut:          { bodyY:10, torsoRot:-0.04, headRot:-0.05, arShY:6, arRot:-0.22, arPx:-20, arPy:34, arSc:1.06, alShY:6, alRot:0.22, alPx:22, alPy:34, alSc:1.06 },
     liver_wince:        { bodyX:10, bodyY:6, torsoRot:-0.05, arShY:6, arRot:-0.14, arPx:-14, arPy:32, arSc:1.05, alShY:5, alRot:0.16, alPx:16, alPy:28, alSc:1.05 },
     liver_agony:        { bodyX:-18, bodyY:56, torsoRot:-0.12, headRot:-0.14, arShY:8, arRot:-0.18, arPx:-14, arPy:46, arSc:1.08, alShY:8, alRot:0.30, alPx:28, alPy:44, alSc:1.08 },
@@ -1025,6 +1026,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
   const opp = {
     hp: 100, breath: 100, balance: 100, stun: 0, guard: 100, lucidity: 100,
     fastPain: 0, visceralPain: 0, diaphragmSpasm: 0, nausea: 0,
+    retchMeter: 0, retchTimer: 0, retchPulse: 0, postRiseVuln: 0,
     breathPhase: 0, breathFreeze: 0, winded: 0, stagger: 0, dizzy: 0, guardBroken: 0,
     rightWeak: 0, visionBlur: 0,
     liverPending: false, liverTimer: 0, liverIntensity: 0,
@@ -1550,6 +1552,34 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     return topVal >= 65 ? 'face_ab_hollow_gasp' : 'face_ab_grit';
   }
 
+  function triggerRetchEpisode(reason = '胃部翻湧劇烈想吐!') {
+    if (opp.isKO || opp.isDownCounting || opp.kdAnim || opp.retchTimer > 0) return;
+    opp.retchMeter = 38; // Partial relief after dry-heave, still queasy!
+    opp.retchTimer = 1.48;
+    opp.retchPulse = 0.45;
+    opp.nausea = Math.max(opp.nausea, 2.2);
+    opp.breathFreeze = Math.max(opp.breathFreeze, 1.1);
+    opp.facePallor = Math.max(opp.facePallor, 0.92);
+    opp.coldSweat = Math.max(opp.coldSweat, 0.85);
+    opp.tearGlint = Math.max(opp.tearGlint, 0.78);
+    opp.breathMist = Math.max(opp.breathMist, 1.25);
+    opp.shiver = Math.max(opp.shiver, 0.55);
+    opp.snesRetaliation = false;
+    opp.state = 'RETCHING';
+    opp.stateTimer = 1.48;
+    setPose('retch_heave', 12);
+    setFace('face_ab_gag_heave', 1.55, true);
+    triggerAbMangaAnim('STOMACH', true, true, 'straight');
+    playPunch(0.26, 108, 42, 0.62, 0.22);
+    spawnCallout(`NAUSEA!! ${reason} (大破綻!)`, 0, 0, '#a3e635', true);
+  }
+
+  function addRetchPressure(amount, reason = '胃部翻湧劇烈想吐!') {
+    if (opp.isKO || opp.isDownCounting || opp.kdAnim || opp.retchTimer > 0) return;
+    opp.retchMeter = Math.min(100, opp.retchMeter + amount);
+    if (opp.retchMeter >= 100) triggerRetchEpisode(reason);
+  }
+
   function triggerAbMangaAnim(zoneKey, isHeavy = false, startAtF2 = false, punchType = 'straight') {
     let z = '';
     if (zoneKey === 'UPPER_ABDOMEN') z = 'solar';
@@ -1605,6 +1635,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       hp: 100, breath: 100, balance: 100, stun: 0, guard: 100, lucidity: 100,
       kdCount: 0, isDownCounting: false, kdSec: 0, kdRiseAt: 6, kdLastInt: 0, kdReason: '', kdAnim: null, lastHitZone: '', wear: 0,
       fastPain: 0, visceralPain: 0, diaphragmSpasm: 0, nausea: 0,
+      retchMeter: 0, retchTimer: 0, retchPulse: 0, postRiseVuln: 0,
       breathFreeze: 0, winded: 0, stagger: 0, dizzy: 0, guardBroken: 0,
       rightWeak: 0, visionBlur: 0,
       liverPending: false, liverTimer: 0, liverIntensity: 0,
@@ -1799,12 +1830,12 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
 
     const z = ZONES[hb.zone];
     const syn = computeSynergy(g.punchType, hb.zone);
-    const isCounter = (opp.state === 'TELEGRAPH' || opp.state === 'RECOVER') && !z.isGuard;
+    const isCounter = (opp.state === 'TELEGRAPH' || opp.state === 'RECOVER' || opp.state === 'RETCHING') && !z.isGuard;
     const inhalingAtk = opp.state === 'TELEGRAPH' && opp.currentAttack === 'uppercut';
     const momentum = activeGlove.mass * activeGlove.speedMult * g.power * fatPow;
     const basePow = (g.isHeavy ? 11.5 : 6.5) * momentum * syn.dmg;
     const cMult = isCounter ? 1.45 : 1.0;
-    const vMult = (opp.winded > 0 || opp.stagger > 0 || opp.dizzy > 0 || opp.guardBroken > 0) ? 1.25 : 1.0;
+    const vMult = (opp.winded > 0 || opp.stagger > 0 || opp.dizzy > 0 || opp.guardBroken > 0 || opp.retchTimer > 0) ? 1.25 : 1.0;
 
     // Plan 2C: Persistent Localized Damage Accumulation (Stage 1: 15+, Stage 2: 40+, Stage 3: 75+)
     let bruiseVuln = 1.0;
@@ -1815,6 +1846,28 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       opp.zoneDamage[hb.zone] = nextD;
       opp.zoneHits[hb.zone] = (opp.zoneHits[hb.zone] || 0) + 1;
       applyOrganTrauma(hb.zone, g.power * activeGlove.pressureMult, isCounter, g.punchType);
+      // 4 Physiological Retching ("想吐") Trigger Conditions:
+      const isAbHit = ['UPPER_ABDOMEN','NAVEL_CENTER','STOMACH','LOWER_ABDOMEN','LIVER_FLANK','SPLEEN_FLANK','OBLIQUE_LOW'].includes(hb.zone);
+      if (isAbHit) {
+        let retchAdd = 0, retchWhy = '胃部翻湧劇烈想吐!';
+        if (hb.zone === 'STOMACH') {
+          retchAdd += (g.isHeavy ? 38 : 22) * (1 + opp.organs.stomach / 120);
+          retchWhy = '胃部重擊引發劇烈想吐!';
+        } else if (hb.zone === 'NAVEL_CENTER' || hb.zone === 'UPPER_ABDOMEN') {
+          if (opp.breath < 38 || opp.organs.stomach >= 30 || opp.organs.diaphragm >= 45) {
+            retchAdd += (g.isHeavy ? 32 : 18);
+            retchWhy = '缺氧＋腹壓擠壓引發反胃想吐!';
+          }
+        } else if (hb.zone === 'LIVER_FLANK' && opp.organs.liver >= 50) {
+          retchAdd += (g.isHeavy ? 34 : 18);
+          retchWhy = '肝臟迷走劇痛引發噁心想吐!';
+        }
+        if (opp.postRiseVuln > 0) {
+          retchAdd += (g.isHeavy ? 42 : 24);
+          retchWhy = '起身虛弱再吃腹擊瞬間想吐!';
+        }
+        if (retchAdd > 0) addRetchPressure(retchAdd, retchWhy);
+      }
       bruiseVuln = nextD >= 75 ? 1.30 : (nextD >= 40 ? 1.15 : 1.0);
       if (prevD < 75 && nextD >= 75) {
         spawnCallout(`${z.nameZh} 重度青紫瘀傷! (Lv.3 弱點暴露)`, gx, gy - 48, '#c084fc', true);
@@ -2324,6 +2377,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       }
       if (opp.kdRiseAt < 10 && opp.kdSec >= opp.kdRiseAt) {
         opp.isDownCounting = false; opp.state = 'IDLE';
+        opp.postRiseVuln = 4.5;
         opp.wear = Math.min(0.85, (opp.wear || 0) + 0.35);
         opp.hp = opp.kdCount === 1 ? 58 : 38;
         opp.breath = opp.kdCount === 1 ? 66 : 52;
@@ -2364,6 +2418,35 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       if (opp.rightWeak > 0) opp.rightWeak = Math.max(0, opp.rightWeak - dt);
       if (opp.visionBlur > 0) opp.visionBlur = Math.max(0, opp.visionBlur - dt);
       if (opp.nausea > 0) opp.nausea = Math.max(0, opp.nausea - dt);
+      if (opp.postRiseVuln > 0) opp.postRiseVuln = Math.max(0, opp.postRiseVuln - dt);
+
+      // Retching ("想吐") active episode & spontaneous severe-organ buildup
+      if (opp.retchTimer > 0) {
+        opp.retchTimer = Math.max(0, opp.retchTimer - dt);
+        opp.retchPulse -= dt;
+        opp.shiver = Math.max(opp.shiver, 0.45);
+        opp.facePallor = Math.max(opp.facePallor, 0.88);
+        if (opp.retchPulse <= 0) {
+          opp.retchPulse = 0.46;
+          setFace('face_ab_gag_heave', 0.6, true);
+          opp.breathMist = Math.max(opp.breathMist, 0.95);
+        }
+        if (opp.retchTimer <= 0 && opp.state === 'RETCHING') {
+          opp.state = 'IDLE';
+          opp.shiver = 0;
+        }
+      } else {
+        const stDmg = opp.organs.stomach;
+        const lvDmg = opp.organs.liver;
+        const retchFloor = stDmg >= 45 ? Math.min(72, (stDmg - 45) * 1.15) : 0;
+        if (stDmg >= 55 || (lvDmg >= 65 && opp.breath < 55)) {
+          // Severe stomach or liver+hypoxia organ trauma causes nausea to spontaneously well up!
+          const wellRate = (stDmg >= 55 ? (stDmg - 50) * 0.28 : 0) + (lvDmg >= 65 ? 5.5 : 0);
+          addRetchPressure(wellRate * dt, stDmg >= 55 ? '胃部重創反胃湧上想吐!' : '迷走劇痛噁心湧上想吐!');
+        } else if (opp.retchMeter > retchFloor) {
+          opp.retchMeter = Math.max(retchFloor, opp.retchMeter - dt * 5.2);
+        }
+      }
 
       // Hypoxia & visceral shock drain Lucidity (神智), else recover slowly
       if (opp.breath < 22 || opp.diaphragmSpasm > 0) opp.lucidity = Math.max(0, opp.lucidity - dt * 9.0);
@@ -3596,6 +3679,8 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     if (opp.visionBlur > 0) tags.push('淚目視線模糊');
     if (opp.lucidity < 45) tags.push('神智恍惚');
     if (phys.coreTension < 0.25) tags.push('核心失守 (腹肌軟化)');
+    if (opp.retchTimer > 0) tags.push('劇烈想吐乾嘔中! (大破綻)');
+    else if (opp.retchMeter >= 25) tags.push(`反胃想吐: ${Math.round(opp.retchMeter)}%`);
     const orgList = [
       ['橫膈膜', opp.organs.diaphragm],
       ['胃',     opp.organs.stomach],
