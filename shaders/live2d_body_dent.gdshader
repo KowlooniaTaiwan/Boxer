@@ -73,16 +73,16 @@ void apply_dent_detail(vec4 d, vec4 meta, vec2 base_uv, inout vec2 uv, inout vec
 		}
 	}
 
-	// Expanding soft-tissue shockwave ripple across the abdomen (0.0 .. 0.45 age_norm)
-	if (meta.w > 0.5 && meta.z > 0.005 && meta.z < 0.55 && base_uv.y > 0.67 && base_uv.y < 0.88) {
+	// Subtle plush compression ring (pillow feel, no liquid water-bag ripple)
+	if (meta.w > 0.5 && meta.z > 0.005 && meta.z < 0.32 && base_uv.y > 0.67 && base_uv.y < 0.88) {
 		float real_dist = length(delta);
-		float wave_r = meta.z * 0.42;
+		float wave_r = meta.z * 0.28;
 		float band = abs(real_dist - wave_r);
-		if (band < 0.026) {
-			float wave_env = cos((band / 0.026) * 1.5707963) * exp(-meta.z * 4.2);
+		if (band < 0.022) {
+			float wave_env = cos((band / 0.022) * 1.5707963) * exp(-meta.z * 6.5);
 			vec2 wdir = real_dist > 0.0005 ? (delta / real_dist) : vec2(0.0, 1.0);
 			float sign_wave = (real_dist > wave_r) ? 1.0 : -1.0;
-			normal_off += wdir * (wave_env * sign_wave * 0.55);
+			normal_off += wdir * (wave_env * sign_wave * 0.16);
 		}
 	}
 }

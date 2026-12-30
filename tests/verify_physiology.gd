@@ -158,7 +158,7 @@ func _process(_delta: float) -> bool:
 	for _f in range(6): # 0.096s of real mass-spring wave propagation
 		sb.step(0.016, Vector2.ZERO)
 	_assert_true(sb.get_max_depth_z() > 0.35, "Soft-body abdomen caves deeply inward (-Z=%.2f)" % sb.get_max_depth_z())
-	_assert_true(sb.get_max_bulge_z() > 0.01, "Hydrostatic internal pressure creates volume-preserving outward bulge (+Z=%.3f)" % sb.get_max_bulge_z())
+	_assert_true(sb.get_max_bulge_z() > 0.003 and sb.get_max_bulge_z() < 0.08, "Viscoelastic pillow has subtle rim cushion without water-balloon bulge (+Z=%.3f)" % sb.get_max_bulge_z())
 	_assert_true(sb.get_boundary_wave_energy() > 0.05, "Real spring wave propagates to ribcage/pelvis boundary (energy=%.3f)" % sb.get_boundary_wave_energy())
 	sb.apply_hair_impulse(8.5, -7.6)
 	for _h in range(4):

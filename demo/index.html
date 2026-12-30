@@ -191,16 +191,16 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
             }
           }
 
-          // Expanding soft-tissue shockwave ripple across the abdomen!
-          if (meta.w > 0.5 && meta.z > 0.005 && meta.z < 0.55 && vUv.y > 0.67 && vUv.y < 0.88) {
+          // Subtle plush compression ring (pillow feel, no liquid water-bag ripple)
+          if (meta.w > 0.5 && meta.z > 0.005 && meta.z < 0.32 && vUv.y > 0.67 && vUv.y < 0.88) {
             float realDist = length(delta);
-            float waveR = meta.z * 0.42;
+            float waveR = meta.z * 0.28;
             float band = abs(realDist - waveR);
-            if (band < 0.026) {
-              float waveEnv = cos((band / 0.026) * 1.5707963) * exp(-meta.z * 4.2);
+            if (band < 0.022) {
+              float waveEnv = cos((band / 0.022) * 1.5707963) * exp(-meta.z * 6.5);
               vec2 wdir = realDist > 0.0005 ? (delta / realDist) : vec2(0.0, 1.0);
               float sgn = realDist > waveR ? 1.0 : -1.0;
-              normalOff += wdir * (waveEnv * sgn * 0.55);
+              normalOff += wdir * (waveEnv * sgn * 0.16);
             }
           }
         }
@@ -420,8 +420,8 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
   const phys = {
     NX: PHYS_NX, NY: PHYS_NY,
     U_MIN: 0.24, U_MAX: 0.76, V_MIN: 0.675, V_MAX: 0.875,
-    K_RESTORE: 34.0, K_NEIGHBOR: 155.0, K_PRESSURE: 0.62, DAMPING: 2.85,
-    MAX_DISP_XY: 54.0, MAX_DISP_Z: 2.25,
+    K_RESTORE: 24.0, K_NEIGHBOR: 58.0, K_PRESSURE: 0.16, DAMPING: 10.5,
+    MAX_DISP_XY: 48.0, MAX_DISP_Z: 2.10,
     dx: new Float32Array(PHYS_N), dy: new Float32Array(PHYS_N), dz: new Float32Array(PHYS_N),
     vx: new Float32Array(PHYS_N), vy: new Float32Array(PHYS_N), vz: new Float32Array(PHYS_N),
     fx: new Float32Array(PHYS_N), fy: new Float32Array(PHYS_N), fz: new Float32Array(PHYS_N),
@@ -444,8 +444,8 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
     applyAbdominalImpulse(u, v, dirX, dirY, isHeavy, softMult = 1.0) {
       const rU = (isHeavy ? 0.215 : 0.155) * softMult;
       const rV = (isHeavy ? 0.102 : 0.076) * softMult;
-      const impZ = -(isHeavy ? 22.5 : 13.5) * softMult;
-      const impXY = (isHeavy ? 520.0 : 310.0) * softMult;
+      const impZ = -(isHeavy ? 24.0 : 14.5) * softMult;
+      const impXY = (isHeavy ? 460.0 : 280.0) * softMult;
       for (let iy = 1; iy < this.NY - 1; iy++) {
         const pv = this.V_MIN + (this.V_MAX - this.V_MIN) * (iy / (this.NY - 1));
         for (let ix = 0; ix < this.NX; ix++) {
@@ -453,7 +453,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
           const nu = (pu - u) / rU, nv = (pv - v) / rV;
           const d2 = nu * nu + nv * nv;
           if (d2 < 1.0) {
-            const w = Math.pow(Math.cos(Math.sqrt(d2) * Math.PI * 0.5), 1.25);
+            const w = Math.pow(Math.cos(Math.sqrt(d2) * Math.PI * 0.5), 1.35);
             const idx = iy * this.NX + ix;
             this.vz[idx] += impZ * w;
             this.vx[idx] += dirX * impXY * w;
@@ -494,7 +494,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
           active++;
         }
       }
-      const pressureZ = (totalInZ / Math.max(active, 1)) * this.K_PRESSURE * 235.0;
+      const pressureZ = (totalInZ / Math.max(active, 1)) * this.K_PRESSURE * 95.0;
       this.fx.fill(0); this.fy.fill(0); this.fz.fill(0);
       for (let iy = 1; iy < this.NY - 1; iy++) {
         const row = iy * this.NX;
@@ -504,10 +504,10 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
           let fx = -this.K_RESTORE * this.dx[i] - this.DAMPING * this.vx[i];
           let fy = -this.K_RESTORE * this.dy[i] - this.DAMPING * this.vy[i];
           let fz = -this.K_RESTORE * this.dz[i] - this.DAMPING * this.vz[i];
-          if (this.dz[i] > -0.35) {
+          if (this.dz[i] > -0.20) {
             fz += pressureZ * edgeSoft;
             const uRel = (ix / (this.NX - 1)) - 0.5;
-            fx += uRel * pressureZ * 2.8 * edgeSoft;
+            fx += uRel * pressureZ * 1.1 * edgeSoft;
           }
           let sdx = 0, sdy = 0, sdz = 0, wSum = 0;
           for (let oy = -1; oy <= 1; oy++) {
@@ -541,7 +541,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
           this.vz[i] += this.fz[i] * dt;
           this.dx[i] = Math.max(-this.MAX_DISP_XY, Math.min(this.MAX_DISP_XY, this.dx[i] + this.vx[i] * dt));
           this.dy[i] = Math.max(-this.MAX_DISP_XY, Math.min(this.MAX_DISP_XY, this.dy[i] + this.vy[i] * dt));
-          this.dz[i] = Math.max(-this.MAX_DISP_Z, Math.min(1.05, this.dz[i] + this.vz[i] * dt));
+          this.dz[i] = Math.max(-this.MAX_DISP_Z, Math.min(0.28, this.dz[i] + this.vz[i] * dt));
         }
       }
     },
@@ -824,9 +824,11 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
   }
   function dentEnv(d) {
     if (d.time >= d.dur) return 0;
-    if (d.time < 0.055) return Math.sin((d.time / 0.055) * Math.PI * 0.5);
-    const u = (d.time - 0.055) / Math.max(0.01, d.dur - 0.055);
-    return Math.max(-0.14, Math.min(1, Math.exp(-u * 2.9) * (1 - u) * (1 + Math.sin(u * Math.PI * 2.5) * 0.18 * (1 - u))));
+    if (d.time < 0.06) return Math.sin((d.time / 0.06) * Math.PI * 0.5);
+    if (d.time < 0.16) return 1.0; // Brief plush pillow pocket hold
+    const u = (d.time - 0.16) / Math.max(0.01, d.dur - 0.16);
+    // Smooth overdamped viscoelastic pillow puff-back (zero water-bag oscillation!)
+    return Math.max(0, Math.min(1, Math.pow(1 - u, 1.65) * Math.exp(-u * 1.15)));
   }
 
   const V_RIB_BOT = 0.695, V_PEL_TOP = 0.855;

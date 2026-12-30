@@ -189,10 +189,13 @@ func _dent_env(d: Dictionary) -> float:
 	var dur := float(d["dur"])
 	if t >= dur:
 		return 0.0
-	if t < 0.055:
-		return sin((t / 0.055) * PI * 0.5)
-	var u := (t - 0.055) / maxf(dur - 0.055, 0.01)
-	return clampf(exp(-u * 2.9) * (1.0 - u) * (1.0 + sin(u * PI * 2.5) * 0.18 * (1.0 - u)), -0.14, 1.0)
+	if t < 0.06:
+		return sin((t / 0.06) * PI * 0.5)
+	if t < 0.16:
+		return 1.0 # Brief plush pillow pocket hold
+	var u := (t - 0.16) / maxf(dur - 0.16, 0.01)
+	# Smooth overdamped viscoelastic pillow puff-back (zero water-bag oscillation!)
+	return clampf(pow(1.0 - u, 1.65) * exp(-u * 1.15), 0.0, 1.0)
 
 func deform_uv_to_local(u: float, v: float) -> Vector2:
 	var x := (u - 0.5) * BODY_W

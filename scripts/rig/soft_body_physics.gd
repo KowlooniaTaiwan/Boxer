@@ -16,13 +16,13 @@ const U_MAX := 0.76
 const V_MIN := 0.675 # Top pinned boundary = Rigid Costal Arch (Ribcage)
 const V_MAX := 0.875 # Bottom pinned boundary = Rigid Pelvis Waistband
 
-# High-softness abdominal physics constants (tuned for full-size 12oz boxing glove momentum!)
-const K_RESTORE := 34.0      # Soft elastic restore so deep glove craters linger & rebound naturally
-const K_NEIGHBOR := 155.0    # Wave propagation stiffness between neighboring flesh nodes
-const K_PRESSURE := 0.62     # Strong internal hydrostatic pressure (visible volume-preserving outward bulge!)
-const DAMPING := 2.85        # Low damping for rich soft-tissue ripple & wobble
-const MAX_DISP_XY := 54.0
-const MAX_DISP_Z := 2.25     # Normalized Z depth (-2.25 = deep buried glove cave-in, +1.05 = outward bulge)
+# Viscoelastic "Pillow" abdominal physics constants (deep plush sink, zero water-balloon slosh!)
+const K_RESTORE := 24.0      # Gentle plush rebound (holds the fist pocket briefly, then puffs back smoothly)
+const K_NEIGHBOR := 58.0     # Localized pillow indentation (no liquid ripple splashing across the whole belly)
+const K_PRESSURE := 0.16     # Compressible air/cotton feel — only a subtle soft rim cushion, not a water bag!
+const DAMPING := 10.5        # Critically/over-damped viscoelasticity -> ZERO jello/water wobble!
+const MAX_DISP_XY := 48.0
+const MAX_DISP_Z := 2.10     # Deep buried-glove pocket (-2.10), gentle cushion rim (+0.28)
 
 # Particle state arrays (size = NX * NY)
 var dx: PackedFloat32Array = PackedFloat32Array()
@@ -94,11 +94,11 @@ func reset() -> void:
 	_has_prev_head = false
 
 func apply_abdominal_impulse(uv: Vector2, punch_dir: Vector2, is_heavy: bool, softness_mult: float = 1.0) -> void:
-	# Inject real 3D momentum impulse from a full-size boxing glove into the 13x9 soft abdominal grid!
+	# Inject real 3D momentum impulse from a full-size boxing glove into the viscoelastic pillow abdomen!
 	var radius_u := (0.215 if is_heavy else 0.155) * softness_mult
 	var radius_v := (0.102 if is_heavy else 0.076) * softness_mult
-	var imp_z := -(22.5 if is_heavy else 13.5) * softness_mult
-	var imp_xy := (520.0 if is_heavy else 310.0) * softness_mult
+	var imp_z := -(24.0 if is_heavy else 14.5) * softness_mult
+	var imp_xy := (460.0 if is_heavy else 280.0) * softness_mult
 
 	for iy in range(1, NY - 1): # Top & bottom rows are pinned to rigid ribcage / pelvis
 		var pv := lerpf(V_MIN, V_MAX, float(iy) / float(NY - 1))
@@ -108,7 +108,7 @@ func apply_abdominal_impulse(uv: Vector2, punch_dir: Vector2, is_heavy: bool, so
 			var nv := (pv - uv.y) / radius_v
 			var d2 := nu * nu + nv * nv
 			if d2 < 1.0:
-				var w := pow(cos(sqrt(d2) * PI * 0.5), 1.25)
+				var w := pow(cos(sqrt(d2) * PI * 0.5), 1.35)
 				var idx := iy * NX + ix
 				vz[idx] += imp_z * w
 				vx[idx] += punch_dir.x * imp_xy * w
@@ -152,8 +152,8 @@ func _step_abdomen_springs(dt: float) -> void:
 				total_inward_z += -z
 			active_count += 1.0
 
-	# Hydrostatic internal abdominal pressure: compressing one spot pushes neighboring soft flesh OUT!
-	var pressure_z := (total_inward_z / maxf(active_count, 1.0)) * K_PRESSURE * 235.0
+	# Gentle pillow-rim cushion pressure (compressible, NOT an incompressible water balloon!)
+	var pressure_z := (total_inward_z / maxf(active_count, 1.0)) * K_PRESSURE * 95.0
 
 	for i in range(n):
 		_fx[i] = 0.0; _fy[i] = 0.0; _fz[i] = 0.0
@@ -164,18 +164,18 @@ func _step_abdomen_springs(dt: float) -> void:
 		var edge_soft := sin(v_frac * PI) # Softest in mid-belly, firmer near ribcage/pelvis
 		for ix in range(NX):
 			var i := row + ix
-			# 1. Elastic restore to rest surface + damping
+			# 1. Viscoelastic restore to rest surface + strong pillow damping
 			var fx := -K_RESTORE * dx[i] - DAMPING * vx[i]
 			var fy := -K_RESTORE * dy[i] - DAMPING * vy[i]
 			var fz := -K_RESTORE * dz[i] - DAMPING * vz[i]
 
-			# 2. Internal hydrostatic pressure pushes non-caved soft flesh outward (+Z bulge & slight radial expansion)
-			if dz[i] > -0.35:
+			# 2. Subtle pillow-rim puff around the depressed pocket
+			if dz[i] > -0.20:
 				fz += pressure_z * edge_soft
 				var u_rel := (float(ix) / float(NX - 1)) - 0.5
-				fx += u_rel * pressure_z * 2.8 * edge_soft
+				fx += u_rel * pressure_z * 1.1 * edge_soft
 
-			# 3. 8-neighbor structural & diagonal shear springs -> REAL wave propagation & boundary reflection!
+			# 3. 8-neighbor structural & diagonal shear springs -> smooth localized pillow pocket!
 			var sum_dx := 0.0; var sum_dy := 0.0; var sum_dz := 0.0
 			var w_sum := 0.0
 			for oy in range(-1, 2):
@@ -212,7 +212,7 @@ func _step_abdomen_springs(dt: float) -> void:
 			vz[i] += _fz[i] * dt
 			dx[i] = clampf(dx[i] + vx[i] * dt, -MAX_DISP_XY, MAX_DISP_XY)
 			dy[i] = clampf(dy[i] + vy[i] * dt, -MAX_DISP_XY, MAX_DISP_XY)
-			dz[i] = clampf(dz[i] + vz[i] * dt, -MAX_DISP_Z, 1.05)
+			dz[i] = clampf(dz[i] + vz[i] * dt, -MAX_DISP_Z, 0.28)
 
 func _step_rigid_ribcage_and_pelvis(dt: float) -> void:
 	if muscle_hold_timer > 0.0:
