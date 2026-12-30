@@ -1061,25 +1061,94 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     if (player.stamina >= 40) return 0.0;
     return Math.max(0, Math.min(1, (40 - player.stamina) / 34));
   }
-  function triggerOppKnockdown(reason) {
-    if (opp.isKO || opp.isDownCounting) return;
+  // --- Zone-Specific Slow-Motion Knockdown System (5 Abdominal + 2 Head Choreographies, Plan 1A Zero-Warp!) ---
+  function getKnockdownSequence(zoneKey) {
+    if (zoneKey === 'UPPER_ABDOMEN' || zoneKey === 'CHEST_STERNUM') {
+      return {
+        id: 'kd_solar_collapse', title: '心窩窒息 · 直跪崩潰', dur: 1.38, torsoZone: 'UPPER_ABDOMEN',
+        beats: [
+          { at: 0.00, face: 'face_ab_exhale_burst', mist: 1.5, blend: 15, pose: { bodyY: 6, torsoRot: 0.02, arRot: -0.26, arPx: -26, arPy: 44, alRot: 0.26, alPx: 26, alPy: 44 } },
+          { at: 0.44, face: 'face_ab_wheeze_lock', shiver: 0.35, blend: 7, pose: { bodyY: 66, torsoRot: 0.05, headRot: 0.06, arRot: -0.34, arPx: -30, arPy: 56, alRot: 0.34, alPx: 30, alPy: 56 } },
+          { at: 0.90, face: 'face_ab_hollow_gasp', blend: 6, pose: { bodyY: 205, torsoRot: 0.07, headRot: 0.10, arRot: -0.38, arPx: -32, arPy: 46, alRot: 0.38, alPx: 32, alPy: 46 } },
+        ]
+      };
+    }
+    if (zoneKey === 'LIVER_FLANK') {
+      return {
+        id: 'kd_liver_delay_drop', title: '肝臟延遲 · 迷走休克側倒', dur: 1.44, torsoZone: 'LIVER_FLANK',
+        beats: [
+          { at: 0.00, face: 'face_ab_shock', shiver: 0.25, blend: 16, pose: { bodyX: 6, bodyY: 4, torsoRot: -0.04, arRot: -0.14, arPx: -12, arPy: 34, alRot: 0.16, alPx: 14, alPy: 30 } },
+          { at: 0.40, face: 'face_ab_shock', shiver: 1.0, shake: 14, blend: 9, pose: { bodyX: -26, bodyY: 74, torsoRot: -0.16, headRot: -0.16, arRot: -0.22, arPx: -18, arPy: 54, alRot: 0.34, alPx: 34, alPy: 50 } },
+          { at: 0.90, face: 'face_ab_hollow_gasp', shiver: 0.4, blend: 6, pose: { bodyX: -58, bodyY: 210, torsoRot: -0.24, headRot: -0.20, arRot: -0.32, arPx: -24, arPy: 48, alRot: 0.38, alPx: 36, alPy: 44 } },
+        ]
+      };
+    }
+    if (zoneKey === 'STOMACH') {
+      return {
+        id: 'kd_stomach_heave_fold', title: '胃部絞痛 · 乾嘔蜷伏', dur: 1.40, torsoZone: 'STOMACH',
+        beats: [
+          { at: 0.00, face: 'face_ab_gag_heave', mist: 1.35, shiver: 0.50, blend: 14, pose: { bodyX: -8, bodyY: -4, torsoRot: 0.06, headRot: 0.08, arRot: -0.22, arPx: -20, arPy: 42, alRot: 0.24, alPx: 22, alPy: 40 } },
+          { at: 0.46, face: 'face_ab_gag_heave', shiver: 0.65, blend: 8, pose: { bodyX: 16, bodyY: 82, torsoRot: 0.14, headRot: 0.14, arRot: -0.28, arPx: -24, arPy: 52, alRot: 0.28, alPx: 26, alPy: 50 } },
+          { at: 0.92, face: 'face_ab_nausea', blend: 6, pose: { bodyX: 34, bodyY: 205, torsoRot: 0.19, headRot: 0.18, arRot: -0.34, arPx: -28, arPy: 44, alRot: 0.34, alPx: 30, alPy: 44 } },
+        ]
+      };
+    }
+    if (zoneKey === 'NAVEL_CENTER') {
+      return {
+        id: 'kd_navel_blowback', title: '中腹貫穿 · 離地震退墜落', dur: 1.36, torsoZone: 'NAVEL_CENTER',
+        beats: [
+          { at: 0.00, face: 'face_ab_exhale_burst', mist: 1.5, blend: 18, pose: { bodyY: -20, torsoRot: 0.03, headRot: 0.05, arRot: -0.36, arPx: -38, arPy: -12, alRot: 0.36, alPx: 38, alPy: -12 } },
+          { at: 0.40, face: 'face_ab_wheeze_lock', blend: 8, pose: { bodyY: 38, torsoRot: 0.06, headRot: 0.08, arRot: -0.34, arPx: -34, arPy: 34, alRot: 0.34, alPx: 34, alPy: 34 } },
+          { at: 0.84, face: 'face_ab_hollow_gasp', blend: 6, pose: { bodyY: 212, torsoRot: 0.09, headRot: 0.12, arRot: -0.38, arPx: -32, arPy: 42, alRot: 0.38, alPx: 32, alPy: 42 } },
+        ]
+      };
+    }
+    if (zoneKey === 'LOWER_ABDOMEN' || zoneKey === 'SPLEEN_FLANK' || zoneKey === 'OBLIQUE_LOW') {
+      const tz = zoneKey === 'SPLEEN_FLANK' ? 'SPLEEN_FLANK' : (zoneKey === 'OBLIQUE_LOW' ? 'OBLIQUE_LOW' : 'LOWER_ABDOMEN');
+      return {
+        id: 'kd_lower_buckle', title: '下腹失衡 · 兩段軟腳旋倒', dur: 1.40, torsoZone: tz,
+        beats: [
+          { at: 0.00, face: 'face_ab_nausea', blend: 14, pose: { bodyX: 20, bodyY: 54, torsoRot: -0.09, headRot: -0.08, arRot: -0.26, arPx: -24, arPy: 42, alRot: 0.26, alPx: 24, alPy: 42 } },
+          { at: 0.44, face: 'face_ab_grit', shiver: 0.4, blend: 9, pose: { bodyX: -18, bodyY: 96, torsoRot: 0.12, headRot: 0.10, arRot: -0.34, arPx: -32, arPy: 28, alRot: 0.34, alPx: 32, alPy: 28 } },
+          { at: 0.88, face: 'face_dizzy', blend: 6, pose: { bodyX: -42, bodyY: 210, torsoRot: 0.22, headRot: 0.20, arRot: -0.38, arPx: -34, arPy: 40, alRot: 0.38, alPx: 34, alPy: 40 } },
+        ]
+      };
+    }
+    if (zoneKey === 'TEMPLE_LEFT' || zoneKey === 'TEMPLE_RIGHT') {
+      const side = zoneKey === 'TEMPLE_RIGHT' ? 1 : -1;
+      return {
+        id: 'kd_head_temple_spin', title: '太陽穴重創 · 甩頭橫倒', dur: 1.36, torsoZone: '',
+        beats: [
+          { at: 0.00, headAngle: side > 0 ? 'head_turn_right' : 'head_turn_left', face: 'face_dizzy', sweat: 20, blend: 20, pose: { bodyX: side * 34, bodyY: -6, torsoRot: side * 0.16, headRot: side * 0.22, arRot: -0.34, arPx: -34, arPy: 22, alRot: 0.34, alPx: 34, alPy: 22 } },
+          { at: 0.42, headAngle: '', face: 'face_dizzy', blend: 8, pose: { bodyX: side * 56, bodyY: 78, torsoRot: side * 0.24, headRot: side * 0.22, arRot: -0.36, arPx: -32, arPy: 36, alRot: 0.36, alPx: 32, alPy: 36 } },
+          { at: 0.86, headAngle: '', face: 'face_dizzy', blend: 6, pose: { bodyX: side * 76, bodyY: 210, torsoRot: side * 0.28, headRot: side * 0.24, arRot: -0.38, arPx: -30, arPy: 42, alRot: 0.38, alPx: 30, alPy: 42 } },
+        ]
+      };
+    }
+    // Head Type 1 (CHIN / FACE_CENTER / fallback): Chin Skyward Lift -> Flat Back Drop
+    return {
+      id: 'kd_head_chin_lift', title: '下巴掀飛 · 正面仰倒', dur: 1.36, torsoZone: '',
+      beats: [
+        { at: 0.00, headAngle: 'head_up', face: 'face_dizzy', sweat: 18, blend: 20, pose: { bodyY: -24, torsoRot: 0.08, headRot: 0.18, headDip: -14, arRot: -0.38, arPx: -40, arPy: 12, alRot: 0.38, alPx: 40, alPy: 12 } },
+        { at: 0.42, headAngle: '', face: 'face_dizzy', blend: 8, pose: { bodyY: 66, torsoRot: 0.10, headRot: 0.16, arRot: -0.36, arPx: -34, arPy: 34, alRot: 0.36, alPx: 34, alPy: 34 } },
+        { at: 0.86, headAngle: '', face: 'face_dizzy', blend: 6, pose: { bodyY: 212, torsoRot: 0.12, headRot: 0.18, arRot: -0.38, arPx: -32, arPy: 40, alRot: 0.38, alPx: 32, alPy: 40 } },
+      ]
+    };
+  }
+
+  function triggerOppKnockdown(reason, zoneKey = '') {
+    if (opp.isKO || opp.isDownCounting || opp.kdAnim) return;
     opp.kdCount = (opp.kdCount || 0) + 1;
     opp.kdReason = reason;
     opp.shiver = 0; opp.liverPending = false; opp.stomachPending = false;
     opp.headAngleName = ''; opp.headAngleBlend = 0;
-    setPose('ko_down', 7); setFace('face_dizzy', 2.4);
+    const seq = getKnockdownSequence(zoneKey || opp.lastHitZone || 'CHIN');
+    opp.kdAnim = { seq, t: 0, beatIdx: -1, isFinalKO: opp.kdCount >= 3 };
+    opp.state = 'KD_ANIM';
+    if (seq.torsoZone) triggerAbMangaAnim(seq.torsoZone, true, true, 'straight');
     playChime(0.55, 659.25, 987.77, 0.24);
-    hs.trigger('ko'); shake = 18; zoomPulse = 1.0;
-    if (opp.kdCount >= 3) {
-      opp.isKO = true; opp.state = 'KO';
-      overlayMsg = '3-KNOCKDOWN T.K.O.!! 勝利! (按 R 重開)';
-      return;
-    }
-    opp.isDownCounting = true; opp.state = 'DOWN';
-    opp.kdSec = 0; opp.kdLastInt = 0;
-    if (opp.lucidity < 12 && opp.visceralPain > 0.72) opp.kdRiseAt = 11.0;
-    else opp.kdRiseAt = (opp.kdCount === 1 ? 5.2 : 7.4) + opp.visceralPain * 1.1;
-    spawnCallout(`DOWN #${opp.kdCount}!! ${reason}`, 640, 220, '#ffd84d', true);
+    hs.trigger('ko'); shake = 18; zoomPulse = 0;
+    spawnCallout(`FINISH!! ${seq.title}`, 640, 220, '#ffd84d', true);
   }
   function startPlayerRealign(isKD) {
     player.realignActive = true; player.realignIsKD = isKD;
@@ -1534,7 +1603,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
   function resetMatch() {
     Object.assign(opp, {
       hp: 100, breath: 100, balance: 100, stun: 0, guard: 100, lucidity: 100,
-      kdCount: 0, isDownCounting: false, kdSec: 0, kdRiseAt: 6, kdLastInt: 0, kdReason: '', wear: 0,
+      kdCount: 0, isDownCounting: false, kdSec: 0, kdRiseAt: 6, kdLastInt: 0, kdReason: '', kdAnim: null, lastHitZone: '', wear: 0,
       fastPain: 0, visceralPain: 0, diaphragmSpasm: 0, nausea: 0,
       breathFreeze: 0, winded: 0, stagger: 0, dizzy: 0, guardBroken: 0,
       rightWeak: 0, visionBlur: 0,
@@ -1693,10 +1762,11 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
   }
 
   function applyPlayerPunch(gx, gy, isHeavy, gesture = null) {
-    if (player.isKO || player.realignActive || opp.isKO || opp.isDownCounting) return;
+    if (player.isKO || player.realignActive || opp.isKO || opp.isDownCounting || opp.kdAnim) return;
     // Proposal A (Strict Target Gate): NEVER throw a punch or spend stamina on unattackable empty space!
     const hb = queryHitbox(gx, gy);
     if (!hb) return;
+    opp.lastHitZone = hb.zone;
 
     if (hs.isFrozen()) { hs.buffer(gx, gy, isHeavy, gesture); return; }
     if (player.punchActive) return;
@@ -2113,9 +2183,21 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       setPose('guard_open', 18); setFace('face_ab_gasp');
       spawnCallout('GUARD BREAK!! 護架崩解!', 640, 280, '#59ccff', true);
     }
-    if (opp.hp <= 0 && !opp.isKO && !opp.isDownCounting) {
-      const reason = hb.zone === 'CHIN' ? '下巴重擊倒地!' : (hb.zone === 'UPPER_ABDOMEN' ? '上腹窒息倒地!' : (hb.zone === 'LIVER_FLANK' ? '肝臟重創倒地!' : '重擊倒地!'));
-      triggerOppKnockdown(reason);
+    if (opp.hp <= 0 && !opp.isKO && !opp.isDownCounting && !opp.kdAnim) {
+      const reasonMap = {
+        UPPER_ABDOMEN: '心窩窒息倒地!',
+        NAVEL_CENTER:  '中腹貫穿倒地!',
+        STOMACH:       '胃部絞痛倒地!',
+        LIVER_FLANK:   '肝臟重創倒地!',
+        LOWER_ABDOMEN: '下腹失衡倒地!',
+        SPLEEN_FLANK:  '側肋脾臟倒地!',
+        OBLIQUE_LOW:   '下側腹軟腳倒地!',
+        CHIN:          '下巴重擊倒地!',
+        FACE_CENTER:   '正面顏面擊倒!',
+        TEMPLE_LEFT:   '左太陽穴腦震盪倒地!',
+        TEMPLE_RIGHT:  '右太陽穴腦震盪倒地!',
+      };
+      triggerOppKnockdown(reasonMap[hb.zone] || '重擊倒地!', hb.zone);
     }
   }
 
@@ -2195,11 +2277,41 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       applyPlayerPunch(bp.x, bp.y, bp.heavy, bp.gesture || null);
     }
 
-    // Smooth cinematic slow-motion time-scale (0.26x entry -> 0.11x deep sink -> 0.22x..1.0x recoil)!
-    const dt = realDt * hs.worldScale();
+    // Smooth cinematic slow-motion time-scale (0.28x during slow-mo knockdown choreography!)
+    const dt = opp.kdAnim ? (realDt * 0.28) : (realDt * hs.worldScale());
     tNow += dt;
 
-    if (!opp.isKO && opp.isDownCounting) {
+    if (opp.kdAnim) {
+      const ka = opp.kdAnim;
+      ka.t += realDt;
+      const beats = ka.seq.beats;
+      while (ka.beatIdx + 1 < beats.length && ka.t >= beats[ka.beatIdx + 1].at) {
+        ka.beatIdx++;
+        const b = beats[ka.beatIdx];
+        opp.targetPose = { ...BASE_POSE, ...(b.pose || {}) };
+        opp.blendSpeed = b.blend || 8;
+        if (b.face) setFace(b.face, 1.2, true);
+        if (b.headAngle !== undefined) triggerHeadAngle(b.headAngle, 0.55);
+        if (b.mist) opp.breathMist = Math.max(opp.breathMist, b.mist);
+        if (b.shiver !== undefined) opp.shiver = b.shiver;
+        if (b.shake) shake = Math.max(shake, b.shake);
+        if (b.sweat) spawnSweat(640 + (opp.pose.bodyX || 0), 250, b.sweat);
+      }
+      if (ka.t >= ka.seq.dur) {
+        const finalKO = ka.isFinalKO;
+        opp.kdAnim = null;
+        opp.shiver = 0;
+        if (finalKO) {
+          opp.isKO = true; opp.state = 'KO';
+          overlayMsg = `3-KNOCKDOWN T.K.O.!! ${opp.kdReason} (按 R 重開)`;
+        } else {
+          opp.isDownCounting = true; opp.state = 'DOWN';
+          opp.kdSec = 0; opp.kdLastInt = 0;
+          if (opp.lucidity < 12 && opp.visceralPain > 0.72) opp.kdRiseAt = 11.0;
+          else opp.kdRiseAt = (opp.kdCount === 1 ? 5.2 : 7.4) + opp.visceralPain * 1.1;
+        }
+      }
+    } else if (!opp.isKO && opp.isDownCounting) {
       opp.kdSec += dt * 1.42;
       const curInt = Math.floor(opp.kdSec);
       if (curInt > opp.kdLastInt && curInt >= 1 && curInt <= 10) {
@@ -2286,7 +2398,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
           hs.trigger('liver_erupt'); shake = 16;
           spawnSpark(540, 560, '#ff2e38', 1.6); spawnSweat(540, 550, 16);
           spawnCallout('LIVER SHOT!! 迷走神經休克爆發!', 540, 470, '#ff3340', true);
-          if (opp.hp <= 0) triggerOppKnockdown('肝臟延遲休克倒地!');
+          if (opp.hp <= 0) triggerOppKnockdown('肝臟延遲休克倒地!', 'LIVER_FLANK');
         }
       }
 
@@ -2319,7 +2431,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
           playPunch(0.24, 125, 38, 0.68, 0.26);
           shake = Math.max(shake, 10);
           spawnCallout('STOMACH CRAMP! 胃部劇烈反胃乾嘔!', 680, 460, '#9ee640', true);
-          if (opp.hp <= 0) triggerOppKnockdown('胃部絞痛倒地!');
+          if (opp.hp <= 0) triggerOppKnockdown('胃部絞痛倒地!', 'STOMACH');
         }
       }
 
@@ -3323,6 +3435,21 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       }
       hud.textAlign = 'center'; hud.fillStyle = '#fff5b8'; hud.font = 'bold 20px sans-serif';
       hud.fillText(player.realignIsKD ? `DOWN! 讀秒 ${Math.min(10, Math.ceil(player.realignCount))} — 把準星對準光圈拉回意識!` : 'STAGGERED! 把準星對準光圈回神!', 640, 150);
+      hud.restore();
+    }
+
+    // Cinematic Slow-Motion Knockdown Letterbox & Bottom-Edge Finish Title (never covers Sakura!)
+    if (opp.kdAnim) {
+      const pIn = Math.min(1, opp.kdAnim.t / 0.18);
+      const barH = 44 * pIn;
+      hud.save();
+      hud.fillStyle = 'rgba(10, 6, 18, 0.88)';
+      hud.fillRect(-20, -20, W + 40, barH + 20);
+      hud.fillRect(-20, H - barH, W + 40, barH + 20);
+      hud.fillStyle = '#ffd84d';
+      hud.font = 'bold 18px sans-serif';
+      hud.textAlign = 'center';
+      hud.fillText(`SLOW-MO FINISH  ·  ${opp.kdAnim.seq.title}`, 640, H - barH * 0.34);
       hud.restore();
     }
 

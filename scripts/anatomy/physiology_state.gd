@@ -159,6 +159,24 @@ func get_idle_organ_mood() -> int:
 		return BishoujoFace.Mood.AB_SHOCK if best_val >= 65.0 else BishoujoFace.Mood.AB_GRIT
 	return BishoujoFace.Mood.AB_HOLLOW_GASP if best_val >= 65.0 else BishoujoFace.Mood.AB_GRIT
 
+static func get_knockdown_style(zone_id: int) -> String:
+	# 5 Abdominal Slow-Motion Knockdowns + 2 Head Slow-Motion Knockdowns
+	match zone_id:
+		BodyZone.ZoneId.UPPER_ABDOMEN, BodyZone.ZoneId.CHEST_STERNUM:
+			return "kd_solar_collapse"
+		BodyZone.ZoneId.LIVER_FLANK:
+			return "kd_liver_delay_drop"
+		BodyZone.ZoneId.STOMACH:
+			return "kd_stomach_heave_fold"
+		BodyZone.ZoneId.NAVEL_CENTER:
+			return "kd_navel_blowback"
+		BodyZone.ZoneId.LOWER_ABDOMEN, BodyZone.ZoneId.SPLEEN_FLANK, BodyZone.ZoneId.OBLIQUE_LOW:
+			return "kd_lower_buckle"
+		BodyZone.ZoneId.TEMPLE_LEFT, BodyZone.ZoneId.TEMPLE_RIGHT:
+			return "kd_head_temple_spin"
+		_:
+			return "kd_head_chin_lift"
+
 func record_zone_damage(zone_id: int, amount: float) -> float:
 	var prev := float(zone_damage.get(zone_id, 0.0))
 	var next_val := clampf(prev + amount, 0.0, 100.0)

@@ -322,6 +322,22 @@ func _process(_delta: float) -> bool:
 	var fv2 := rig.face_variant
 	_assert_true(fv1 != fv0 and fv2 != fv1, "3-Variant Expression Randomizer never repeats variant on consecutive combo hits (%d -> %d -> %d)" % [fv0, fv1, fv2])
 
+	# 23) Zone-Specific Slow-Motion Knockdown System (5 Abdominal + 2 Head Styles)
+	var kd_ab := [
+		PhysiologyState.get_knockdown_style(BodyZone.ZoneId.UPPER_ABDOMEN),
+		PhysiologyState.get_knockdown_style(BodyZone.ZoneId.LIVER_FLANK),
+		PhysiologyState.get_knockdown_style(BodyZone.ZoneId.STOMACH),
+		PhysiologyState.get_knockdown_style(BodyZone.ZoneId.NAVEL_CENTER),
+		PhysiologyState.get_knockdown_style(BodyZone.ZoneId.LOWER_ABDOMEN),
+	]
+	var kd_ab_set := {}
+	for s in kd_ab:
+		kd_ab_set[s] = true
+	var kd_head_1 := PhysiologyState.get_knockdown_style(BodyZone.ZoneId.CHIN)
+	var kd_head_2 := PhysiologyState.get_knockdown_style(BodyZone.ZoneId.TEMPLE_RIGHT)
+	_assert_true(kd_ab_set.size() == 5, "Knockdown system routes 5 distinct abdominal slow-mo animations (%s)" % str(kd_ab))
+	_assert_true(kd_head_1 == "kd_head_chin_lift" and kd_head_2 == "kd_head_temple_spin", "Knockdown system routes 2 distinct head slow-mo animations (%s, %s)" % [kd_head_1, kd_head_2])
+
 	if _failures == 0:
 		print("=== ALL VERIFICATION CHECKS PASSED ===")
 		quit(0)
