@@ -16,13 +16,13 @@ const U_MAX := 0.76
 const V_MIN := 0.675 # Top pinned boundary = Rigid Costal Arch (Ribcage)
 const V_MAX := 0.875 # Bottom pinned boundary = Rigid Pelvis Waistband
 
-# High-softness abdominal physics constants
-const K_RESTORE := 46.0      # Soft elastic restore to rest posture
-const K_NEIGHBOR := 165.0    # Wave propagation stiffness between neighboring flesh nodes
-const K_PRESSURE := 0.42     # Internal abdominal hydrostatic pressure (volume conservation bulge!)
-const DAMPING := 3.8         # Low damping for rich soft-tissue ripple & wobble
-const MAX_DISP_XY := 34.0
-const MAX_DISP_Z := 1.45     # Normalized Z depth (-1.45 = deep cave-in, +0.65 = outward bulge)
+# High-softness abdominal physics constants (tuned for full-size 12oz boxing glove momentum!)
+const K_RESTORE := 34.0      # Soft elastic restore so deep glove craters linger & rebound naturally
+const K_NEIGHBOR := 155.0    # Wave propagation stiffness between neighboring flesh nodes
+const K_PRESSURE := 0.62     # Strong internal hydrostatic pressure (visible volume-preserving outward bulge!)
+const DAMPING := 2.85        # Low damping for rich soft-tissue ripple & wobble
+const MAX_DISP_XY := 54.0
+const MAX_DISP_Z := 2.25     # Normalized Z depth (-2.25 = deep buried glove cave-in, +1.05 = outward bulge)
 
 # Particle state arrays (size = NX * NY)
 var dx: PackedFloat32Array = PackedFloat32Array()
@@ -94,11 +94,11 @@ func reset() -> void:
 	_has_prev_head = false
 
 func apply_abdominal_impulse(uv: Vector2, punch_dir: Vector2, is_heavy: bool, softness_mult: float = 1.0) -> void:
-	# Inject real 3D momentum impulse into the soft abdominal mass-spring grid!
-	var radius_u := (0.145 if is_heavy else 0.105) * softness_mult
-	var radius_v := (0.072 if is_heavy else 0.054) * softness_mult
-	var imp_z := -(11.5 if is_heavy else 7.2) * softness_mult
-	var imp_xy := (290.0 if is_heavy else 185.0) * softness_mult
+	# Inject real 3D momentum impulse from a full-size boxing glove into the 13x9 soft abdominal grid!
+	var radius_u := (0.215 if is_heavy else 0.155) * softness_mult
+	var radius_v := (0.102 if is_heavy else 0.076) * softness_mult
+	var imp_z := -(22.5 if is_heavy else 13.5) * softness_mult
+	var imp_xy := (520.0 if is_heavy else 310.0) * softness_mult
 
 	for iy in range(1, NY - 1): # Top & bottom rows are pinned to rigid ribcage / pelvis
 		var pv := lerpf(V_MIN, V_MAX, float(iy) / float(NY - 1))
@@ -108,7 +108,7 @@ func apply_abdominal_impulse(uv: Vector2, punch_dir: Vector2, is_heavy: bool, so
 			var nv := (pv - uv.y) / radius_v
 			var d2 := nu * nu + nv * nv
 			if d2 < 1.0:
-				var w := pow(cos(sqrt(d2) * PI * 0.5), 1.4)
+				var w := pow(cos(sqrt(d2) * PI * 0.5), 1.25)
 				var idx := iy * NX + ix
 				vz[idx] += imp_z * w
 				vx[idx] += punch_dir.x * imp_xy * w
@@ -153,7 +153,7 @@ func _step_abdomen_springs(dt: float) -> void:
 			active_count += 1.0
 
 	# Hydrostatic internal abdominal pressure: compressing one spot pushes neighboring soft flesh OUT!
-	var pressure_z := (total_inward_z / maxf(active_count, 1.0)) * K_PRESSURE * 195.0
+	var pressure_z := (total_inward_z / maxf(active_count, 1.0)) * K_PRESSURE * 235.0
 
 	for i in range(n):
 		_fx[i] = 0.0; _fy[i] = 0.0; _fz[i] = 0.0
@@ -170,10 +170,10 @@ func _step_abdomen_springs(dt: float) -> void:
 			var fz := -K_RESTORE * dz[i] - DAMPING * vz[i]
 
 			# 2. Internal hydrostatic pressure pushes non-caved soft flesh outward (+Z bulge & slight radial expansion)
-			if dz[i] > -0.25:
+			if dz[i] > -0.35:
 				fz += pressure_z * edge_soft
 				var u_rel := (float(ix) / float(NX - 1)) - 0.5
-				fx += u_rel * pressure_z * 2.2 * edge_soft
+				fx += u_rel * pressure_z * 2.8 * edge_soft
 
 			# 3. 8-neighbor structural & diagonal shear springs -> REAL wave propagation & boundary reflection!
 			var sum_dx := 0.0; var sum_dy := 0.0; var sum_dz := 0.0
@@ -212,7 +212,7 @@ func _step_abdomen_springs(dt: float) -> void:
 			vz[i] += _fz[i] * dt
 			dx[i] = clampf(dx[i] + vx[i] * dt, -MAX_DISP_XY, MAX_DISP_XY)
 			dy[i] = clampf(dy[i] + vy[i] * dt, -MAX_DISP_XY, MAX_DISP_XY)
-			dz[i] = clampf(dz[i] + vz[i] * dt, -MAX_DISP_Z, 0.65)
+			dz[i] = clampf(dz[i] + vz[i] * dt, -MAX_DISP_Z, 1.05)
 
 func _step_rigid_ribcage_and_pelvis(dt: float) -> void:
 	if muscle_hold_timer > 0.0:
@@ -244,11 +244,11 @@ func _step_rigid_ribcage_and_pelvis(dt: float) -> void:
 	avg_z_left /= float((NY - 2) * 4)
 
 	# Newtonian Rigid Ribcage (mass = 1.7 -> holds steady in Phase 1, then snaps down decisively in Phase 2!)
-	var target_drop := (muscle_center_drive * 32.0 + (muscle_right_drive + muscle_left_drive) * 14.0) + avg_z_center * 18.0
+	var target_drop := (muscle_center_drive * 36.0 + (muscle_right_drive + muscle_left_drive) * 16.0) + avg_z_center * 14.0
 	var rib_mass := 1.7
 	var f_drop := (target_drop - rib_drop) * 240.0 - rib_vdrop * 22.0
 	rib_vdrop += (f_drop / rib_mass) * dt
-	rib_drop = clampf(rib_drop + rib_vdrop * dt, -8.0, 48.0)
+	rib_drop = clampf(rib_drop + rib_vdrop * dt, -10.0, 56.0)
 
 	var target_pitch := muscle_pitch_drive + avg_z_center * 0.35
 	var f_pitch := (target_pitch - rib_pitch) * 140.0 - rib_vpitch * 19.0

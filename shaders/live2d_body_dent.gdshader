@@ -121,16 +121,16 @@ void fragment() {
 	if (phys_active > 0.5 && UV.x > 0.24 && UV.x < 0.76 && UV.y > 0.675 && UV.y < 0.875) {
 		vec2 puv = vec2((UV.x - 0.24) / 0.52, (UV.y - 0.675) / 0.20);
 		vec2 texel = vec2(1.0 / 12.0, 1.0 / 8.0);
-		float z_c = (texture(phys_field, puv).b - 0.5) * 2.9;
-		float z_l = (texture(phys_field, clamp(puv - vec2(texel.x, 0.0), vec2(0.0), vec2(1.0))).b - 0.5) * 2.9;
-		float z_r = (texture(phys_field, clamp(puv + vec2(texel.x, 0.0), vec2(0.0), vec2(1.0))).b - 0.5) * 2.9;
-		float z_u = (texture(phys_field, clamp(puv - vec2(0.0, texel.y), vec2(0.0), vec2(1.0))).b - 0.5) * 2.9;
-		float z_d = (texture(phys_field, clamp(puv + vec2(0.0, texel.y), vec2(0.0), vec2(1.0))).b - 0.5) * 2.9;
+		float z_c = (texture(phys_field, puv).b - 0.5) * 4.5;
+		float z_l = (texture(phys_field, clamp(puv - vec2(texel.x, 0.0), vec2(0.0), vec2(1.0))).b - 0.5) * 4.5;
+		float z_r = (texture(phys_field, clamp(puv + vec2(texel.x, 0.0), vec2(0.0), vec2(1.0))).b - 0.5) * 4.5;
+		float z_u = (texture(phys_field, clamp(puv - vec2(0.0, texel.y), vec2(0.0), vec2(1.0))).b - 0.5) * 4.5;
+		float z_d = (texture(phys_field, clamp(puv + vec2(0.0, texel.y), vec2(0.0), vec2(1.0))).b - 0.5) * 4.5;
 		vec2 grad = vec2(z_r - z_l, z_d - z_u);
-		// Real physical wave slope & hydrostatic outward bulge (+z_c) vs deep cave-in (-z_c)!
-		normal_off += grad * 1.15;
-		dent_depth += max(0.0, -z_c) * 0.78;
-		uv += grad * vec2(0.008, 0.006);
+		// Real physical wave slope & hydrostatic outward bulge (+z_c) vs deep buried-glove cave-in (-z_c)!
+		normal_off += grad * 1.45;
+		dent_depth += max(0.0, -z_c) * 0.85;
+		uv += grad * vec2(0.013, 0.010);
 	}
 
 	vec4 col = texture(TEXTURE, clamp(uv, vec2(0.0), vec2(1.0)));

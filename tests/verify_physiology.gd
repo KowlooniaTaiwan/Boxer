@@ -96,7 +96,7 @@ func _process(_delta: float) -> bool:
 	rig.torso._process(0.05) # reach peak cave-in depth
 	_assert_true(rig.torso.get_max_dent_depth() > 16.0, "Heavy liver shot produces deep seamless torso indentation (depth=%.1fpx)" % rig.torso.get_max_dent_depth())
 	_assert_true(rig.torso.flush_marks.size() == 1, "Liver hit leaves persistent warm skin flush mark on SkinnedTorso")
-	rig.torso._process(0.70) # complete elastic rebound
+	rig.torso._process(0.85) # complete elastic rebound (heavy dur = 0.82s)
 	_assert_true(rig.torso.active_dents.is_empty(), "Soft-body dent elastically rebounds cleanly after duration")
 
 	# 7. Rule 4 Gate: Joint-Lock Integrity Verification across ALL 23 named poses!

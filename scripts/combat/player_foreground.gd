@@ -195,26 +195,31 @@ func _draw() -> void:
 			contact_squash = 1.0
 		else:
 			ext = 1.0 - (_punch_progress - 0.46) / 0.54
-		var sc := lerpf(1.0, 0.64 if _punch_is_heavy else 0.54, minf(ext, 1.0))
+		var sc := lerpf(1.25, 0.92 if _punch_is_heavy else 0.78, minf(ext, 1.0))
 		if _punch_is_left:
 			left_pos = left_rest.lerp(_punch_target, ext)
-			left_scale = sc * (1.0 + contact_squash * 0.08)
+			left_scale = sc * (1.0 + contact_squash * 0.12)
 		else:
 			right_pos = right_rest.lerp(_punch_target, ext)
-			right_scale = sc * (1.0 + contact_squash * 0.08)
+			right_scale = sc * (1.0 + contact_squash * 0.12)
 
-	_draw_player_glove(left_pos, left_scale, _punch_active and _punch_is_left and _punch_is_heavy)
-	_draw_player_glove(right_pos, right_scale, _punch_active and not _punch_is_left and _punch_is_heavy)
+	_draw_player_glove(left_pos, left_scale, _punch_active and _punch_is_left and _punch_is_heavy, true)
+	_draw_player_glove(right_pos, right_scale, _punch_active and not _punch_is_left and _punch_is_heavy, false)
 
 	# Precision Mouse Targeting Reticle
 	_draw_reticle()
 
-func _draw_player_glove(pos: Vector2, sc: float, glowing: bool) -> void:
-	var r := 42.0 * sc
-	var col := Color(0.18, 0.58, 0.96, 0.88) if not glowing else Color(0.32, 0.82, 1.0, 0.95)
+func _draw_player_glove(pos: Vector2, sc: float, glowing: bool, is_left: bool) -> void:
+	var r := 66.0 * sc
+	var col := Color(0.18, 0.58, 0.96, 0.90) if not glowing else Color(0.34, 0.84, 1.0, 0.96)
+	var side := 1.0 if is_left else -1.0
+	# Inner thumb padding
+	draw_circle(pos + Vector2(side * r * 0.62, r * 0.18), r * 0.44, col.darkened(0.12))
+	draw_arc(pos + Vector2(side * r * 0.62, r * 0.18), r * 0.44, 0.0, TAU, 18, Color(0.85, 0.95, 1.0, 0.85), 2.5)
+	# Main 12oz boxing glove fist dome
 	draw_circle(pos, r, col)
-	draw_arc(pos, r, 0.0, TAU, 24, Color(0.85, 0.95, 1.0, 0.9), 3.0)
-	draw_circle(pos + Vector2(-r * 0.28, -r * 0.25), r * 0.28, Color(1.0, 1.0, 1.0, 0.35))
+	draw_arc(pos, r, 0.0, TAU, 28, Color(0.88, 0.96, 1.0, 0.92), 3.4)
+	draw_circle(pos + Vector2(-r * 0.26, -r * 0.26), r * 0.30, Color(1.0, 1.0, 1.0, 0.36))
 
 func _draw_reticle() -> void:
 	var r := 16.0 if not hovered_zone_name.is_empty() else 12.0

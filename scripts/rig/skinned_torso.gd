@@ -148,14 +148,14 @@ func apply_dent(global_hit_pos: Vector2, is_heavy: bool, punch_dir_global: Vecto
 	active_dents.append({
 		"u": uv.x,
 		"v": uv.y,
-		"r": (0.125 if is_heavy else 0.092) * clampf(softness, 0.6, 1.3),
-		"strength": (1.15 if is_heavy else 0.78) * clampf(softness, 0.6, 1.3),
-		"px_depth": (28.0 if is_heavy else 17.5) * softness,
+		"r": (0.175 if is_heavy else 0.128) * clampf(softness, 0.65, 1.35),
+		"strength": (1.45 if is_heavy else 0.98) * clampf(softness, 0.65, 1.35),
+		"px_depth": (44.0 if is_heavy else 26.0) * softness,
 		"dir_x": dir.x,
 		"dir_y": dir.y,
 		"is_ab": is_ab,
 		"time": 0.0,
-		"dur": 0.70 if is_heavy else 0.46,
+		"dur": 0.82 if is_heavy else 0.54,
 	})
 	if active_dents.size() > 4:
 		active_dents.pop_front()
@@ -163,8 +163,8 @@ func apply_dent(global_hit_pos: Vector2, is_heavy: bool, punch_dir_global: Vecto
 	flush_marks.append({
 		"u": uv.x,
 		"v": uv.y,
-		"r": 0.115 if is_heavy else 0.082,
-		"alpha": 0.85 if is_heavy else 0.55,
+		"r": 0.155 if is_heavy else 0.112,
+		"alpha": 0.90 if is_heavy else 0.60,
 		"age": 0.0,
 	})
 	if flush_marks.size() > 4:

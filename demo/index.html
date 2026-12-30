@@ -210,15 +210,15 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       if (uPhysActive > 0.5 && vUv.x > 0.24 && vUv.x < 0.76 && vUv.y > 0.675 && vUv.y < 0.875) {
         vec2 puv = vec2((vUv.x - 0.24) / 0.52, (vUv.y - 0.675) / 0.20);
         vec2 texel = vec2(1.0 / 12.0, 1.0 / 8.0);
-        float zC = (texture2D(uPhysField, puv).b - 0.5) * 2.9;
-        float zL = (texture2D(uPhysField, clamp(puv - vec2(texel.x, 0.0), 0.0, 1.0)).b - 0.5) * 2.9;
-        float zR = (texture2D(uPhysField, clamp(puv + vec2(texel.x, 0.0), 0.0, 1.0)).b - 0.5) * 2.9;
-        float zU = (texture2D(uPhysField, clamp(puv - vec2(0.0, texel.y), 0.0, 1.0)).b - 0.5) * 2.9;
-        float zD = (texture2D(uPhysField, clamp(puv + vec2(0.0, texel.y), 0.0, 1.0)).b - 0.5) * 2.9;
+        float zC = (texture2D(uPhysField, puv).b - 0.5) * 4.5;
+        float zL = (texture2D(uPhysField, clamp(puv - vec2(texel.x, 0.0), 0.0, 1.0)).b - 0.5) * 4.5;
+        float zR = (texture2D(uPhysField, clamp(puv + vec2(texel.x, 0.0), 0.0, 1.0)).b - 0.5) * 4.5;
+        float zU = (texture2D(uPhysField, clamp(puv - vec2(0.0, texel.y), 0.0, 1.0)).b - 0.5) * 4.5;
+        float zD = (texture2D(uPhysField, clamp(puv + vec2(0.0, texel.y), 0.0, 1.0)).b - 0.5) * 4.5;
         vec2 grad = vec2(zR - zL, zD - zU);
-        normalOff += grad * 1.15;
-        dentDepth += max(0.0, -zC) * 0.78;
-        uv += grad * vec2(0.008, 0.006);
+        normalOff += grad * 1.45;
+        dentDepth += max(0.0, -zC) * 0.85;
+        uv += grad * vec2(0.013, 0.010);
       }
 
       vec4 col = texture2D(uBaseTex, clamp(uv, 0.0, 1.0));
@@ -420,8 +420,8 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
   const phys = {
     NX: PHYS_NX, NY: PHYS_NY,
     U_MIN: 0.24, U_MAX: 0.76, V_MIN: 0.675, V_MAX: 0.875,
-    K_RESTORE: 46.0, K_NEIGHBOR: 165.0, K_PRESSURE: 0.42, DAMPING: 3.8,
-    MAX_DISP_XY: 34.0, MAX_DISP_Z: 1.45,
+    K_RESTORE: 34.0, K_NEIGHBOR: 155.0, K_PRESSURE: 0.62, DAMPING: 2.85,
+    MAX_DISP_XY: 54.0, MAX_DISP_Z: 2.25,
     dx: new Float32Array(PHYS_N), dy: new Float32Array(PHYS_N), dz: new Float32Array(PHYS_N),
     vx: new Float32Array(PHYS_N), vy: new Float32Array(PHYS_N), vz: new Float32Array(PHYS_N),
     fx: new Float32Array(PHYS_N), fy: new Float32Array(PHYS_N), fz: new Float32Array(PHYS_N),
@@ -442,10 +442,10 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       this.hasPrevHead = false;
     },
     applyAbdominalImpulse(u, v, dirX, dirY, isHeavy, softMult = 1.0) {
-      const rU = (isHeavy ? 0.145 : 0.105) * softMult;
-      const rV = (isHeavy ? 0.072 : 0.054) * softMult;
-      const impZ = -(isHeavy ? 11.5 : 7.2) * softMult;
-      const impXY = (isHeavy ? 290.0 : 185.0) * softMult;
+      const rU = (isHeavy ? 0.215 : 0.155) * softMult;
+      const rV = (isHeavy ? 0.102 : 0.076) * softMult;
+      const impZ = -(isHeavy ? 22.5 : 13.5) * softMult;
+      const impXY = (isHeavy ? 520.0 : 310.0) * softMult;
       for (let iy = 1; iy < this.NY - 1; iy++) {
         const pv = this.V_MIN + (this.V_MAX - this.V_MIN) * (iy / (this.NY - 1));
         for (let ix = 0; ix < this.NX; ix++) {
@@ -453,7 +453,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
           const nu = (pu - u) / rU, nv = (pv - v) / rV;
           const d2 = nu * nu + nv * nv;
           if (d2 < 1.0) {
-            const w = Math.pow(Math.cos(Math.sqrt(d2) * Math.PI * 0.5), 1.4);
+            const w = Math.pow(Math.cos(Math.sqrt(d2) * Math.PI * 0.5), 1.25);
             const idx = iy * this.NX + ix;
             this.vz[idx] += impZ * w;
             this.vx[idx] += dirX * impXY * w;
@@ -494,7 +494,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
           active++;
         }
       }
-      const pressureZ = (totalInZ / Math.max(active, 1)) * this.K_PRESSURE * 195.0;
+      const pressureZ = (totalInZ / Math.max(active, 1)) * this.K_PRESSURE * 235.0;
       this.fx.fill(0); this.fy.fill(0); this.fz.fill(0);
       for (let iy = 1; iy < this.NY - 1; iy++) {
         const row = iy * this.NX;
@@ -504,10 +504,10 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
           let fx = -this.K_RESTORE * this.dx[i] - this.DAMPING * this.vx[i];
           let fy = -this.K_RESTORE * this.dy[i] - this.DAMPING * this.vy[i];
           let fz = -this.K_RESTORE * this.dz[i] - this.DAMPING * this.vz[i];
-          if (this.dz[i] > -0.25) {
+          if (this.dz[i] > -0.35) {
             fz += pressureZ * edgeSoft;
             const uRel = (ix / (this.NX - 1)) - 0.5;
-            fx += uRel * pressureZ * 2.2 * edgeSoft;
+            fx += uRel * pressureZ * 2.8 * edgeSoft;
           }
           let sdx = 0, sdy = 0, sdz = 0, wSum = 0;
           for (let oy = -1; oy <= 1; oy++) {
@@ -541,7 +541,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
           this.vz[i] += this.fz[i] * dt;
           this.dx[i] = Math.max(-this.MAX_DISP_XY, Math.min(this.MAX_DISP_XY, this.dx[i] + this.vx[i] * dt));
           this.dy[i] = Math.max(-this.MAX_DISP_XY, Math.min(this.MAX_DISP_XY, this.dy[i] + this.vy[i] * dt));
-          this.dz[i] = Math.max(-this.MAX_DISP_Z, Math.min(0.65, this.dz[i] + this.vz[i] * dt));
+          this.dz[i] = Math.max(-this.MAX_DISP_Z, Math.min(1.05, this.dz[i] + this.vz[i] * dt));
         }
       }
     },
@@ -569,9 +569,9 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       avgR /= (this.NY - 2) * 4;
       avgL /= (this.NY - 2) * 4;
 
-      const tDrop = (this.mCenter * 32.0 + (this.mRight + this.mLeft) * 14.0) + avgC * 18.0;
+      const tDrop = (this.mCenter * 36.0 + (this.mRight + this.mLeft) * 16.0) + avgC * 14.0;
       this.ribVDrop += (((tDrop - this.ribDrop) * 240.0 - this.ribVDrop * 22.0) / 1.7) * dt;
-      this.ribDrop = Math.max(-8, Math.min(48, this.ribDrop + this.ribVDrop * dt));
+      this.ribDrop = Math.max(-10, Math.min(56, this.ribDrop + this.ribVDrop * dt));
 
       const tPitch = this.mPitch + avgC * 0.35;
       this.ribVPitch += (((tPitch - this.ribPitch) * 140.0 - this.ribVPitch * 19.0) / 2.2) * dt;
@@ -1025,23 +1025,23 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
 
       opp.dents.push({
         u: du, v: dv,
-        r: (isHeavy ? 0.125 : 0.090) * (isAb ? 1.15 : 0.72),
-        strength: (isHeavy ? 1.15 : 0.75) * (isAb ? 1.15 : 0.65),
-        pxDepth: (isHeavy ? 30.0 : 18.0) * (isFlank ? 1.25 : isAb ? 1.05 : 0.55),
-        dirX, dirY, isAb: isAb ? 1 : 0, time: 0, dur: isHeavy ? 0.70 : 0.46
+        r: (isHeavy ? 0.175 : 0.128) * (isAb ? 1.18 : 0.78),
+        strength: (isHeavy ? 1.45 : 0.98) * (isAb ? 1.18 : 0.72),
+        pxDepth: (isHeavy ? 44.0 : 26.0) * (isFlank ? 1.25 : isAb ? 1.10 : 0.60),
+        dirX, dirY, isAb: isAb ? 1 : 0, time: 0, dur: isHeavy ? 0.82 : 0.54
       });
       if (opp.dents.length > 4) opp.dents.shift();
 
       // Inject real 3D momentum impulse into the 13x9 soft-body abdomen grid!
       if (isAb) {
-        phys.applyAbdominalImpulse(du, dv, dirX, dirY, isHeavy, isFlank ? 1.15 : 1.05);
+        phys.applyAbdominalImpulse(du, dv, dirX, dirY, isHeavy, isFlank ? 1.18 : 1.08);
       } else if (hb.zone === 'CHIN' || hb.zone === 'FACE_CENTER' || hb.zone === 'TEMPLE_LEFT' || hb.zone === 'TEMPLE_RIGHT') {
-        const hPow = isHeavy ? 8.5 : 5.0;
+        const hPow = isHeavy ? 10.5 : 6.0;
         const hSign = hb.zone === 'TEMPLE_LEFT' ? -1.0 : (hb.zone === 'TEMPLE_RIGHT' ? 1.0 : 0.75);
         phys.applyHairImpulse(hPow * hSign, hPow * hSign * (hb.zone === 'CHIN' ? -0.9 : 0.85));
       }
 
-      opp.flushes.push({ u: du, v: dv, r: isHeavy ? 0.115 : 0.082, alpha: isHeavy ? 0.85 : 0.55, age: 0 });
+      opp.flushes.push({ u: du, v: dv, r: isHeavy ? 0.155 : 0.112, alpha: isHeavy ? 0.90 : 0.60, age: 0 });
       if (isHeavy || isCounter) { zoomPulse = isCounter ? 1.0 : 0.82; zoomFx = gx; zoomFy = gy; }
       const pm = isHeavy ? 1.0 : 0.65;
       if (hb.zone === 'UPPER_ABDOMEN') queueAbContraction(0.92*pm, 0.15*pm, 0.15*pm, 0.85*pm, 0.18*pm, 0.07, 0.48);
@@ -1584,28 +1584,52 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       hud.fillStyle = `rgba(255,255,255,${r0 * 0.95})`; hud.beginPath(); hud.arc(s.x, s.y, s.r * 0.85, 0, Math.PI * 2); hud.fill();
     }
 
-    // Low-corner Protagonist Gloves (unobstructed view of Sakura!)
-    const bx = 640 + player.bodyOffX, by = 715 + player.bodyOffY;
-    let lx = bx - (player.defState === 'BLOCK' ? 95 : 340), ly = by - (player.defState === 'BLOCK' ? 210 : 48);
-    let rx = bx + (player.defState === 'BLOCK' ? 95 : 340), ry = by - (player.defState === 'BLOCK' ? 210 : 48);
-    let lsc = 1.25, rsc = 1.25;
+    // Full-Size 12oz Protagonist Boxing Gloves (scaled to match Sakura's close-up proportions!)
+    const bx = 640 + player.bodyOffX, by = 720 + player.bodyOffY;
+    let lx = bx - (player.defState === 'BLOCK' ? 115 : 375), ly = by - (player.defState === 'BLOCK' ? 215 : 52);
+    let rx = bx + (player.defState === 'BLOCK' ? 115 : 375), ry = by - (player.defState === 'BLOCK' ? 215 : 52);
+    let lsc = 1.32, rsc = 1.32, lsq = 0, rsq = 0;
     if (player.punchActive) {
       let ext = 0, sq = 0;
-      if (player.punchProg < 0.30) ext = Math.sin((player.punchProg / 0.30) * Math.PI * 0.5);
-      else if (player.punchProg < 0.46) { ext = 1 + Math.sin(((player.punchProg - 0.30) / 0.16) * Math.PI) * 0.06; sq = 1; }
-      else ext = 1 - (player.punchProg - 0.46) / 0.54;
-      const sc = (1.25 - Math.min(1, ext) * (player.punchHeavy ? 0.42 : 0.52)) * (1 + sq * 0.10);
-      if (player.punchLeft) { lx += (player.punchTarget[0]-lx)*ext; ly += (player.punchTarget[1]-ly)*ext; lsc = sc; }
-      else { rx += (player.punchTarget[0]-rx)*ext; ry += (player.punchTarget[1]-ry)*ext; rsc = sc; }
+      if (player.punchProg < 0.28) ext = Math.sin((player.punchProg / 0.28) * Math.PI * 0.5);
+      else if (player.punchProg < 0.48) { ext = 1 + Math.sin(((player.punchProg - 0.28) / 0.20) * Math.PI) * 0.08; sq = 1; }
+      else ext = 1 - (player.punchProg - 0.48) / 0.52;
+      const sc = (1.32 - Math.min(1, ext) * (player.punchHeavy ? 0.36 : 0.48)) * (1 + sq * 0.12);
+      if (player.punchLeft) { lx += (player.punchTarget[0]-lx)*ext; ly += (player.punchTarget[1]-ly)*ext; lsc = sc; lsq = sq; }
+      else { rx += (player.punchTarget[0]-rx)*ext; ry += (player.punchTarget[1]-ry)*ext; rsc = sc; rsq = sq; }
     }
-    [[lx, ly, lsc, player.punchActive && player.punchLeft && player.punchHeavy],
-     [rx, ry, rsc, player.punchActive && !player.punchLeft && player.punchHeavy]].forEach(([gx, gy, sc, glow]) => {
-      const r = 46 * sc;
-      const gg = hud.createRadialGradient(gx - r*0.25, gy - r*0.25, r*0.1, gx, gy, r);
-      gg.addColorStop(0, glow ? 'rgba(130,230,255,0.95)' : 'rgba(92,188,255,0.88)');
-      gg.addColorStop(1, glow ? 'rgba(28,128,225,0.90)' : 'rgba(22,86,185,0.82)');
-      hud.fillStyle = gg; hud.beginPath(); hud.arc(gx, gy, r, 0, Math.PI*2); hud.fill();
-      hud.strokeStyle = 'rgba(220,245,255,0.85)'; hud.lineWidth = 3; hud.stroke();
+    [[lx, ly, lsc, lsq, true,  player.punchActive && player.punchLeft && player.punchHeavy],
+     [rx, ry, rsc, rsq, false, player.punchActive && !player.punchLeft && player.punchHeavy]].forEach(([gx, gy, sc, sq, isLeft, glow]) => {
+      const r = 68 * sc;
+      const side = isLeft ? 1 : -1;
+      hud.save();
+      hud.translate(gx, gy);
+      hud.scale(1 + sq * 0.12, 1 - sq * 0.10);
+      // Wrist cuff
+      hud.fillStyle = glow ? 'rgba(18,74,160,0.88)' : 'rgba(16,58,132,0.84)';
+      hud.beginPath();
+      hud.ellipse(-side * r * 0.12, r * 0.78, r * 0.62, r * 0.38, -side * 0.18, 0, Math.PI * 2);
+      hud.fill();
+      hud.strokeStyle = 'rgba(210,240,255,0.75)'; hud.lineWidth = 2.6; hud.stroke();
+      // Inner thumb padding
+      const tg = hud.createRadialGradient(side * r * 0.52, r * 0.08, r * 0.08, side * r * 0.60, r * 0.18, r * 0.46);
+      tg.addColorStop(0, glow ? 'rgba(115,215,255,0.94)' : 'rgba(76,168,242,0.88)');
+      tg.addColorStop(1, glow ? 'rgba(22,102,198,0.90)' : 'rgba(18,72,162,0.84)');
+      hud.fillStyle = tg;
+      hud.beginPath(); hud.arc(side * r * 0.62, r * 0.18, r * 0.44, 0, Math.PI * 2); hud.fill();
+      hud.strokeStyle = 'rgba(220,245,255,0.82)'; hud.lineWidth = 2.8; hud.stroke();
+      // Main 12oz boxing glove fist dome
+      const gg = hud.createRadialGradient(-r * 0.25, -r * 0.28, r * 0.10, 0, 0, r);
+      gg.addColorStop(0, glow ? 'rgba(145,236,255,0.96)' : 'rgba(96,192,255,0.90)');
+      gg.addColorStop(0.65, glow ? 'rgba(38,148,240,0.93)' : 'rgba(28,108,210,0.86)');
+      gg.addColorStop(1, glow ? 'rgba(18,86,182,0.92)' : 'rgba(16,60,148,0.84)');
+      hud.fillStyle = gg;
+      hud.beginPath(); hud.ellipse(0, 0, r * 1.04, r * 0.96, 0, 0, Math.PI * 2); hud.fill();
+      hud.strokeStyle = 'rgba(225,248,255,0.90)'; hud.lineWidth = 3.4; hud.stroke();
+      // Specular leather highlight
+      hud.fillStyle = 'rgba(255,255,255,0.28)';
+      hud.beginPath(); hud.ellipse(-r * 0.28, -r * 0.30, r * 0.36, r * 0.22, -0.45, 0, Math.PI * 2); hud.fill();
+      hud.restore();
     });
 
     drawHUD();
