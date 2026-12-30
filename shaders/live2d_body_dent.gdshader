@@ -16,7 +16,7 @@ uniform float phys_active = 0.0;
 uniform float face_blend : hint_range(0.0, 1.0) = 0.0;
 uniform vec4 face_rect = vec4(0.26157, 0.15278, 0.41667, 0.28646);
 uniform float ab_blend : hint_range(0.0, 1.0) = 0.0;
-uniform vec4 ab_rect = vec4(0.28009, 0.60590, 0.43981, 0.32986);
+uniform vec4 ab_rect = vec4(0.08333, 0.37500, 0.83333, 0.62500);
 uniform float head_angle_blend : hint_range(0.0, 1.0) = 0.0;
 uniform vec4 head_angle_rect = vec4(0.03704, 0.01736, 0.92593, 0.46875);
 uniform float chest_blend : hint_range(0.0, 1.0) = 0.0;
@@ -188,23 +188,18 @@ void fragment() {
 		}
 	}
 
-	// Whole-Abdomen Fighting-Manga Block Swap (sampled on unwarped UV so hand-drawn 3/4 anatomy never pinches!)
+	// Unified Whole-Torso Headless Impact Swap (shoulders + chest + abdomen + shorts in 1 cohesive drawing!)
 	vec2 auv = (UV - ab_rect.xy) / ab_rect.zw;
 	float ab_swap_mask = 0.0;
 	if (ab_blend > 0.01 && auv.x > 0.0 && auv.x < 1.0 && auv.y > 0.0 && auv.y < 1.0) {
 		vec4 acol = texture(ab_tex, auv);
-		ab_swap_mask = clamp(acol.a * ab_blend, 0.0, 1.0);
-		col.rgb = mix(col.rgb, acol.rgb, ab_swap_mask);
+		float neck_keep = smoothstep(0.425, 0.455, UV.y);
+		float t_w = clamp(ab_blend * neck_keep, 0.0, 1.0);
+		col = mix(col, acol, t_w);
+		ab_swap_mask = clamp(acol.a * t_w, 0.0, 1.0);
 	}
-	// Chest / Sternum Fighting-Manga Block Swap (sports-bra compression & sternum shockwave!)
-	vec2 cuv = (UV - chest_rect.xy) / chest_rect.zw;
 	float chest_swap_mask = 0.0;
-	if (chest_blend > 0.01 && cuv.x > 0.0 && cuv.x < 1.0 && cuv.y > 0.0 && cuv.y < 1.0) {
-		vec4 ccol = texture(chest_tex, cuv);
-		chest_swap_mask = clamp(ccol.a * chest_blend, 0.0, 1.0);
-		col.rgb = mix(col.rgb, ccol.rgb, chest_swap_mask);
-	}
-	float proc_ab_keep = 1.0 - max(ab_swap_mask, chest_swap_mask);
+	float proc_ab_keep = 1.0 - ab_swap_mask;
 
 	// Dynamic Abdominal Micro-Anatomy (Real Inverted-V Costal Arch Bony Ledge + Rectus Abdominis Brace!)
 	if (uv.y > 0.65 && uv.y < 0.87) {

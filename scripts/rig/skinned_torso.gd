@@ -96,8 +96,10 @@ func _load_textures() -> void:
 	for z in ["solar", "liver", "stomach", "lower"]:
 		for f in ["f1", "f2"]:
 			var k := "%s_%s" % [z, f]
-			ab_textures[k] = load("res://assets/sprites/sakura_ab_%s.png" % k)
-	for hk in ["head_up", "head_turn_left", "head_turn_right", "head_down_exhale", "head_down_gag", "head_down_shock", "lean_exhale", "lean_gag", "lean_wince"]:
+			ab_textures[k] = load("res://assets/sprites/sakura_torso_%s.png" % k)
+	for ck in ["sternum", "chest_r", "chest_l"]:
+		ab_textures[ck] = load("res://assets/sprites/sakura_torso_%s.png" % ck)
+	for hk in ["head_up", "head_turn_left", "head_turn_right"]:
 		head_angle_textures[hk] = load("res://assets/sprites/sakura_%s.png" % hk)
 	for ck in ["chest_sternum", "chest_r", "chest_l"]:
 		chest_textures[ck] = load("res://assets/sprites/sakura_%s.png" % ck)
