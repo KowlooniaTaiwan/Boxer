@@ -2,9 +2,9 @@ class_name BishoujoRig
 extends Node2D
 
 ## Close-up waist-up 3/4 bladed orthodox boxing rig for Sakura.
-## Uses a single seamless SkinnedTorso mesh (no blocky seams, no wasted lower legs)
-## with multi-bone spine deformation, foreshortened boxing guard arms, secondary hair physics,
-## and 12 bone-attached anatomical hitboxes.
+## Uses a single seamless SkinnedTorso mesh + 2.5D foreshortened BoxingArm limbs
+## (elbows tucked tight to the ribs, upright clenched gloves with Z-foreshortening)
+## matching authentic boxing game posture (Punch-Out!! / Hajime no Ippo).
 
 const SKIN := Color(1.0, 0.87, 0.80)
 const SKIN_SHADOW := Color(0.88, 0.68, 0.62, 0.72)
@@ -12,12 +12,7 @@ const HAIR_MAIN := Color(0.92, 0.34, 0.46)
 const HAIR_SHADOW := Color(0.68, 0.19, 0.32, 0.80)
 const HAIR_HIGHLIGHT := Color(1.0, 0.74, 0.80, 0.72)
 const TOP_TRIM := Color(0.98, 0.78, 0.26)
-const GLOVE_COLOR := Color(0.86, 0.16, 0.24)
-const GLOVE_SHADOW := Color(0.56, 0.08, 0.15, 0.72)
-const GLOVE_HIGHLIGHT := Color(1.0, 0.62, 0.65, 0.62)
-const TAPE_COLOR := Color(0.96, 0.96, 0.98)
 
-# Core skeletal hierarchy (waist-up close-up)
 var pelvis_root: Node2D
 var torso: SkinnedTorso
 
@@ -27,21 +22,20 @@ var twintail_r: Node2D
 var twintail_l: Node2D
 var face: BishoujoFace
 
-var shoulder_r: Node2D # Rear arm (screen-left): guards cheek & liver flank
-var forearm_r: Node2D
-var glove_r: Node2D
+var arm_r: BoxingArm # Rear right arm (screen-left): elbow tucked over liver, glove by right cheek
+var arm_l: BoxingArm # Lead left arm (screen-right): elbow tucked, glove forward with foreshortening
 
-var shoulder_l: Node2D # Lead arm (screen-right): extended forward with foreshortening
-var forearm_l: Node2D
-var glove_l: Node2D
-
-# Hitbox anchor nodes synced to SkinnedTorso spine every frame
+# Dynamic Hitbox nodes synced to exact skinned torso & 2.5D arm coordinates every frame
 var _hb_upper_ab: HitboxPart
 var _hb_lower_ab: HitboxPart
 var _hb_liver: HitboxPart
 var _hb_spleen: HitboxPart
+var _hb_guard_r: HitboxPart
+var _hb_guard_l: HitboxPart
+var _hb_sh_r: HitboxPart
+var _hb_sh_l: HitboxPart
 
-var part_shapes: Dictionary = {} # zone_id -> Array[DeformablePart]
+var part_shapes: Dictionary = {}
 var hitboxes: Array[HitboxPart] = []
 
 var current_pose: Dictionary = {}
@@ -60,6 +54,7 @@ var _telegraph_color: Color = Color(1.0, 0.88, 0.22)
 var _telegraph_pos: Vector2 = Vector2.ZERO
 var _shiver_intensity: float = 0.0
 
+# Authentic 2.5D Boxing Pose Format (direct elbow & glove coordinates in torso space!)
 const BASE_POSE: Dictionary = {
 	"pelvis_x": 0.0,
 	"pelvis_y": 0.0,
@@ -74,162 +69,159 @@ const BASE_POSE: Dictionary = {
 	"chest_y_off": 0.0,
 	"neck_rot": 0.0,
 	"head_rot": -0.04,
-	"head_y_off": 6.0, # Authentic chin-tucked boxing head posture
-	# Rear right arm (screen-left): elbow tucked near liver, glove up by right cheek
-	"sh_r_rot": 0.32,
-	"el_r_rot": -2.30,
-	"gl_r_scale": 1.06,
-	# Lead left arm (screen-right): angled forward with foreshortening
-	"sh_l_rot": -0.62,
-	"el_l_rot": 1.62,
-	"gl_l_scale": 1.18,
+	"head_y_off": 6.0,
+	# Rear right arm (screen-left): elbow tucked tight over right ribs, glove upright by right cheek!
+	"er_x": -54.0, "er_y": -26.0,
+	"gr_x": -46.0, "gr_y": -104.0, "gr_s": 1.02,
+	# Lead left arm (screen-right): elbow tucked, lead glove forward & slightly lower with foreshortening!
+	"el_x": 58.0, "el_y": -30.0,
+	"gl_x": 52.0, "gl_y": -86.0, "gl_s": 1.18,
 }
 
 const NAMED_POSES: Dictionary = {
-	# Authentic 3/4 Orthodox Boxing Stances
+	# 1. Authentic Orthodox Boxing Stance (compact elbows, upright gloves!)
 	"idle_balanced": {
-		"sh_r_rot": 0.32, "el_r_rot": -2.30, "gl_r_scale": 1.06,
-		"sh_l_rot": -0.62, "el_l_rot": 1.62, "gl_l_scale": 1.18,
+		"er_x": -54.0, "er_y": -26.0, "gr_x": -46.0, "gr_y": -104.0, "gr_s": 1.02,
+		"el_x": 58.0,  "el_y": -30.0, "gl_x": 52.0,  "gl_y": -86.0,  "gl_s": 1.18,
 		"head_rot": -0.04, "head_y_off": 6.0,
 	},
+	# 2. Tight Peek-a-Boo High Guard (gloves shield face/nose -> ABDOMEN WIDE OPEN!)
 	"guard_high": {
-		# Tight peek-a-boo high guard protecting face -> ABDOMEN WIDE OPEN!
-		"sh_r_rot": -0.10, "el_r_rot": -2.42, "gl_r_scale": 1.12,
-		"sh_l_rot": 0.06, "el_l_rot": 2.38, "gl_l_scale": 1.22,
+		"er_x": -38.0, "er_y": -44.0, "gr_x": -22.0, "gr_y": -120.0, "gr_s": 1.12,
+		"el_x": 42.0,  "el_y": -44.0, "gl_x": 24.0,  "gl_y": -118.0, "gl_s": 1.22,
 		"head_y_off": 10.0,
 	},
+	# 3. Body / Solar Plexus Guard (gloves drop to cover ribs -> HEAD & CHIN OPEN!)
 	"guard_chest": {
-		# Elbows pulled inward over solar plexus -> HEAD & CHIN OPEN!
-		"sh_r_rot": 0.56, "el_r_rot": -1.32, "gl_r_scale": 1.02,
-		"sh_l_rot": -0.54, "el_l_rot": 1.32, "gl_l_scale": 1.14,
+		"er_x": -46.0, "er_y": -14.0, "gr_x": -22.0, "gr_y": -44.0, "gr_s": 1.00,
+		"el_x": 48.0,  "el_y": -14.0, "gl_x": 24.0,  "gl_y": -44.0, "gl_s": 1.12,
 		"upper_ab_squash": 0.94, "chest_y_off": 6.0,
 	},
+	# 4. Liver Clamp Guard (right elbow clamped tight against liver flank)
 	"guard_liver": {
-		# Right elbow clamped tight against liver flank -> LEFT TEMPLE & CHIN OPEN!
-		"sh_r_rot": 0.78, "el_r_rot": -0.82, "flank_r_crunch": 0.16,
-		"sh_l_rot": -0.35, "el_l_rot": 1.88, "gl_l_scale": 1.16,
+		"er_x": -36.0, "er_y": -16.0, "gr_x": -32.0, "gr_y": -64.0, "gr_s": 1.02,
+		"el_x": 56.0,  "el_y": -32.0, "gl_x": 46.0,  "gl_y": -102.0, "gl_s": 1.16,
+		"flank_r_crunch": 0.16,
 	},
+	# 5. Guard Broken (arms knocked wide open!)
 	"guard_open": {
-		# Guard broken -> arms flung wide!
-		"sh_r_rot": 1.12, "el_r_rot": -0.45,
-		"sh_l_rot": -1.12, "el_l_rot": 0.45,
+		"er_x": -78.0, "er_y": -48.0, "gr_x": -96.0, "gr_y": -82.0, "gr_s": 0.95,
+		"el_x": 82.0,  "el_y": -48.0, "gl_x": 100.0, "gl_y": -82.0, "gl_s": 1.02,
 		"chest_y_off": 4.0, "head_rot": 0.10,
 	},
 
 	# === DISTINCT PHYSIOLOGICAL HIT REACTION POSES ===
 	"solar_plexus": {
-		# Deep jackknife fold (蝦米折): upper abdomen compresses, shoulders hunch forward,
-		# arms reflexively clutch stomach, head dips forward gasping!
 		"pelvis_y": 24.0,
 		"lower_ab_rot": 0.04, "lower_ab_squash": 0.88,
 		"upper_ab_rot": 0.08, "upper_ab_squash": 0.64,
 		"chest_rot": 0.10, "chest_y_off": 24.0,
 		"neck_rot": 0.08, "head_rot": 0.12, "head_y_off": 26.0,
-		"sh_r_rot": 0.76, "el_r_rot": -1.08, "gl_r_scale": 0.96,
-		"sh_l_rot": -0.76, "el_l_rot": 1.08, "gl_l_scale": 1.08,
+		"er_x": -48.0, "er_y": -8.0,  "gr_x": -20.0, "gr_y": -34.0, "gr_s": 0.98,
+		"el_x": 50.0,  "el_y": -8.0,  "gl_x": 22.0,  "gl_y": -34.0, "gl_s": 1.08,
 	},
 	"lower_gut": {
-		# Lower abdomen shock: entire pelvis plunges downward (knees buckling off-frame!),
-		# lower abdomen caves in, arms jerk upward in surprise!
 		"pelvis_y": 64.0, "pelvis_rot": -0.07,
 		"lower_ab_squash": 0.68, "upper_ab_squash": 0.92,
 		"chest_y_off": 14.0, "head_y_off": 12.0, "head_rot": -0.08,
-		"sh_r_rot": 0.95, "el_r_rot": -1.35,
-		"sh_l_rot": -0.95, "el_l_rot": 1.35,
+		"er_x": -62.0, "er_y": -28.0, "gr_x": -66.0, "gr_y": -92.0, "gr_s": 1.00,
+		"el_x": 66.0,  "el_y": -28.0, "gl_x": 70.0,  "gl_y": -92.0, "gl_s": 1.12,
 	},
 	"liver_wince": {
 		"pelvis_x": 14.0, "pelvis_y": 12.0,
 		"flank_r_crunch": 0.36, "upper_ab_rot": -0.14,
-		"sh_r_rot": 0.68, "el_r_rot": -0.95,
-		"sh_l_rot": -0.45, "el_l_rot": 1.50,
+		"er_x": -42.0, "er_y": -16.0, "gr_x": -34.0, "gr_y": -64.0, "gr_s": 1.00,
+		"el_x": 62.0,  "el_y": -28.0, "gl_x": 58.0,  "gl_y": -82.0, "gl_s": 1.14,
 	},
 	"liver_agony": {
-		# Iconic delayed Liver Shot collapse: violent right-side torsion, right elbow clamped into ribs,
-		# entire torso drops sharply toward the canvas!
 		"pelvis_x": -18.0, "pelvis_y": 82.0, "pelvis_rot": -0.20,
 		"lower_ab_rot": -0.22, "lower_ab_squash": 0.80,
 		"upper_ab_rot": -0.32, "upper_ab_squash": 0.74,
 		"flank_r_crunch": 0.88,
 		"chest_rot": -0.28, "chest_y_off": 24.0,
 		"head_rot": -0.26, "head_y_off": 20.0,
-		"sh_r_rot": 0.88, "el_r_rot": -0.58,
-		"sh_l_rot": -1.25, "el_l_rot": 0.45,
+		"er_x": -34.0, "er_y": -4.0,  "gr_x": -16.0, "gr_y": -28.0, "gr_s": 0.98,
+		"el_x": 74.0,  "el_y": -12.0, "gl_x": 86.0,  "gl_y": 12.0,  "gl_s": 1.06,
 	},
 	"spleen_crunch": {
 		"pelvis_x": -16.0, "pelvis_y": 18.0,
 		"upper_ab_rot": 0.24, "flank_l_crunch": 0.78,
 		"chest_rot": 0.20, "head_rot": 0.16,
-		"sh_r_rot": 0.95, "el_r_rot": -0.80,
-		"sh_l_rot": -0.82, "el_l_rot": 0.70,
+		"er_x": -64.0, "er_y": -16.0, "gr_x": -66.0, "gr_y": -60.0, "gr_s": 0.98,
+		"el_x": 38.0,  "el_y": -10.0, "gl_x": 22.0,  "gl_y": -38.0, "gl_s": 1.12,
 	},
 	"chin_whip": {
 		"pelvis_y": -6.0,
 		"upper_ab_rot": 0.14, "chest_rot": 0.16,
 		"neck_rot": 0.34, "head_rot": 0.48, "head_y_off": -10.0,
-		"sh_r_rot": 0.92, "el_r_rot": -0.95,
-		"sh_l_rot": -0.92, "el_l_rot": 0.95,
+		"er_x": -68.0, "er_y": -32.0, "gr_x": -78.0, "gr_y": -84.0, "gr_s": 0.96,
+		"el_x": 72.0,  "el_y": -32.0, "gl_x": 82.0,  "gl_y": -84.0, "gl_s": 1.08,
 	},
 	"nose_snap": {
 		"pelvis_y": -4.0,
 		"chest_y_off": -6.0, "head_y_off": -12.0, "head_rot": -0.05,
-		"sh_r_rot": -0.05, "el_r_rot": -2.25,
-		"sh_l_rot": 0.05, "el_l_rot": 2.25,
+		"er_x": -44.0, "er_y": -44.0, "gr_x": -28.0, "gr_y": -122.0, "gr_s": 1.08,
+		"el_x": 46.0,  "el_y": -44.0, "gl_x": 30.0,  "gl_y": -120.0, "gl_s": 1.18,
 	},
 	"temple_left": {
 		"pelvis_x": -34.0, "pelvis_y": 16.0, "pelvis_rot": -0.14,
 		"upper_ab_rot": -0.18, "chest_rot": -0.20, "head_rot": -0.36,
-		"sh_r_rot": 1.10, "el_r_rot": -0.65,
-		"sh_l_rot": -0.55, "el_l_rot": 1.40,
+		"er_x": -76.0, "er_y": -36.0, "gr_x": -88.0, "gr_y": -88.0, "gr_s": 0.95,
+		"el_x": 54.0,  "el_y": -28.0, "gl_x": 48.0,  "gl_y": -94.0, "gl_s": 1.14,
 	},
 	"temple_right": {
 		"pelvis_x": 34.0, "pelvis_y": 16.0, "pelvis_rot": 0.14,
 		"upper_ab_rot": 0.18, "chest_rot": 0.20, "head_rot": 0.36,
-		"sh_r_rot": 0.55, "el_r_rot": -1.40,
-		"sh_l_rot": -1.10, "el_l_rot": 0.65,
+		"er_x": -52.0, "er_y": -28.0, "gr_x": -46.0, "gr_y": -98.0, "gr_s": 1.02,
+		"el_x": 78.0,  "el_y": -36.0, "gl_x": 92.0,  "gl_y": -88.0, "gl_s": 1.08,
 	},
 	"guard_left": {
-		"sh_l_rot": -0.78, "el_l_rot": 1.38, "gl_l_scale": 1.04, "chest_rot": -0.06,
+		"el_x": 64.0, "el_y": -34.0, "gl_x": 62.0, "gl_y": -92.0, "gl_s": 1.05,
+		"chest_rot": -0.05,
 	},
 	"guard_right": {
-		"sh_r_rot": 0.58, "el_r_rot": -1.90, "gl_r_scale": 0.96, "chest_rot": 0.06,
+		"er_x": -62.0, "er_y": -30.0, "gr_x": -56.0, "gr_y": -108.0, "gr_s": 0.92,
+		"chest_rot": 0.05,
 	},
 	"ko_down": {
 		"pelvis_y": 165.0, "pelvis_rot": 0.38,
 		"upper_ab_rot": 0.25, "chest_rot": 0.32, "head_rot": 0.55,
-		"sh_r_rot": 1.35, "el_r_rot": -0.35,
-		"sh_l_rot": -1.35, "el_l_rot": 0.35,
+		"er_x": -80.0, "er_y": -16.0, "gr_x": -96.0, "gr_y": 18.0, "gr_s": 0.96,
+		"el_x": 84.0,  "el_y": -16.0, "gl_x": 98.0,  "gl_y": 18.0, "gl_s": 1.04,
 	},
 
-	# === ARCADE TELEGRAPH & ATTACK POSES ===
+	# === AUTHENTIC TELEGRAPH & STRIKE POSES (Opposite hand stays glued to chin!) ===
 	"telegraph_jab": {
-		"pelvis_x": 14.0, "chest_rot": 0.12,
-		"sh_l_rot": -0.92, "el_l_rot": 1.25, "gl_l_scale": 1.28,
-		"sh_r_rot": 0.24, "el_r_rot": -2.35,
+		"pelvis_x": 12.0, "chest_rot": 0.08,
+		"er_x": -50.0, "er_y": -28.0, "gr_x": -38.0, "gr_y": -110.0, "gr_s": 1.04,
+		"el_x": 64.0,  "el_y": -36.0, "gl_x": 68.0,  "gl_y": -96.0,  "gl_s": 1.12,
 	},
 	"strike_jab": {
-		"pelvis_x": -12.0, "pelvis_y": 10.0, "chest_rot": -0.18,
-		"sh_l_rot": 0.32, "el_l_rot": 0.35, "gl_l_scale": 1.90,
-		"sh_r_rot": 0.28, "el_r_rot": -2.30,
+		"pelvis_x": -10.0, "pelvis_y": 8.0, "chest_rot": -0.16,
+		"er_x": -48.0, "er_y": -28.0, "gr_x": -36.0, "gr_y": -112.0, "gr_s": 1.00,
+		"el_x": 42.0,  "el_y": -64.0, "gl_x": 14.0,  "gl_y": -92.0,  "gl_s": 2.05,
 	},
 	"telegraph_hook": {
-		"pelvis_x": -34.0, "pelvis_y": 12.0, "chest_rot": -0.26, "head_rot": -0.12,
-		"sh_r_rot": 1.48, "el_r_rot": -0.55, "gl_r_scale": 1.28,
-		"sh_l_rot": -0.25, "el_l_rot": 1.85,
+		# Rear right hand cocks back -> opens liver flank wide for counter!
+		"pelvis_x": -28.0, "pelvis_y": 10.0, "chest_rot": -0.22, "head_rot": -0.10,
+		"er_x": -86.0, "er_y": -36.0, "gr_x": -96.0, "gr_y": -92.0,  "gr_s": 1.18,
+		"el_x": 52.0,  "el_y": -32.0, "gl_x": 40.0,  "gl_y": -108.0, "gl_s": 1.16,
 	},
 	"strike_hook": {
-		"pelvis_x": 30.0, "pelvis_y": 16.0, "chest_rot": 0.28,
-		"sh_r_rot": -0.42, "el_r_rot": -0.40, "gl_r_scale": 2.05,
-		"sh_l_rot": -0.75, "el_l_rot": 1.20,
+		"pelvis_x": 26.0, "pelvis_y": 14.0, "chest_rot": 0.24,
+		"er_x": -22.0, "er_y": -56.0, "gr_x": 22.0,  "gr_y": -90.0,  "gr_s": 2.15,
+		"el_x": 58.0,  "el_y": -24.0, "gl_x": 44.0,  "gl_y": -108.0, "gl_s": 1.08,
 	},
 	"telegraph_uppercut": {
-		"pelvis_y": 32.0, "upper_ab_squash": 1.10, "chest_y_off": -6.0,
-		"sh_r_rot": 1.25, "el_r_rot": -0.25, "gl_r_scale": 1.26,
-		"sh_l_rot": -1.05, "el_l_rot": 0.55,
+		# Deep inhale dip -> solar plexus wide open for INHALE COUNTER!
+		"pelvis_y": 30.0, "upper_ab_squash": 1.08, "chest_y_off": -6.0,
+		"er_x": -68.0, "er_y": 8.0,   "gr_x": -66.0, "gr_y": -22.0,  "gr_s": 1.24,
+		"el_x": 56.0,  "el_y": -34.0, "gl_x": 42.0,  "gl_y": -110.0, "gl_s": 1.15,
 	},
 	"strike_uppercut": {
-		"pelvis_y": -14.0, "chest_rot": 0.22,
-		"sh_r_rot": -0.75, "el_r_rot": -0.25, "gl_r_scale": 2.15,
-		"sh_l_rot": -0.85, "el_l_rot": 1.10,
+		"pelvis_y": -14.0, "chest_rot": 0.20,
+		"er_x": -24.0, "er_y": -32.0, "gr_x": -6.0,  "gr_y": -120.0, "gr_s": 2.20,
+		"el_x": 56.0,  "el_y": -28.0, "gl_x": 44.0,  "gl_y": -106.0, "gl_s": 1.06,
 	},
 }
 
@@ -273,10 +265,13 @@ func trigger_zone_impact(zone_id: int, global_hit_pos: Vector2 = Vector2.ZERO, i
 			if impact_pos == Vector2.ZERO:
 				impact_pos = hb.global_position
 
-	# Abdomen & Flanks deform the single seamless SkinnedTorso directly!
 	if zone_id in [BodyZone.ZoneId.UPPER_ABDOMEN, BodyZone.ZoneId.LOWER_ABDOMEN, BodyZone.ZoneId.LIVER_FLANK, BodyZone.ZoneId.SPLEEN_FLANK]:
 		var soft := 1.28 if zone_id in [BodyZone.ZoneId.LIVER_FLANK, BodyZone.ZoneId.SPLEEN_FLANK] else 1.20
 		torso.apply_dent(impact_pos, is_heavy, punch_dir, soft)
+	elif zone_id in [BodyZone.ZoneId.GUARD_RIGHT, BodyZone.ZoneId.SHOULDER_RIGHT]:
+		arm_r.trigger_impact()
+	elif zone_id in [BodyZone.ZoneId.GUARD_LEFT, BodyZone.ZoneId.SHOULDER_LEFT]:
+		arm_l.trigger_impact()
 	elif part_shapes.has(zone_id):
 		for ps in part_shapes[zone_id]:
 			if ps is DeformablePart:
@@ -331,7 +326,6 @@ func update_rig(delta: float, breath_expansion: float, is_winded: bool, is_ko: b
 	_apply_pose(delta, breath_expansion, is_ko)
 
 func _apply_pose(delta: float, breath_expansion: float, is_ko: bool = false) -> void:
-	# Authentic pendulum boxing rhythm (subtle figure-8 weight transfer & shoulder bob)
 	var bob_y := 0.0 if is_ko else sin(_time * 6.4) * 5.0
 	var sway_x := 0.0 if is_ko else cos(_time * 3.2) * 7.5
 	var shiver_x := sin(_time * 48.0) * _shiver_intensity * 4.0
@@ -341,7 +335,6 @@ func _apply_pose(delta: float, breath_expansion: float, is_ko: bool = false) -> 
 		float(current_pose["pelvis_y"]) + bob_y
 	)
 
-	# Drive continuous SkinnedTorso spine parameters
 	torso.spine_pelvis_rot = float(current_pose["pelvis_rot"])
 	torso.spine_lower_rot = float(current_pose["lower_ab_rot"])
 	torso.spine_upper_rot = float(current_pose["upper_ab_rot"])
@@ -354,41 +347,49 @@ func _apply_pose(delta: float, breath_expansion: float, is_ko: bool = false) -> 
 	torso.breath_exp = breath_expansion
 	torso.queue_redraw()
 
-	# Lock neck, shoulders, and abdominal hitboxes to exact skinned spine anchor points!
 	var cum_chest_rot := torso.spine_pelvis_rot + torso.spine_lower_rot + torso.spine_upper_rot + torso.spine_chest_rot
 	neck.position = torso.get_skinned_anchor(Vector2(2.0, -116.0))
 	neck.rotation = cum_chest_rot + float(current_pose["neck_rot"])
 	head.position = Vector2(0.0, -30.0 + float(current_pose["head_y_off"]))
 	head.rotation = float(current_pose["head_rot"])
 
-	shoulder_r.position = torso.get_skinned_anchor(Vector2(-44.0, -96.0))
-	shoulder_r.rotation = cum_chest_rot + float(current_pose["sh_r_rot"])
-	forearm_r.rotation = float(current_pose["el_r_rot"])
-	var grs := float(current_pose["gl_r_scale"])
-	glove_r.scale = Vector2(grs, grs)
+	# Drive 2.5D foreshortened boxing arms directly from shoulder anchors + elbow/glove targets!
+	var sh_r_anchor := torso.get_skinned_anchor(Vector2(-42.0, -96.0))
+	var sh_l_anchor := torso.get_skinned_anchor(Vector2(45.0, -94.0))
+	var g_bob := 0.0 if is_ko else sin(_time * 6.4 + 0.5) * 3.0
 
-	shoulder_l.position = torso.get_skinned_anchor(Vector2(47.0, -94.0))
-	shoulder_l.rotation = cum_chest_rot + float(current_pose["sh_l_rot"])
-	forearm_l.rotation = float(current_pose["el_l_rot"])
-	var gls := float(current_pose["gl_l_scale"])
-	glove_l.scale = Vector2(gls, gls)
+	arm_r.shoulder_pos = sh_r_anchor
+	arm_r.elbow_pos = Vector2(float(current_pose["er_x"]), float(current_pose["er_y"]) + g_bob * 0.5)
+	arm_r.glove_pos = Vector2(float(current_pose["gr_x"]), float(current_pose["gr_y"]) + g_bob)
+	arm_r.glove_scale = float(current_pose["gr_s"])
+	arm_r.queue_redraw()
 
-	# Keep abdominal & flank hitboxes locked to their exact skinned torso coordinates
+	arm_l.shoulder_pos = sh_l_anchor
+	arm_l.elbow_pos = Vector2(float(current_pose["el_x"]), float(current_pose["el_y"]) - g_bob * 0.5)
+	arm_l.glove_pos = Vector2(float(current_pose["gl_x"]), float(current_pose["gl_y"]) - g_bob)
+	arm_l.glove_scale = float(current_pose["gl_s"])
+	arm_l.queue_redraw()
+
+	# Sync hitboxes to exact live torso & glove/shoulder positions!
 	_hb_lower_ab.position = torso.get_skinned_anchor(Vector2(4.0, 6.0))
 	_hb_upper_ab.position = torso.get_skinned_anchor(Vector2(4.0, -30.0))
 	_hb_liver.position = torso.get_skinned_anchor(Vector2(-32.0, -16.0))
 	_hb_spleen.position = torso.get_skinned_anchor(Vector2(36.0, -16.0))
+	_hb_sh_r.position = sh_r_anchor
+	_hb_sh_l.position = sh_l_anchor
+	_hb_guard_r.position = arm_r.glove_pos
+	_hb_guard_r.ellipse_radii = Vector2(28.0, 28.0) * arm_r.glove_scale
+	_hb_guard_l.position = arm_l.glove_pos
+	_hb_guard_l.ellipse_radii = Vector2(28.0, 28.0) * arm_l.glove_scale
 
 	# Hair secondary spring physics
 	var head_x := head.global_position.x
 	var head_dx := 0.0 if delta <= 0.0 else clampf((head_x - _prev_head_x) / maxf(delta, 0.008), -900.0, 900.0)
 	_prev_head_x = head_x
 	if delta > 0.0:
-		var spring_k := 55.0
-		var damping := 6.5
-		_hair_vel_r += (-spring_k * _hair_angle_r - damping * _hair_vel_r - head_dx * 0.012) * delta
+		_hair_vel_r += (-55.0 * _hair_angle_r - 6.5 * _hair_vel_r - head_dx * 0.012) * delta
 		_hair_angle_r = clampf(_hair_angle_r + _hair_vel_r * delta, -0.75, 0.75)
-		_hair_vel_l += (-spring_k * _hair_angle_l - damping * _hair_vel_l - head_dx * 0.012) * delta
+		_hair_vel_l += (-55.0 * _hair_angle_l - 6.5 * _hair_vel_l - head_dx * 0.012) * delta
 		_hair_angle_l = clampf(_hair_angle_l + _hair_vel_l * delta, -0.75, 0.75)
 	twintail_r.rotation = 0.25 + _hair_angle_r + sin(_time * 4.0) * 0.04
 	twintail_l.rotation = -0.25 + _hair_angle_l - sin(_time * 4.0) * 0.04
@@ -437,13 +438,12 @@ func _build_skeleton_and_parts() -> void:
 	pelvis_root.name = "PelvisRoot"
 	add_child(pelvis_root)
 
-	# 1. Single Seamless Skinned Torso (Hips -> Abdomen -> Flanks -> Ribcage -> Shoulders)
+	# 1. Single Seamless Skinned Torso
 	torso = SkinnedTorso.new()
 	torso.name = "SkinnedTorso"
 	torso.z_index = 5
 	pelvis_root.add_child(torso)
 
-	# Abdominal & Flank Hitboxes (synced to SkinnedTorso spine anchors each frame)
 	_hb_lower_ab = _add_hitbox(pelvis_root, BodyZone.ZoneId.LOWER_ABDOMEN, 42, Vector2(4, 6), Vector2(28, 20))
 	_hb_upper_ab = _add_hitbox(pelvis_root, BodyZone.ZoneId.UPPER_ABDOMEN, 44, Vector2(4, -30), Vector2(27, 21))
 	_hb_liver = _add_hitbox(pelvis_root, BodyZone.ZoneId.LIVER_FLANK, 46, Vector2(-32, -16), Vector2(20, 26))
@@ -465,7 +465,6 @@ func _build_skeleton_and_parts() -> void:
 	head.name = "Head"
 	neck.add_child(head)
 
-	# Back Hair & Dynamic Crimson-Pink Twintails
 	_make_part(head, "BackHair", PackedVector2Array([
 		Vector2(-46, -40), Vector2(0, -62), Vector2(46, -40),
 		Vector2(48, 12), Vector2(28, 28), Vector2(-28, 28), Vector2(-48, 12)
@@ -503,7 +502,6 @@ func _build_skeleton_and_parts() -> void:
 		Vector2(-8, -6), Vector2(12, -10), Vector2(14, 6), Vector2(-6, 10)
 	]), TOP_TRIM, 9, 0.1, false)
 
-	# Contoured 3/4 Anime Jawline
 	var face_base := _make_part(head, "FaceBase", PackedVector2Array([
 		Vector2(-35, -34), Vector2(0, -44), Vector2(36, -34),
 		Vector2(35, 3), Vector2(23, 25), Vector2(2, 35), Vector2(-21, 25), Vector2(-34, 4)
@@ -538,96 +536,20 @@ func _build_skeleton_and_parts() -> void:
 	_add_hitbox(head, BodyZone.ZoneId.TEMPLE_RIGHT, 52, Vector2(-28, -8), Vector2(15, 20))
 	_add_hitbox(head, BodyZone.ZoneId.TEMPLE_LEFT, 52, Vector2(30, -8), Vector2(15, 20))
 
-	# 3. Rear Right Arm (Screen Left — natural rounded deltoid + tucked elbow + cheek guard glove)
-	shoulder_r = Node2D.new()
-	shoulder_r.name = "ShoulderR"
-	pelvis_root.add_child(shoulder_r)
-	var sh_r_part := _make_part(shoulder_r, "UpperArmR", PackedVector2Array([
-		Vector2(-18, -8), Vector2(-10, -20), Vector2(10, -18), Vector2(17, -4),
-		Vector2(15, 38), Vector2(12, 72), Vector2(-12, 72), Vector2(-17, 34)
-	]), SKIN, 11, 0.45, true)
-	sh_r_part.shadow_polygon = PackedVector2Array([
-		Vector2(-18, -4), Vector2(-5, -4), Vector2(-4, 70), Vector2(-12, 70), Vector2(-17, 34)
-	])
-	sh_r_part.shadow_color = SKIN_SHADOW
-	_register_part(BodyZone.ZoneId.SHOULDER_RIGHT, sh_r_part)
-	_add_hitbox(shoulder_r, BodyZone.ZoneId.SHOULDER_RIGHT, 70, Vector2(-2, 10), Vector2(20, 24))
+	# 3. 2.5D Foreshortened Boxing Arms (Rear Right + Lead Left)
+	arm_r = BoxingArm.new()
+	arm_r.name = "RearArmR"
+	arm_r.is_lead_arm = false
+	arm_r.z_index = 14
+	pelvis_root.add_child(arm_r)
 
-	forearm_r = Node2D.new()
-	forearm_r.name = "ForearmR"
-	forearm_r.position = Vector2(0, 68)
-	shoulder_r.add_child(forearm_r)
-	var fa_r_part := _make_part(forearm_r, "ForearmRPart", PackedVector2Array([
-		Vector2(-13, -6), Vector2(13, -6), Vector2(14, 24), Vector2(11, 60),
-		Vector2(-11, 60), Vector2(-14, 24)
-	]), SKIN, 15, 0.40, true)
-	_register_part(BodyZone.ZoneId.GUARD_RIGHT, fa_r_part)
+	arm_l = BoxingArm.new()
+	arm_l.name = "LeadArmL"
+	arm_l.is_lead_arm = true
+	arm_l.z_index = 18
+	pelvis_root.add_child(arm_l)
 
-	glove_r = Node2D.new()
-	glove_r.name = "GloveR"
-	glove_r.position = Vector2(0, 60)
-	forearm_r.add_child(glove_r)
-	_make_part(glove_r, "WristTapeR", PackedVector2Array([
-		Vector2(-15, -14), Vector2(15, -14), Vector2(17, 4), Vector2(-17, 4)
-	]), TAPE_COLOR, 17, 0.15, false)
-	var gl_r_part := _make_part(glove_r, "GloveRPart", PackedVector2Array([
-		Vector2(-24, 2), Vector2(24, 2), Vector2(32, 22), Vector2(28, 44),
-		Vector2(14, 52), Vector2(-16, 52), Vector2(-30, 38), Vector2(-30, 18)
-	]), GLOVE_COLOR, 18, 0.25, false)
-	gl_r_part.shadow_polygon = PackedVector2Array([
-		Vector2(-30, 22), Vector2(-12, 26), Vector2(-10, 50), Vector2(-16, 52), Vector2(-30, 38)
-	])
-	gl_r_part.shadow_color = GLOVE_SHADOW
-	gl_r_part.highlight_polygon = PackedVector2Array([
-		Vector2(-12, 10), Vector2(10, 10), Vector2(14, 24), Vector2(-10, 24)
-	])
-	gl_r_part.highlight_color = GLOVE_HIGHLIGHT
-	_register_part(BodyZone.ZoneId.GUARD_RIGHT, gl_r_part)
-	_add_hitbox(glove_r, BodyZone.ZoneId.GUARD_RIGHT, 100, Vector2(0, 22), Vector2(32, 32))
-
-	# 4. Lead Left Arm (Screen Right — foreshortened forward boxing guard)
-	shoulder_l = Node2D.new()
-	shoulder_l.name = "ShoulderL"
-	pelvis_root.add_child(shoulder_l)
-	var sh_l_part := _make_part(shoulder_l, "UpperArmL", PackedVector2Array([
-		Vector2(-17, -4), Vector2(-10, -18), Vector2(10, -20), Vector2(18, -8),
-		Vector2(17, 34), Vector2(12, 72), Vector2(-12, 72), Vector2(-15, 38)
-	]), SKIN, 12, 0.45, true)
-	sh_l_part.shadow_polygon = PackedVector2Array([
-		Vector2(5, -4), Vector2(18, -4), Vector2(17, 34), Vector2(12, 70), Vector2(4, 70)
-	])
-	sh_l_part.shadow_color = SKIN_SHADOW
-	_register_part(BodyZone.ZoneId.SHOULDER_LEFT, sh_l_part)
-	_add_hitbox(shoulder_l, BodyZone.ZoneId.SHOULDER_LEFT, 70, Vector2(2, 10), Vector2(20, 24))
-
-	forearm_l = Node2D.new()
-	forearm_l.name = "ForearmL"
-	forearm_l.position = Vector2(0, 68)
-	shoulder_l.add_child(forearm_l)
-	var fa_l_part := _make_part(forearm_l, "ForearmLPart", PackedVector2Array([
-		Vector2(-13, -6), Vector2(13, -6), Vector2(14, 24), Vector2(11, 60),
-		Vector2(-11, 60), Vector2(-14, 24)
-	]), SKIN, 16, 0.40, true)
-	_register_part(BodyZone.ZoneId.GUARD_LEFT, fa_l_part)
-
-	glove_l = Node2D.new()
-	glove_l.name = "GloveL"
-	glove_l.position = Vector2(0, 60)
-	forearm_l.add_child(glove_l)
-	_make_part(glove_l, "WristTapeL", PackedVector2Array([
-		Vector2(-15, -14), Vector2(15, -14), Vector2(17, 4), Vector2(-17, 4)
-	]), TAPE_COLOR, 19, 0.15, false)
-	var gl_l_part := _make_part(glove_l, "GloveLPart", PackedVector2Array([
-		Vector2(-24, 2), Vector2(24, 2), Vector2(30, 18), Vector2(30, 38),
-		Vector2(16, 52), Vector2(-14, 52), Vector2(-28, 44), Vector2(-32, 22)
-	]), GLOVE_COLOR, 20, 0.25, false)
-	gl_l_part.shadow_polygon = PackedVector2Array([
-		Vector2(12, 26), Vector2(30, 22), Vector2(30, 38), Vector2(16, 52), Vector2(10, 50)
-	])
-	gl_l_part.shadow_color = GLOVE_SHADOW
-	gl_l_part.highlight_polygon = PackedVector2Array([
-		Vector2(-10, 10), Vector2(12, 10), Vector2(10, 24), Vector2(-14, 24)
-	])
-	gl_l_part.highlight_color = GLOVE_HIGHLIGHT
-	_register_part(BodyZone.ZoneId.GUARD_LEFT, gl_l_part)
-	_add_hitbox(glove_l, BodyZone.ZoneId.GUARD_LEFT, 100, Vector2(0, 22), Vector2(32, 32))
+	_hb_sh_r = _add_hitbox(pelvis_root, BodyZone.ZoneId.SHOULDER_RIGHT, 70, Vector2(-42, -96), Vector2(20, 20))
+	_hb_sh_l = _add_hitbox(pelvis_root, BodyZone.ZoneId.SHOULDER_LEFT, 70, Vector2(45, -94), Vector2(20, 20))
+	_hb_guard_r = _add_hitbox(pelvis_root, BodyZone.ZoneId.GUARD_RIGHT, 100, Vector2(-46, -104), Vector2(28, 28))
+	_hb_guard_l = _add_hitbox(pelvis_root, BodyZone.ZoneId.GUARD_LEFT, 100, Vector2(52, -86), Vector2(32, 32))
