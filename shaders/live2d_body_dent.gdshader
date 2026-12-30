@@ -159,7 +159,7 @@ void fragment() {
 	bool head_swapped = false;
 	if (head_angle_blend > 0.01 && huv.x > 0.0 && huv.x < 1.0 && huv.y > 0.0 && huv.y < 1.0) {
 		vec4 hcol = texture(head_angle_tex, huv);
-		float h_seam = 1.0 - smoothstep(0.90, 1.0, huv.y);
+		float h_seam = 1.0 - smoothstep(0.955, 1.0, huv.y);
 		float h_w = clamp(head_angle_blend * h_seam, 0.0, 1.0);
 		col = mix(col, hcol, h_w);
 		head_swapped = (h_w > 0.5);

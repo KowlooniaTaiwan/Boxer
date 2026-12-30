@@ -179,23 +179,23 @@ func trigger_zone_impact(zone_id: int, global_hit_pos: Vector2 = Vector2.ZERO, i
 		match zone_id:
 			BodyZone.ZoneId.UPPER_ABDOMEN:
 				torso.trigger_ab_manga_anim("solar", is_heavy, false)
-				torso.trigger_head_angle("", 0.0)
+				torso.trigger_head_angle("lean_exhale", 0.82 if is_heavy else 0.56)
 				torso.queue_abdominal_contraction(0.92 * p_mult, 0.15 * p_mult, 0.15 * p_mult, 0.85 * p_mult, 0.18 * p_mult, 0.07, 0.48)
 			BodyZone.ZoneId.STOMACH:
 				torso.trigger_ab_manga_anim("stomach", is_heavy, false)
-				torso.trigger_head_angle("", 0.0)
+				torso.trigger_head_angle("lean_gag", 0.86 if is_heavy else 0.58)
 				torso.queue_abdominal_contraction(0.55 * p_mult, 0.0, 0.55 * p_mult, 0.58 * p_mult, 0.28 * p_mult, 0.07, 0.52)
 			BodyZone.ZoneId.LOWER_ABDOMEN:
 				torso.trigger_ab_manga_anim("lower", is_heavy, false)
-				torso.trigger_head_angle("", 0.0)
+				torso.trigger_head_angle("lean_exhale" if is_heavy else "lean_wince", 0.76 if is_heavy else 0.52)
 				torso.queue_abdominal_contraction(0.42 * p_mult, 0.0, 0.0, -0.18 * p_mult, 0.95 * p_mult, 0.07, 0.45)
 			BodyZone.ZoneId.LIVER_FLANK:
 				torso.trigger_ab_manga_anim("liver", is_heavy, false)
-				torso.trigger_head_angle("", 0.0)
+				torso.trigger_head_angle("lean_wince", 0.78 if is_heavy else 0.54)
 				torso.queue_abdominal_contraction(0.18 * p_mult, 0.62 * p_mult, 0.0, 0.25 * p_mult, 0.20 * p_mult, 0.07, 0.36)
 			BodyZone.ZoneId.SPLEEN_FLANK:
 				torso.trigger_ab_manga_anim("stomach", is_heavy, false)
-				torso.trigger_head_angle("", 0.0)
+				torso.trigger_head_angle("lean_wince", 0.78 if is_heavy else 0.54)
 				torso.queue_abdominal_contraction(0.18 * p_mult, 0.0, 0.85 * p_mult, 0.22 * p_mult, 0.18 * p_mult, 0.07, 0.46)
 			BodyZone.ZoneId.CHEST_STERNUM:
 				torso.trigger_chest_anim("chest_sternum", 0.56 if is_heavy else 0.38, 0.0)

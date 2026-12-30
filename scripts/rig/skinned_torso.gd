@@ -97,7 +97,7 @@ func _load_textures() -> void:
 		for f in ["f1", "f2"]:
 			var k := "%s_%s" % [z, f]
 			ab_textures[k] = load("res://assets/sprites/sakura_ab_%s.png" % k)
-	for hk in ["head_up", "head_turn_left", "head_turn_right", "head_down_exhale", "head_down_gag", "head_down_shock"]:
+	for hk in ["head_up", "head_turn_left", "head_turn_right", "head_down_exhale", "head_down_gag", "head_down_shock", "lean_exhale", "lean_gag", "lean_wince"]:
 		head_angle_textures[hk] = load("res://assets/sprites/sakura_%s.png" % hk)
 	for ck in ["chest_sternum", "chest_r", "chest_l"]:
 		chest_textures[ck] = load("res://assets/sprites/sakura_%s.png" % ck)
@@ -339,13 +339,8 @@ func deform_uv_to_local(u: float, v: float) -> Vector2:
 			x *= (1.0 + (breath_exp - 0.5) * 0.032 * bw)
 			y -= breath_exp * 4.5 * bw
 
-		var rib_center_y := (0.57 - 0.5) * BODY_H
-		var lean := clampf(rib_pitch * 1.15, -0.22, 1.15)
-		var persp_x := 1.0 + lean * (0.135 * w_chest_only + 0.165 * w_head_rigid)
-		var persp_y := 1.0 + lean * (-0.065 * w_chest_only + 0.165 * w_head_rigid)
-		var head_fwd_drop := maxf(0.0, lean) * 24.0 * w_head_rigid
-		x *= persp_x
-		y = rib_center_y + (y - rib_center_y) * persp_y + rib_drop + head_fwd_drop
+		# 100% Proportions-Preserved Upper Body (ZERO squashing! Forward lean uses redrawn chest-and-above art!)
+		y += clampf(rib_drop * 0.5, -6.0, 16.0)
 
 		var head_swap_active := head_angle_blend if head_angle_name != "" else 0.0
 		var hair_keep := 1.0 - head_swap_active * 0.78
@@ -436,6 +431,7 @@ func _sync_shader_uniforms() -> void:
 		shader_mat.set_shader_parameter("ab_blend", 0.0)
 	if head_angle_name != "" and head_angle_textures.has(head_angle_name) and head_angle_textures[head_angle_name] != null:
 		shader_mat.set_shader_parameter("head_angle_tex", head_angle_textures[head_angle_name])
+		shader_mat.set_shader_parameter("head_angle_rect", Vector4(0.0, 0.0, 1.0, 800.0 / 1152.0) if head_angle_name.begins_with("lean_") else Vector4(32.0 / 864.0, 20.0 / 1152.0, 800.0 / 864.0, 540.0 / 1152.0))
 		shader_mat.set_shader_parameter("head_angle_blend", head_angle_blend)
 	else:
 		shader_mat.set_shader_parameter("head_angle_blend", 0.0)
