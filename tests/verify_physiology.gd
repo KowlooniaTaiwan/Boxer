@@ -86,19 +86,18 @@ func _process(_delta: float) -> bool:
 	_assert_true(guard_hb != null and upper_ab_hb != null, "Guard and Upper Abdomen hitboxes found")
 	_assert_true(guard_hb.hit_priority > upper_ab_hb.hit_priority, "Guard hitbox priority (%d) occludes abdomen (%d)" % [guard_hb.hit_priority, upper_ab_hb.hit_priority])
 
-	# 6. Test Soft-Body Impact Indentation & Sympathetic Ripple on Liver/Abdomen
-	var liver_parts: Array = rig.part_shapes[BodyZone.ZoneId.LIVER_FLANK]
-	var upper_ab_parts: Array = rig.part_shapes[BodyZone.ZoneId.UPPER_ABDOMEN]
-	var liver_mesh: DeformablePart = liver_parts[0]
-	var upper_ab_mesh: DeformablePart = upper_ab_parts[0]
-	_assert_true(liver_mesh.base_polygon.size() >= 18, "Liver flank has high-resolution subdivided mesh (%d verts)" % liver_mesh.base_polygon.size())
-	rig.trigger_zone_impact(BodyZone.ZoneId.LIVER_FLANK, liver_mesh.global_position, true, Vector2(1.0, -0.2).normalized())
-	liver_mesh._process(0.05) # reach peak cave-in depth
-	_assert_true(liver_mesh.get_max_dent_depth() > 14.0, "Heavy liver shot produces deep soft-body indentation (depth=%.1fpx)" % liver_mesh.get_max_dent_depth())
-	_assert_true(liver_mesh.flush_marks.size() == 1, "Liver hit leaves persistent warm skin flush mark")
-	_assert_true(upper_ab_mesh.active_dents.size() >= 1, "Liver hit propagates sympathetic soft-tissue ripple to Upper Abdomen")
-	liver_mesh._process(0.60) # complete elastic rebound
-	_assert_true(liver_mesh.active_dents.is_empty(), "Soft-body dent elastically rebounds cleanly after duration")
+	# 6. Test Seamless SkinnedTorso Soft-Body Impact Indentation & Elastic Rebound
+	_assert_true(rig.torso != null, "Seamless SkinnedTorso initialized on BishoujoRig")
+	var liver_hb_pos := Vector2.ZERO
+	for hb in rig.hitboxes:
+		if hb.zone_id == BodyZone.ZoneId.LIVER_FLANK:
+			liver_hb_pos = hb.global_position
+	rig.trigger_zone_impact(BodyZone.ZoneId.LIVER_FLANK, liver_hb_pos, true, Vector2(1.0, -0.2).normalized())
+	rig.torso._process(0.05) # reach peak cave-in depth
+	_assert_true(rig.torso.get_max_dent_depth() > 16.0, "Heavy liver shot produces deep seamless torso indentation (depth=%.1fpx)" % rig.torso.get_max_dent_depth())
+	_assert_true(rig.torso.flush_marks.size() == 1, "Liver hit leaves persistent warm skin flush mark on SkinnedTorso")
+	rig.torso._process(0.62) # complete elastic rebound
+	_assert_true(rig.torso.active_dents.is_empty(), "Soft-body dent elastically rebounds cleanly after duration")
 
 	# Verify rig updates smoothly across all named poses without errors
 	for pose_name in BishoujoRig.NAMED_POSES.keys():
