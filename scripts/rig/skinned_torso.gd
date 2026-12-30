@@ -207,33 +207,34 @@ func deform_uv_to_local(u: float, v: float) -> Vector2:
 	var pel_tilt := phys.pel_tilt if phys != null else 0.0
 	var lumbar_pivot := Vector2(0.0, (0.76 - 0.5) * BODY_H)
 
+	var rib_edge_v := SoftBodyPhysics.costal_arch_v(u)
+
 	# === ZONE C: RIGID PELVIS (v >= 0.855) ===
 	if v >= V_PELVIS_TOP:
 		var pel_u := 1.0 - smoothstep(V_PELVIS_TOP, 0.96, v)
 		y -= pel_tilt * 11.0 * pel_u
 		x *= (1.0 - pel_tilt * 0.048 * pel_u)
-	# === ZONE B: REAL 13x9 MASS-SPRING SOFT ABDOMEN (0.695 < v < 0.855) ===
-	elif v > V_RIB_BOTTOM:
-		var s := clampf((V_PELVIS_TOP - v) / (V_PELVIS_TOP - V_RIB_BOTTOM), 0.0, 1.0)
+	# === ZONE B: ELASTIC SKIN + SOFT ABDOMEN BELOW REAL BONY COSTAL ARCH ===
+	elif v > rib_edge_v:
+		var s := clampf((V_PELVIS_TOP - v) / maxf(V_PELVIS_TOP - rib_edge_v, 0.02), 0.0, 1.0)
 		var local_drop := rib_drop * s
 		var pel_pull := pel_tilt * 11.0 * (1.0 - s)
 		y += local_drop - pel_pull
 
-		# Sample real simulated 3D soft-body mass-spring displacement (dx, dy, dz)!
+		# Sample real simulated 3D soft-body displacement (keep outer waist silhouette intact; focus on Z-sink!)
 		if phys != null:
 			var disp := phys.sample_displacement(u, v)
-			x += disp.x
-			y += disp.y
-			# Hydrostatic outward bulge (+dz) widens waist slightly; deep cave-in (-dz) pinches inward!
-			x += (x * 0.065) * disp.z
+			var inner_mask := sin(clampf((u - 0.26) / 0.48, 0.0, 1.0) * PI) # Outer waist contour stays taut, inner skin stretches into pocket!
+			x += disp.x * (0.28 + 0.72 * inner_mask)
+			y += disp.y * (0.28 + 0.72 * inner_mask)
 
 		var rel := Vector2(x - lumbar_pivot.x, y - lumbar_pivot.y).rotated(rib_roll * smoothstep(0.0, 1.0, s))
 		x = lumbar_pivot.x + rel.x
 		y = lumbar_pivot.y + rel.y
-	# === ZONE A: RIGID RIBCAGE + HEAD + REAL SPRING-DAMPER TWINTAILS (v <= 0.695) ===
+	# === ZONE A: REAL RIGID BONY RIBCAGE + HEAD + 2-LINK SPRING-DAMPER TWINTAILS (v <= costal_arch_v(u)) ===
 	else:
 		if v > 0.44:
-			var bw := sin(clampf((v - 0.44) / (V_RIB_BOTTOM - 0.44), 0.0, 1.0) * PI)
+			var bw := sin(clampf((v - 0.44) / maxf(rib_edge_v - 0.44, 0.05), 0.0, 1.0) * PI)
 			x *= (1.0 + (breath_exp - 0.5) * 0.032 * bw)
 			y -= breath_exp * 4.5 * bw
 
@@ -270,10 +271,10 @@ func deform_uv_to_local(u: float, v: float) -> Vector2:
 		x = lumbar_pivot.x + rel_r.x
 		y = lumbar_pivot.y + rel_r.y
 
-	# Clothing-edge & fine anisotropic crater vertex coupling
-	var zone_softness := 0.55 if (v > V_RIB_BOTTOM - 0.01 and v < V_PELVIS_TOP + 0.01) else (
-		0.48 if (v > V_RIB_BOTTOM - 0.045 and v < V_PELVIS_TOP + 0.045) else 0.28
-	)
+	# Elastic skin membrane pulling tautly inward toward the sunken fist (NO lateral waist flattening, ZERO ribcage bone dent!)
+	var below_rib_w := smoothstep(rib_edge_v - 0.012, rib_edge_v + 0.018, v) * (1.0 - smoothstep(V_PELVIS_TOP - 0.01, V_PELVIS_TOP + 0.03, v))
+	var inner_w := sin(clampf((u - 0.26) / 0.48, 0.0, 1.0) * PI)
+	var zone_softness := below_rib_w * (0.18 + 0.82 * inner_w)
 	for d in active_dents:
 		var env := _dent_env(d)
 		if absf(env) < 0.005:
@@ -283,12 +284,13 @@ func deform_uv_to_local(u: float, v: float) -> Vector2:
 		var aniso_dist := sqrt((du / 1.22) * (du / 1.22) + (dv / 0.86) * (dv / 0.86))
 		var r := float(d["r"])
 		var px_depth := float(d["px_depth"]) * env * zone_softness
-		if aniso_dist < r:
-			var w := pow(cos((aniso_dist / r) * PI * 0.5), 1.5)
-			var rx := -(du / maxf(aniso_dist, 0.001)) * px_depth * 0.36 * w
-			var ry := -(dv / maxf(aniso_dist, 0.001)) * px_depth * 0.36 * w
-			x += float(d["dir_x"]) * px_depth * w + rx
-			y += float(d["dir_y"]) * px_depth * w + ry
+		if aniso_dist < r and px_depth > 0.01:
+			var w := pow(cos((aniso_dist / r) * PI * 0.5), 1.45)
+			# Pull elastic skin INWARD toward the buried fist center (deep pocket tension, NOT sideways squishing!)
+			var rx := -(du / maxf(aniso_dist, 0.001)) * px_depth * 0.48 * w
+			var ry := -(dv / maxf(aniso_dist, 0.001)) * px_depth * 0.48 * w
+			x += float(d["dir_x"]) * px_depth * 0.18 * w + rx
+			y += float(d["dir_y"]) * px_depth * 0.18 * w + ry
 
 	return Vector2(x, y)
 

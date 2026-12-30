@@ -206,19 +206,21 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
         }
       }
 
-      // Live 13x9 Soft-Body Mass-Spring Heightfield Normal & Depth Lighting!
-      if (uPhysActive > 0.5 && vUv.x > 0.24 && vUv.x < 0.76 && vUv.y > 0.675 && vUv.y < 0.875) {
-        vec2 puv = vec2((vUv.x - 0.24) / 0.52, (vUv.y - 0.675) / 0.20);
+      // Live 13x9 Soft-Body Heightfield Normal & Deep Z-Sink Pocket Lighting (clamped below real bony costal arch!)
+      float costalV = clamp(0.665 + pow(abs(vUv.x - 0.50) / 0.24, 1.35) * 0.092, 0.665, 0.765);
+      float belowRib = smoothstep(costalV - 0.008, costalV + 0.012, vUv.y);
+      if (uPhysActive > 0.5 && vUv.x > 0.24 && vUv.x < 0.76 && vUv.y > 0.655 && vUv.y < 0.875) {
+        vec2 puv = vec2((vUv.x - 0.24) / 0.52, (vUv.y - 0.655) / 0.22);
         vec2 texel = vec2(1.0 / 12.0, 1.0 / 8.0);
-        float zC = (texture2D(uPhysField, puv).b - 0.5) * 4.5;
-        float zL = (texture2D(uPhysField, clamp(puv - vec2(texel.x, 0.0), 0.0, 1.0)).b - 0.5) * 4.5;
-        float zR = (texture2D(uPhysField, clamp(puv + vec2(texel.x, 0.0), 0.0, 1.0)).b - 0.5) * 4.5;
-        float zU = (texture2D(uPhysField, clamp(puv - vec2(0.0, texel.y), 0.0, 1.0)).b - 0.5) * 4.5;
-        float zD = (texture2D(uPhysField, clamp(puv + vec2(0.0, texel.y), 0.0, 1.0)).b - 0.5) * 4.5;
-        vec2 grad = vec2(zR - zL, zD - zU);
-        normalOff += grad * 1.45;
-        dentDepth += max(0.0, -zC) * 0.85;
-        uv += grad * vec2(0.013, 0.010);
+        float zC = (texture2D(uPhysField, puv).b - 0.5) * 4.8 * belowRib;
+        float zL = (texture2D(uPhysField, clamp(puv - vec2(texel.x, 0.0), 0.0, 1.0)).b - 0.5) * 4.8;
+        float zR = (texture2D(uPhysField, clamp(puv + vec2(texel.x, 0.0), 0.0, 1.0)).b - 0.5) * 4.8;
+        float zU = (texture2D(uPhysField, clamp(puv - vec2(0.0, texel.y), 0.0, 1.0)).b - 0.5) * 4.8;
+        float zD = (texture2D(uPhysField, clamp(puv + vec2(0.0, texel.y), 0.0, 1.0)).b - 0.5) * 4.8;
+        vec2 grad = vec2(zR - zL, zD - zU) * belowRib;
+        normalOff += grad * 1.75;
+        dentDepth += max(0.0, -zC) * 1.05;
+        uv += grad * vec2(0.018, 0.015);
       }
 
       vec4 col = texture2D(uBaseTex, clamp(uv, 0.0, 1.0));
@@ -232,23 +234,25 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
         }
       }
 
-      // Dynamic Abdominal Micro-Anatomy (Costal Arch Under-Rib Shadow + Rectus Abdominis Brace!)
-      if (uv.y > 0.68 && uv.y < 0.87) {
-        float abMask = sin(clamp((uv.y - 0.68) / 0.19, 0.0, 1.0) * 3.1415926);
-        if (uCostalRelief > 0.01) {
-          float archV = 0.706 + abs(uv.x - 0.50) * 0.13;
-          float archD = abs(uv.y - archV);
-          if (archD < 0.026 && uv.x > 0.34 && uv.x < 0.66) {
-            float aw = cos((archD / 0.026) * 1.5707963);
-            col.rgb = mix(col.rgb, col.rgb * vec3(0.70, 0.50, 0.52), aw * aw * clamp(uCostalRelief, 0.0, 1.0) * 0.52);
+      // Dynamic Abdominal Micro-Anatomy (Real Inverted-V Costal Arch Bony Ledge + Rectus Abdominis Brace!)
+      if (uv.y > 0.65 && uv.y < 0.87) {
+        float abMask = sin(clamp((uv.y - 0.66) / 0.21, 0.0, 1.0) * 3.1415926);
+        float archD = abs(uv.y - costalV);
+        float ribShadow = max(uCostalRelief, clamp(dentDepth * 0.75, 0.0, 1.1));
+        if (ribShadow > 0.01 && archD < 0.028 && uv.x > 0.29 && uv.x < 0.71) {
+          float aw = cos((archD / 0.028) * 1.5707963);
+          if (uv.y < costalV) {
+            col.rgb += vec3(1.0, 0.94, 0.90) * (aw * aw * clamp(ribShadow, 0.0, 1.0) * 0.14);
+          } else {
+            col.rgb = mix(col.rgb, col.rgb * vec3(0.56, 0.36, 0.40), aw * aw * clamp(ribShadow, 0.0, 1.0) * 0.65);
           }
         }
         if (uAbBrace > 0.01) {
           float midLine = exp(-pow((uv.x - 0.50) / 0.018, 2.0));
           float obL = exp(-pow((uv.x - 0.39) / 0.024, 2.0));
           float obR = exp(-pow((uv.x - 0.61) / 0.024, 2.0));
-          float groove = clamp(midLine * 0.75 + (obL + obR) * 0.55, 0.0, 1.0) * abMask;
-          float ridge = exp(-pow((abs(uv.x - 0.50) - 0.052) / 0.022, 2.0)) * abMask;
+          float groove = clamp(midLine * 0.75 + (obL + obR) * 0.55, 0.0, 1.0) * abMask * belowRib;
+          float ridge = exp(-pow((abs(uv.x - 0.50) - 0.052) / 0.022, 2.0)) * abMask * belowRib;
           col.rgb *= (1.0 - groove * uAbBrace * 0.16);
           col.rgb += vec3(1.0, 0.94, 0.90) * (ridge * uAbBrace * 0.07);
         }
@@ -275,15 +279,15 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       col.rgb = mix(col.rgb, vec3(1.0, 0.95, 0.92), clamp(blanchAmt, 0.0, 0.35));
       col.rgb = mix(col.rgb, vec3(0.95, 0.34, 0.42), clamp(flushAmt * 0.52, 0.0, 0.48));
 
-      // Overhead spotlight 3D concave crater lighting + radial skin tension folds!
+      // Deep 3D Concave Fist-Sink Cavity Lighting (dark buried pocket + taut elastic-skin rim highlight + creases!)
       if (dentDepth > 0.005 || length(normalOff) > 0.005 || abs(foldShade) > 0.005) {
-        float ao = clamp(dentDepth * 0.58, 0.0, 0.62);
-        col.rgb = mix(col.rgb, col.rgb * vec3(0.54, 0.34, 0.38), ao);
+        float ao = clamp(dentDepth * 0.68, 0.0, 0.76);
+        col.rgb = mix(col.rgb, col.rgb * vec3(0.42, 0.24, 0.30), ao);
         float lightDot = dot(normalOff, vec2(0.08, 1.0));
-        if (lightDot < 0.0) col.rgb *= (1.0 + lightDot * 0.40);
-        else col.rgb += vec3(1.0, 0.92, 0.86) * clamp(lightDot * 0.30, 0.0, 0.34);
-        if (foldShade < 0.0) col.rgb *= (1.0 + foldShade * 0.65);
-        else col.rgb += vec3(1.0, 0.94, 0.90) * (foldShade * 0.25);
+        if (lightDot < 0.0) col.rgb *= (1.0 + clamp(lightDot * 0.46, -0.55, 0.0));
+        else col.rgb += vec3(1.0, 0.93, 0.88) * clamp(lightDot * 0.36, 0.0, 0.42);
+        if (foldShade < 0.0) col.rgb *= (1.0 + foldShade * 0.78);
+        else col.rgb += vec3(1.0, 0.95, 0.91) * (foldShade * 0.30);
       }
 
       col.rgb = mix(col.rgb, vec3(1.0, 0.72, 0.74), uImpactTint * 0.22);
@@ -417,20 +421,35 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, PHYS_NX, PHYS_NY, 0, gl.RGBA, gl.UNSIGNED_BYTE, physPixels);
 
+  function costalArchV(u) {
+    const du = Math.abs(u - 0.50);
+    return Math.max(0.665, Math.min(0.765, 0.665 + Math.pow(du / 0.24, 1.35) * 0.092));
+  }
+
   const phys = {
     NX: PHYS_NX, NY: PHYS_NY,
-    U_MIN: 0.24, U_MAX: 0.76, V_MIN: 0.675, V_MAX: 0.875,
-    K_RESTORE: 24.0, K_NEIGHBOR: 58.0, K_PRESSURE: 0.16, DAMPING: 10.5,
-    MAX_DISP_XY: 48.0, MAX_DISP_Z: 2.10,
+    U_MIN: 0.24, U_MAX: 0.76, V_MIN: 0.655, V_MAX: 0.875,
+    K_RESTORE: 26.0, K_NEIGHBOR: 72.0, K_PRESSURE: 0.14, DAMPING: 11.2,
+    MAX_DISP_XY: 14.0, MAX_DISP_Z: 2.40,
     dx: new Float32Array(PHYS_N), dy: new Float32Array(PHYS_N), dz: new Float32Array(PHYS_N),
     vx: new Float32Array(PHYS_N), vy: new Float32Array(PHYS_N), vz: new Float32Array(PHYS_N),
     fx: new Float32Array(PHYS_N), fy: new Float32Array(PHYS_N), fz: new Float32Array(PHYS_N),
+    pinned: new Uint8Array(PHYS_N),
     ribDrop: 0, ribVDrop: 0, ribPitch: 0, ribVPitch: 0, ribRoll: 0, ribVRoll: 0,
     pelTilt: 0, pelVTilt: 0,
     mCenter: 0, mRight: 0, mLeft: 0, mPitch: 0, mPelvis: 0, mHold: 0,
     hairRAng1: 0, hairRVel1: 0, hairRAng2: 0, hairRVel2: 0,
     hairLAng1: 0, hairLVel1: 0, hairLAng2: 0, hairLVel2: 0,
     prevHeadX: 0, prevHeadY: 0, prevHeadVx: 0, prevHeadVy: 0, hasPrevHead: false,
+    initPins() {
+      for (let iy = 0; iy < this.NY; iy++) {
+        const pv = this.V_MIN + (this.V_MAX - this.V_MIN) * (iy / (this.NY - 1));
+        for (let ix = 0; ix < this.NX; ix++) {
+          const pu = this.U_MIN + (this.U_MAX - this.U_MIN) * (ix / (this.NX - 1));
+          this.pinned[iy * this.NX + ix] = (iy === 0 || iy === this.NY - 1 || pv <= costalArchV(pu)) ? 1 : 0;
+        }
+      }
+    },
     reset() {
       this.dx.fill(0); this.dy.fill(0); this.dz.fill(0);
       this.vx.fill(0); this.vy.fill(0); this.vz.fill(0);
@@ -442,19 +461,20 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       this.hasPrevHead = false;
     },
     applyAbdominalImpulse(u, v, dirX, dirY, isHeavy, softMult = 1.0) {
-      const rU = (isHeavy ? 0.215 : 0.155) * softMult;
-      const rV = (isHeavy ? 0.102 : 0.076) * softMult;
-      const impZ = -(isHeavy ? 24.0 : 14.5) * softMult;
-      const impXY = (isHeavy ? 460.0 : 280.0) * softMult;
+      const rU = (isHeavy ? 0.205 : 0.148) * softMult;
+      const rV = (isHeavy ? 0.098 : 0.072) * softMult;
+      const impZ = -(isHeavy ? 28.0 : 16.5) * softMult;
+      const impXY = (isHeavy ? 115.0 : 70.0) * softMult;
       for (let iy = 1; iy < this.NY - 1; iy++) {
         const pv = this.V_MIN + (this.V_MAX - this.V_MIN) * (iy / (this.NY - 1));
         for (let ix = 0; ix < this.NX; ix++) {
+          const idx = iy * this.NX + ix;
+          if (this.pinned[idx]) continue; // Rigid bony ribcage refuses to cave in!
           const pu = this.U_MIN + (this.U_MAX - this.U_MIN) * (ix / (this.NX - 1));
           const nu = (pu - u) / rU, nv = (pv - v) / rV;
           const d2 = nu * nu + nv * nv;
           if (d2 < 1.0) {
             const w = Math.pow(Math.cos(Math.sqrt(d2) * Math.PI * 0.5), 1.35);
-            const idx = iy * this.NX + ix;
             this.vz[idx] += impZ * w;
             this.vx[idx] += dirX * impXY * w;
             this.vy[idx] += dirY * impXY * w;
@@ -486,29 +506,24 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
     },
     _stepAbdomen(dt) {
       let totalInZ = 0, active = 0;
-      for (let iy = 1; iy < this.NY - 1; iy++) {
-        const row = iy * this.NX;
-        for (let ix = 0; ix < this.NX; ix++) {
-          const z = this.dz[row + ix];
-          if (z < 0) totalInZ += -z;
-          active++;
-        }
+      for (let i = 0; i < PHYS_N; i++) {
+        if (this.pinned[i]) continue;
+        const z = this.dz[i];
+        if (z < 0) totalInZ += -z;
+        active++;
       }
-      const pressureZ = (totalInZ / Math.max(active, 1)) * this.K_PRESSURE * 95.0;
+      const pressureZ = (totalInZ / Math.max(active, 1)) * this.K_PRESSURE * 90.0;
       this.fx.fill(0); this.fy.fill(0); this.fz.fill(0);
       for (let iy = 1; iy < this.NY - 1; iy++) {
         const row = iy * this.NX;
         const edgeSoft = Math.sin((iy / (this.NY - 1)) * Math.PI);
         for (let ix = 0; ix < this.NX; ix++) {
           const i = row + ix;
+          if (this.pinned[i]) continue;
           let fx = -this.K_RESTORE * this.dx[i] - this.DAMPING * this.vx[i];
           let fy = -this.K_RESTORE * this.dy[i] - this.DAMPING * this.vy[i];
           let fz = -this.K_RESTORE * this.dz[i] - this.DAMPING * this.vz[i];
-          if (this.dz[i] > -0.20) {
-            fz += pressureZ * edgeSoft;
-            const uRel = (ix / (this.NX - 1)) - 0.5;
-            fx += uRel * pressureZ * 1.1 * edgeSoft;
-          }
+          if (this.dz[i] > -0.22) fz += pressureZ * edgeSoft;
           let sdx = 0, sdy = 0, sdz = 0, wSum = 0;
           for (let oy = -1; oy <= 1; oy++) {
             const ny = iy + oy;
@@ -532,17 +547,18 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
           this.fx[i] = fx; this.fy[i] = fy; this.fz[i] = fz;
         }
       }
-      for (let iy = 1; iy < this.NY - 1; iy++) {
-        const row = iy * this.NX;
-        for (let ix = 0; ix < this.NX; ix++) {
-          const i = row + ix;
-          this.vx[i] += this.fx[i] * dt;
-          this.vy[i] += this.fy[i] * dt;
-          this.vz[i] += this.fz[i] * dt;
-          this.dx[i] = Math.max(-this.MAX_DISP_XY, Math.min(this.MAX_DISP_XY, this.dx[i] + this.vx[i] * dt));
-          this.dy[i] = Math.max(-this.MAX_DISP_XY, Math.min(this.MAX_DISP_XY, this.dy[i] + this.vy[i] * dt));
-          this.dz[i] = Math.max(-this.MAX_DISP_Z, Math.min(0.28, this.dz[i] + this.vz[i] * dt));
+      for (let i = 0; i < PHYS_N; i++) {
+        if (this.pinned[i]) {
+          this.dx[i] = 0; this.dy[i] = 0; this.dz[i] = 0;
+          this.vx[i] = 0; this.vy[i] = 0; this.vz[i] = 0;
+          continue;
         }
+        this.vx[i] += this.fx[i] * dt;
+        this.vy[i] += this.fy[i] * dt;
+        this.vz[i] += this.fz[i] * dt;
+        this.dx[i] = Math.max(-this.MAX_DISP_XY, Math.min(this.MAX_DISP_XY, this.dx[i] + this.vx[i] * dt));
+        this.dy[i] = Math.max(-this.MAX_DISP_XY, Math.min(this.MAX_DISP_XY, this.dy[i] + this.vy[i] * dt));
+        this.dz[i] = Math.max(-this.MAX_DISP_Z, Math.min(0.24, this.dz[i] + this.vz[i] * dt));
       }
     },
     _stepRibcageAndPelvis(dt) {
@@ -636,6 +652,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, PHYS_NX, PHYS_NY, gl.RGBA, gl.UNSIGNED_BYTE, physPixels);
     }
   };
+  phys.initPins();
 
   // --- Anatomical Zones & Exact Normalized UV Coordinates on Sakura's Body (864x1152 reference) ---
   // Face patch UV rect: x=296..516 / 864, y=266..466 / 1152
@@ -728,15 +745,15 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
 
   // --- Selective Sakuga Hitstop Controller (Tiered Freeze, Time-Scale Ramp, Tremor, Impact Frame & 0.14s Input Buffer) ---
   const HS_TIERS = {
-    guard_light: { freeze: 0.020, rampFrom: 1.00, rampDur: 0.00, tremor: 2.0, flash: 0.000, col: '#8cd9ff' },
-    guard_heavy: { freeze: 0.040, rampFrom: 1.00, rampDur: 0.00, tremor: 3.8, flash: 0.000, col: '#8cd9ff' },
-    light:       { freeze: 0.028, rampFrom: 1.00, rampDur: 0.00, tremor: 3.0, flash: 0.000, col: '#ffebb3' },
-    heavy_head:  { freeze: 0.072, rampFrom: 0.40, rampDur: 0.10, tremor: 5.5, flash: 0.000, col: '#ff8cb3' },
-    heavy_body:  { freeze: 0.088, rampFrom: 0.32, rampDur: 0.13, tremor: 6.5, flash: 0.000, col: '#ffb840' },
-    liver_hit:   { freeze: 0.035, rampFrom: 1.00, rampDur: 0.00, tremor: 3.5, flash: 0.000, col: '#ff4048' },
-    liver_erupt: { freeze: 0.130, rampFrom: 0.20, rampDur: 0.22, tremor: 8.8, flash: 0.034, col: '#ff2e3d' },
-    counter:     { freeze: 0.110, rampFrom: 0.22, rampDur: 0.18, tremor: 7.5, flash: 0.028, col: '#ffe640' },
-    ko:          { freeze: 0.160, rampFrom: 0.14, rampDur: 0.35, tremor: 9.2, flash: 0.038, col: '#fff5d9' },
+    guard_light: { freeze: 0.032, rampFrom: 1.00, rampDur: 0.00, tremor: 3.0,  flash: 0.000, col: '#8cd9ff' },
+    guard_heavy: { freeze: 0.062, rampFrom: 0.55, rampDur: 0.08, tremor: 5.2,  flash: 0.000, col: '#8cd9ff' },
+    light:       { freeze: 0.044, rampFrom: 0.72, rampDur: 0.06, tremor: 4.2,  flash: 0.000, col: '#ffebb3' },
+    heavy_head:  { freeze: 0.105, rampFrom: 0.28, rampDur: 0.15, tremor: 8.2,  flash: 0.020, col: '#ff8cb3' },
+    heavy_body:  { freeze: 0.135, rampFrom: 0.20, rampDur: 0.20, tremor: 9.6,  flash: 0.024, col: '#ffc247' },
+    liver_hit:   { freeze: 0.058, rampFrom: 0.65, rampDur: 0.08, tremor: 5.0,  flash: 0.000, col: '#ff4048' },
+    liver_erupt: { freeze: 0.185, rampFrom: 0.14, rampDur: 0.30, tremor: 11.5, flash: 0.044, col: '#ff2e3d' },
+    counter:     { freeze: 0.165, rampFrom: 0.16, rampDur: 0.26, tremor: 10.5, flash: 0.038, col: '#ffe640' },
+    ko:          { freeze: 0.240, rampFrom: 0.10, rampDur: 0.45, tremor: 12.0, flash: 0.052, col: '#fff5d9' },
   };
   const hs = {
     freeze: 0, freezeDur: 0, ramp: 0, rampDur: 0, rampFrom: 1,
@@ -768,7 +785,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       return [Math.sin(this.phase * 95) * amp, Math.cos(this.phase * 118) * amp * 0.55];
     },
     flashAlpha() { return (this.flash > 0 && this.flashDur > 0) ? (this.flash / this.flashDur) : 0; },
-    buffer(x, y, heavy) { this.bufPunch = { x, y, heavy }; this.bufTtl = 0.14; },
+    buffer(x, y, heavy) { this.bufPunch = { x, y, heavy }; this.bufTtl = 0.22; },
     step(realDt) {
       this.phase += realDt;
       if (this.flash > 0) this.flash = Math.max(0, this.flash - realDt);
@@ -848,24 +865,25 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
     const ribRoll = Math.max(-0.24, Math.min(0.24, p.torsoRot + phys.ribRoll));
     const pelTilt = phys.pelTilt;
 
+    const ribEdgeV = costalArchV(u);
+
     if (v >= V_PEL_TOP) {
       // === ZONE C: RIGID PELVIS (Anchored to stance; responds via posterior pelvic tilt!) ===
       const pelU = 1.0 - smoothstep(V_PEL_TOP, 0.96, v);
       y -= pelTilt * 11.0 * VIEW_ZOOM * pelU;
       x = cx + (x - cx) * (1.0 - pelTilt * 0.048 * pelU);
-    } else if (v > V_RIB_BOT) {
-      // === ZONE B: REAL 13x9 MASS-SPRING SOFT ABDOMINAL CAVITY ===
-      const s = Math.max(0, Math.min(1, (V_PEL_TOP - v) / (V_PEL_TOP - V_RIB_BOT)));
+    } else if (v > ribEdgeV) {
+      // === ZONE B: ELASTIC SKIN + SOFT ABDOMEN BELOW REAL BONY COSTAL ARCH ===
+      const s = Math.max(0, Math.min(1, (V_PEL_TOP - v) / Math.max(0.02, V_PEL_TOP - ribEdgeV)));
       const localDrop = ribDrop * s;
       const pelPull = pelTilt * 11.0 * VIEW_ZOOM * (1.0 - s);
       y += localDrop - pelPull;
 
-      // Sample real simulated 3D soft-body mass-spring displacement (dx, dy, dz)!
-      const [sdx, sdy, sdz] = phys.sampleDisp(u, v);
-      x += sdx * VIEW_ZOOM;
-      y += sdy * VIEW_ZOOM;
-      // Hydrostatic outward bulge (+dz) widens waist slightly; deep cave-in (-dz) pinches inward!
-      x = cx + (x - cx) * (1.0 + 0.065 * sdz);
+      // Sample real simulated 3D soft-body displacement (keep outer waist silhouette intact!)
+      const [sdx, sdy] = phys.sampleDisp(u, v);
+      const innerMask = Math.sin(Math.max(0, Math.min(1, (u - 0.26) / 0.48)) * Math.PI);
+      x += sdx * VIEW_ZOOM * (0.28 + 0.72 * innerMask);
+      y += sdy * VIEW_ZOOM * (0.28 + 0.72 * innerMask);
 
       const ang = ribRoll * smoothstep(0, 1, s);
       const c = Math.cos(ang), sn = Math.sin(ang);
@@ -873,9 +891,9 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       x = lumbarX + dx * c - dy * sn;
       y = lumbarY + dx * sn + dy * c;
     } else {
-      // === ZONE A: RIGID RIBCAGE + HEAD + 2-LINK SPRING-DAMPER TWINTAILS ===
+      // === ZONE A: REAL RIGID BONY RIBCAGE + HEAD + 2-LINK SPRING-DAMPER TWINTAILS ===
       if (v > 0.44) {
-        const bw = Math.sin(Math.max(0, Math.min(1, (v - 0.44) / (V_RIB_BOT - 0.44))) * Math.PI);
+        const bw = Math.sin(Math.max(0, Math.min(1, (v - 0.44) / Math.max(0.05, ribEdgeV - 0.44))) * Math.PI);
         x = cx + (x - cx) * (1.0 + (breathExp - 0.5) * 0.032 * bw);
         y -= breathExp * 4.5 * bw;
       }
@@ -916,9 +934,10 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       y = lumbarY + dx * sR + dy * cR;
     }
 
-    // Soft-body anisotropic indentation + clothing-edge coupling (crop-top gold hem & shorts waistband!)
-    const zoneSoft = (v > V_RIB_BOT - 0.01 && v < V_PEL_TOP + 0.01) ? 1.0
-                   : (v > V_RIB_BOT - 0.045 && v < V_PEL_TOP + 0.045) ? 0.58 : 0.34;
+    // Elastic skin membrane pulling tautly inward toward the sunken fist (ZERO ribcage bone dent, NO waist flattening!)
+    const belowRibW = smoothstep(ribEdgeV - 0.012, ribEdgeV + 0.018, v) * (1.0 - smoothstep(V_PEL_TOP - 0.01, V_PEL_TOP + 0.03, v));
+    const innerW = Math.sin(Math.max(0, Math.min(1, (u - 0.26) / 0.48)) * Math.PI);
+    const zoneSoft = belowRibW * (0.18 + 0.82 * innerW);
     const aspect = BODY_W / BODY_H;
     for (let i = 0; i < opp.dents.length; i++) {
       const d = opp.dents[i];
@@ -927,17 +946,12 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       const du = (u - d.u) * aspect, dv = v - d.v;
       const anisoDist = Math.hypot(du / 1.22, dv / 0.86);
       const r = d.r, pxDepth = d.pxDepth * env * zoneSoft;
-      if (anisoDist < r) {
-        const w = Math.pow(Math.cos((anisoDist / r) * Math.PI * 0.5), 1.5);
-        const rx = -(du / Math.max(anisoDist, 0.001)) * pxDepth * 0.40 * w;
-        const ry = -(dv / Math.max(anisoDist, 0.001)) * pxDepth * 0.40 * w;
-        x += d.dirX * pxDepth * w + rx;
-        y += d.dirY * pxDepth * w + ry;
-      } else if (anisoDist < r * 1.75) {
-        const rimU = (anisoDist - r) / (r * 0.75);
-        const bulge = Math.sin(rimU * Math.PI) * 0.34 * pxDepth;
-        x += (du / Math.max(anisoDist, 0.001)) * bulge;
-        y += (dv / Math.max(anisoDist, 0.001)) * bulge;
+      if (anisoDist < r && pxDepth > 0.01) {
+        const w = Math.pow(Math.cos((anisoDist / r) * Math.PI * 0.5), 1.45);
+        const rx = -(du / Math.max(anisoDist, 0.001)) * pxDepth * 0.48 * w;
+        const ry = -(dv / Math.max(anisoDist, 0.001)) * pxDepth * 0.48 * w;
+        x += d.dirX * pxDepth * 0.18 * w + rx;
+        y += d.dirY * pxDepth * 0.18 * w + ry;
       }
     }
 
@@ -1607,6 +1621,15 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
       hud.save();
       hud.translate(gx, gy);
       hud.scale(1 + sq * 0.12, 1 - sq * 0.10);
+      // Buried-in-skin contact occlusion ring when fist sinks deep into soft abdomen (peak contact / hitstop!)
+      if (sq > 0.05) {
+        const pocketG = hud.createRadialGradient(0, -r * 0.06, r * 0.55, 0, 0, r * 1.38);
+        pocketG.addColorStop(0, 'rgba(32, 12, 22, 0.72)');
+        pocketG.addColorStop(0.68, 'rgba(48, 18, 28, 0.42)');
+        pocketG.addColorStop(1, 'rgba(48, 18, 28, 0.0)');
+        hud.fillStyle = pocketG;
+        hud.beginPath(); hud.ellipse(0, 0, r * 1.38, r * 1.24, 0, 0, Math.PI * 2); hud.fill();
+      }
       // Wrist cuff
       hud.fillStyle = glow ? 'rgba(18,74,160,0.88)' : 'rgba(16,58,132,0.84)';
       hud.beginPath();

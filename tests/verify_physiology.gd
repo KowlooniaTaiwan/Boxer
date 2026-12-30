@@ -142,24 +142,25 @@ func _process(_delta: float) -> bool:
 	hs.buffer_punch(Vector2(640, 400), true)
 	hs.step(0.04)
 	_assert_true(hs.get_victim_tremor_offset().length() > 0.5, "Victim kinetic tremor stays alive during hitstop freeze")
-	hs.step(0.06) # finish 0.088s freeze -> enters slow-mo ramp!
-	_assert_true(not hs.is_frozen(), "Hitstop freeze releases after 88ms")
-	_assert_true(hs.get_world_time_scale() > 0.25 and hs.get_world_time_scale() < 0.95, "Post-hitstop slow-mo time-scale ramps smoothly (scale=%.2f)" % hs.get_world_time_scale())
+	hs.step(0.11) # finish 0.135s freeze -> enters slow-mo ramp!
+	_assert_true(not hs.is_frozen(), "Hitstop freeze releases after 135ms")
+	_assert_true(hs.get_world_time_scale() > 0.15 and hs.get_world_time_scale() < 0.95, "Post-hitstop slow-mo time-scale ramps smoothly (scale=%.2f)" % hs.get_world_time_scale())
 	var buf_p := hs.consume_buffered_punch()
 	_assert_true(not buf_p.is_empty() and bool(buf_p["is_heavy"]), "0.14s Hitstop Input Buffer preserves and fires queued combo punch")
 	hs.trigger("liver_erupt")
 	_assert_true(hs.get_impact_frame_alpha() > 0.9, "Liver eruption triggers Sakuga Impact Frame flash")
 
-	# 10. Real 13x9 Soft-Body Mass-Spring-Pressure Abdomen & 2-Link Twintail Physics Gate!
+	# 10. Real Bony Costal Arch Ribcage + Elastic-Skin Deep Fist Sink & 2-Link Twintail Gate!
 	var sb: SoftBodyPhysics = rig.torso.phys
 	_assert_true(sb != null, "SoftBodyPhysics 13x9 mass-spring solver initialized on SkinnedTorso")
 	sb.reset()
 	sb.apply_abdominal_impulse(Vector2(0.50, 0.76), Vector2(0.0, -1.0), true, 1.05)
-	for _f in range(6): # 0.096s of real mass-spring wave propagation
+	for _f in range(6): # 0.096s of real mass-spring simulation
 		sb.step(0.016, Vector2.ZERO)
-	_assert_true(sb.get_max_depth_z() > 0.35, "Soft-body abdomen caves deeply inward (-Z=%.2f)" % sb.get_max_depth_z())
-	_assert_true(sb.get_max_bulge_z() > 0.003 and sb.get_max_bulge_z() < 0.08, "Viscoelastic pillow has subtle rim cushion without water-balloon bulge (+Z=%.3f)" % sb.get_max_bulge_z())
-	_assert_true(sb.get_boundary_wave_energy() > 0.05, "Real spring wave propagates to ribcage/pelvis boundary (energy=%.3f)" % sb.get_boundary_wave_energy())
+	_assert_true(sb.get_max_depth_z() > 0.50, "Soft-body abdomen sinks deeply inward (-Z=%.2f)" % sb.get_max_depth_z())
+	_assert_true(absf(sb.sample_displacement(0.28, 0.70).z) < 0.01, "Rigid bony lateral ribcage (0.28, 0.70) refuses to cave in (z=%.4f)" % sb.sample_displacement(0.28, 0.70).z)
+	_assert_true(sb.get_max_bulge_z() < 0.08, "Viscoelastic pillow has no water-balloon bulge (+Z=%.3f)" % sb.get_max_bulge_z())
+	_assert_true(sb.get_boundary_wave_energy() > 0.05, "Elastic skin tension reaches costal-arch/pelvis boundary (energy=%.3f)" % sb.get_boundary_wave_energy())
 	sb.apply_hair_impulse(8.5, -7.6)
 	for _h in range(4):
 		sb.step(0.016, Vector2.ZERO)

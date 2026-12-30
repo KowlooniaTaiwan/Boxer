@@ -117,20 +117,22 @@ void fragment() {
 	apply_dent_detail(dent2, dent_meta2, UV, uv, normal_off, dent_depth, fold_shade);
 	apply_dent_detail(dent3, dent_meta3, UV, uv, normal_off, dent_depth, fold_shade);
 
-	// Live 13x9 Soft-Body Mass-Spring Heightfield Normal & Depth Lighting!
-	if (phys_active > 0.5 && UV.x > 0.24 && UV.x < 0.76 && UV.y > 0.675 && UV.y < 0.875) {
-		vec2 puv = vec2((UV.x - 0.24) / 0.52, (UV.y - 0.675) / 0.20);
+	// Live 13x9 Soft-Body Heightfield Normal & Deep Z-Sink Pocket Lighting (clamped below real bony costal arch!)
+	float costal_v = clamp(0.665 + pow(abs(UV.x - 0.50) / 0.24, 1.35) * 0.092, 0.665, 0.765);
+	float below_rib = smoothstep(costal_v - 0.008, costal_v + 0.012, UV.y);
+	if (phys_active > 0.5 && UV.x > 0.24 && UV.x < 0.76 && UV.y > 0.655 && UV.y < 0.875) {
+		vec2 puv = vec2((UV.x - 0.24) / 0.52, (UV.y - 0.655) / 0.22);
 		vec2 texel = vec2(1.0 / 12.0, 1.0 / 8.0);
-		float z_c = (texture(phys_field, puv).b - 0.5) * 4.5;
-		float z_l = (texture(phys_field, clamp(puv - vec2(texel.x, 0.0), vec2(0.0), vec2(1.0))).b - 0.5) * 4.5;
-		float z_r = (texture(phys_field, clamp(puv + vec2(texel.x, 0.0), vec2(0.0), vec2(1.0))).b - 0.5) * 4.5;
-		float z_u = (texture(phys_field, clamp(puv - vec2(0.0, texel.y), vec2(0.0), vec2(1.0))).b - 0.5) * 4.5;
-		float z_d = (texture(phys_field, clamp(puv + vec2(0.0, texel.y), vec2(0.0), vec2(1.0))).b - 0.5) * 4.5;
-		vec2 grad = vec2(z_r - z_l, z_d - z_u);
-		// Real physical wave slope & hydrostatic outward bulge (+z_c) vs deep buried-glove cave-in (-z_c)!
-		normal_off += grad * 1.45;
-		dent_depth += max(0.0, -z_c) * 0.85;
-		uv += grad * vec2(0.013, 0.010);
+		float z_c = (texture(phys_field, puv).b - 0.5) * 4.8 * below_rib;
+		float z_l = (texture(phys_field, clamp(puv - vec2(texel.x, 0.0), vec2(0.0), vec2(1.0))).b - 0.5) * 4.8;
+		float z_r = (texture(phys_field, clamp(puv + vec2(texel.x, 0.0), vec2(0.0), vec2(1.0))).b - 0.5) * 4.8;
+		float z_u = (texture(phys_field, clamp(puv - vec2(0.0, texel.y), vec2(0.0), vec2(1.0))).b - 0.5) * 4.8;
+		float z_d = (texture(phys_field, clamp(puv + vec2(0.0, texel.y), vec2(0.0), vec2(1.0))).b - 0.5) * 4.8;
+		vec2 grad = vec2(z_r - z_l, z_d - z_u) * below_rib;
+		// Taut elastic skin pulling inward into the sunken fist pocket + sharp bony costal-arch ledge!
+		normal_off += grad * 1.75;
+		dent_depth += max(0.0, -z_c) * 1.05;
+		uv += grad * vec2(0.018, 0.015);
 	}
 
 	vec4 col = texture(TEXTURE, clamp(uv, vec2(0.0), vec2(1.0)));
@@ -147,16 +149,18 @@ void fragment() {
 		}
 	}
 
-	// Dynamic Abdominal Micro-Anatomy (Costal Arch Under-Rib Relief + Rectus Abdominis Brace!)
-	if (uv.y > 0.68 && uv.y < 0.87) {
-		float ab_mask = sin(clamp((uv.y - 0.68) / 0.19, 0.0, 1.0) * 3.1415926);
-		// 1. Inverted-V Costal Arch relief shadow when upper abdomen sinks behind ribs
-		if (costal_relief > 0.01) {
-			float arch_v = 0.706 + abs(uv.x - 0.50) * 0.13;
-			float arch_d = abs(uv.y - arch_v);
-			if (arch_d < 0.026 && uv.x > 0.34 && uv.x < 0.66) {
-				float aw = cos((arch_d / 0.026) * 1.5707963);
-				col.rgb = mix(col.rgb, col.rgb * vec3(0.70, 0.50, 0.52), aw * aw * clamp(costal_relief, 0.0, 1.0) * 0.52);
+	// Dynamic Abdominal Micro-Anatomy (Real Inverted-V Costal Arch Bony Ledge + Rectus Abdominis Brace!)
+	if (uv.y > 0.65 && uv.y < 0.87) {
+		float ab_mask = sin(clamp((uv.y - 0.66) / 0.21, 0.0, 1.0) * 3.1415926);
+		// 1. Sharp Inverted-V Costal Arch bony ledge when soft belly sinks behind rigid ribs!
+		float arch_d = abs(uv.y - costal_v);
+		float rib_shadow = max(costal_relief, clamp(dent_depth * 0.75, 0.0, 1.1));
+		if (rib_shadow > 0.01 && arch_d < 0.028 && uv.x > 0.29 && uv.x < 0.71) {
+			float aw = cos((arch_d / 0.028) * 1.5707963);
+			if (uv.y < costal_v) {
+				col.rgb += vec3(1.0, 0.94, 0.90) * (aw * aw * clamp(rib_shadow, 0.0, 1.0) * 0.14);
+			} else {
+				col.rgb = mix(col.rgb, col.rgb * vec3(0.56, 0.36, 0.40), aw * aw * clamp(rib_shadow, 0.0, 1.0) * 0.65);
 			}
 		}
 		// 2. Rectus Abdominis & Linea Alba muscle tensing contrast during Phase-2 contraction
@@ -164,8 +168,8 @@ void fragment() {
 			float mid_line = exp(-pow((uv.x - 0.50) / 0.018, 2.0));
 			float ob_l = exp(-pow((uv.x - 0.39) / 0.024, 2.0));
 			float ob_r = exp(-pow((uv.x - 0.61) / 0.024, 2.0));
-			float groove = clamp(mid_line * 0.75 + (ob_l + ob_r) * 0.55, 0.0, 1.0) * ab_mask;
-			float ridge = exp(-pow((abs(uv.x - 0.50) - 0.052) / 0.022, 2.0)) * ab_mask;
+			float groove = clamp(mid_line * 0.75 + (ob_l + ob_r) * 0.55, 0.0, 1.0) * ab_mask * below_rib;
+			float ridge = exp(-pow((abs(uv.x - 0.50) - 0.052) / 0.022, 2.0)) * ab_mask * below_rib;
 			col.rgb *= (1.0 - groove * ab_brace * 0.16);
 			col.rgb += vec3(1.0, 0.94, 0.90) * (ridge * ab_brace * 0.07);
 		}
@@ -181,21 +185,21 @@ void fragment() {
 	col.rgb = mix(col.rgb, vec3(1.0, 0.95, 0.92), clamp(blanch_amt, 0.0, 0.35));
 	col.rgb = mix(col.rgb, vec3(0.95, 0.34, 0.42), clamp(flush_amt * 0.52, 0.0, 0.48));
 
-	// Overhead spotlight 3D concave crater lighting + radial skin tension folds!
+	// Deep 3D Concave Fist-Sink Cavity Lighting (dark buried pocket + taut elastic-skin rim highlight + creases!)
 	if (dent_depth > 0.005 || length(normal_off) > 0.005 || abs(fold_shade) > 0.005) {
-		float ao = clamp(dent_depth * 0.58, 0.0, 0.62);
-		col.rgb = mix(col.rgb, col.rgb * vec3(0.54, 0.34, 0.38), ao);
+		float ao = clamp(dent_depth * 0.68, 0.0, 0.76);
+		col.rgb = mix(col.rgb, col.rgb * vec3(0.42, 0.24, 0.30), ao);
 		float light_dot = dot(normal_off, vec2(0.08, 1.0));
 		if (light_dot < 0.0) {
-			col.rgb *= (1.0 + light_dot * 0.40);
+			col.rgb *= (1.0 + clamp(light_dot * 0.46, -0.55, 0.0));
 		} else {
-			col.rgb += vec3(1.0, 0.92, 0.86) * clamp(light_dot * 0.30, 0.0, 0.34);
+			col.rgb += vec3(1.0, 0.93, 0.88) * clamp(light_dot * 0.36, 0.0, 0.42);
 		}
 		// Apply radial tension fold micro-shadow / highlight ridges
 		if (fold_shade < 0.0) {
-			col.rgb *= (1.0 + fold_shade * 0.65);
+			col.rgb *= (1.0 + fold_shade * 0.78);
 		} else {
-			col.rgb += vec3(1.0, 0.94, 0.90) * (fold_shade * 0.25);
+			col.rgb += vec3(1.0, 0.95, 0.91) * (fold_shade * 0.30);
 		}
 	}
 

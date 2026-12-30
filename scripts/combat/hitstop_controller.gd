@@ -9,15 +9,15 @@ extends Node
 ## - 0.14s Hitstop Input Buffer so rapid combos never eat player clicks
 
 const TIERS: Dictionary = {
-	"guard_light": { "freeze": 0.020, "ramp_from": 1.00, "ramp_dur": 0.00, "tremor": 2.0, "flash": 0.000, "col": Color(0.55, 0.85, 1.0) },
-	"guard_heavy": { "freeze": 0.040, "ramp_from": 1.00, "ramp_dur": 0.00, "tremor": 3.8, "flash": 0.000, "col": Color(0.55, 0.85, 1.0) },
-	"light":       { "freeze": 0.028, "ramp_from": 1.00, "ramp_dur": 0.00, "tremor": 3.0, "flash": 0.000, "col": Color(1.0, 0.92, 0.70) },
-	"heavy_head":  { "freeze": 0.072, "ramp_from": 0.40, "ramp_dur": 0.10, "tremor": 5.5, "flash": 0.000, "col": Color(1.0, 0.55, 0.70) },
-	"heavy_body":  { "freeze": 0.088, "ramp_from": 0.32, "ramp_dur": 0.13, "tremor": 6.2, "flash": 0.000, "col": Color(1.0, 0.72, 0.25) },
-	"liver_hit":   { "freeze": 0.035, "ramp_from": 1.00, "ramp_dur": 0.00, "tremor": 3.5, "flash": 0.000, "col": Color(1.0, 0.25, 0.28) },
-	"liver_erupt": { "freeze": 0.130, "ramp_from": 0.20, "ramp_dur": 0.22, "tremor": 8.5, "flash": 0.034, "col": Color(1.0, 0.18, 0.24) },
-	"counter":     { "freeze": 0.110, "ramp_from": 0.22, "ramp_dur": 0.18, "tremor": 7.5, "flash": 0.028, "col": Color(1.0, 0.90, 0.25) },
-	"ko":          { "freeze": 0.160, "ramp_from": 0.14, "ramp_dur": 0.35, "tremor": 9.0, "flash": 0.038, "col": Color(1.0, 0.96, 0.85) },
+	"guard_light": { "freeze": 0.032, "ramp_from": 1.00, "ramp_dur": 0.00, "tremor": 3.0, "flash": 0.000, "col": Color(0.55, 0.85, 1.0) },
+	"guard_heavy": { "freeze": 0.062, "ramp_from": 0.55, "ramp_dur": 0.08, "tremor": 5.2, "flash": 0.000, "col": Color(0.55, 0.85, 1.0) },
+	"light":       { "freeze": 0.044, "ramp_from": 0.72, "ramp_dur": 0.06, "tremor": 4.2, "flash": 0.000, "col": Color(1.0, 0.92, 0.70) },
+	"heavy_head":  { "freeze": 0.105, "ramp_from": 0.28, "ramp_dur": 0.15, "tremor": 8.2, "flash": 0.020, "col": Color(1.0, 0.55, 0.70) },
+	"heavy_body":  { "freeze": 0.135, "ramp_from": 0.20, "ramp_dur": 0.20, "tremor": 9.6, "flash": 0.024, "col": Color(1.0, 0.76, 0.28) },
+	"liver_hit":   { "freeze": 0.058, "ramp_from": 0.65, "ramp_dur": 0.08, "tremor": 5.0, "flash": 0.000, "col": Color(1.0, 0.25, 0.28) },
+	"liver_erupt": { "freeze": 0.185, "ramp_from": 0.14, "ramp_dur": 0.30, "tremor": 11.5, "flash": 0.044, "col": Color(1.0, 0.18, 0.24) },
+	"counter":     { "freeze": 0.165, "ramp_from": 0.16, "ramp_dur": 0.26, "tremor": 10.5, "flash": 0.038, "col": Color(1.0, 0.90, 0.25) },
+	"ko":          { "freeze": 0.240, "ramp_from": 0.10, "ramp_dur": 0.45, "tremor": 12.0, "flash": 0.052, "col": Color(1.0, 0.96, 0.85) },
 }
 
 var freeze_timer: float = 0.0
@@ -69,7 +69,7 @@ func buffer_punch(target_pos: Vector2, is_heavy: bool) -> void:
 	_has_buffered_punch = true
 	_buffered_pos = target_pos
 	_buffered_heavy = is_heavy
-	_buffer_ttl = 0.14
+	_buffer_ttl = 0.22
 
 func has_buffered_punch() -> bool:
 	return _has_buffered_punch and _buffer_ttl > 0.0
