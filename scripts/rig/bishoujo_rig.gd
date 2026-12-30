@@ -10,7 +10,7 @@ const MAX_SHOULDER_DRIFT := 10.0
 const MAX_TORSO_ROT := 0.22
 const MAX_HEAD_ROT := 0.28
 
-const SHOULDER_R_TORSO_UV := Vector2(0.32, 0.49)
+const SHOULDER_R_TORSO_UV := Vector2(0.345, 0.505)
 const SHOULDER_L_TORSO_UV := Vector2(0.66, 0.47)
 
 var pelvis_root: Node2D
@@ -289,7 +289,7 @@ func _build_live2d_rig() -> void:
 	arm_r.setup(
 		load("res://assets/sprites/sakura_arm_right.png"),
 		191.0, 333.0,
-		Vector2(0.84, 0.44), # Shoulder/armpit weld point on arm_right texture
+		Vector2(0.65, 0.44), # Snug shoulder/chest weld point on arm_right texture
 		Vector2(0.50, 0.25), # Red boxing glove center
 		0.45
 	)
