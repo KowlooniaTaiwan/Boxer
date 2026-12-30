@@ -114,6 +114,22 @@ func _process(_delta: float) -> bool:
 	_assert_true(max_drift_r <= BishoujoRig.MAX_SHOULDER_DRIFT + 0.05, "Rule 1 Gate: Right shoulder socket welded across all %d poses (max drift=%.1fpx <= 10px)" % [BishoujoRig.NAMED_POSES.size(), max_drift_r])
 	_assert_true(max_drift_l <= BishoujoRig.MAX_SHOULDER_DRIFT + 0.05, "Rule 1 Gate: Left shoulder socket welded across all %d poses (max drift=%.1fpx <= 10px)" % [BishoujoRig.NAMED_POSES.size(), max_drift_l])
 
+	# 8. Rule 5 Gate: Rigid-Ribcage / Soft-Abdomen / Rigid-Pelvis Two-Phase Inertial Coupling!
+	rig.clear_all_dents()
+	rig.set_pose("idle_balanced", 100.0)
+	rig.update_rig(0.05, 0.5, false, false)
+	var upper_ab_pos := Vector2.ZERO
+	for hb in rig.hitboxes:
+		if hb.zone_id == BodyZone.ZoneId.UPPER_ABDOMEN:
+			upper_ab_pos = hb.global_position
+	rig.trigger_zone_impact(BodyZone.ZoneId.UPPER_ABDOMEN, upper_ab_pos, true, Vector2(0.0, -1.0))
+	rig.torso._process(0.04) # Phase 1 (0.04s < 0.07s): soft belly caves in while ribcage holds steady!
+	_assert_true(rig.torso.get_max_dent_depth() > 20.0, "Rule 5 Phase 1 (0.04s): Soft abdomen absorbs deep crater (depth=%.1fpx)" % rig.torso.get_max_dent_depth())
+	_assert_true(rig.torso.get_ribcage_drop_px() < 0.5, "Rule 5 Phase 1 (0.04s): Rigid ribcage stays steady by inertia (drop=%.2fpx)" % rig.torso.get_ribcage_drop_px())
+	rig.torso._process(0.05) # Trigger Phase 2 (0.09s > 0.07s)
+	rig.torso._process(0.08) # Let abdominal contraction pull the rigid ribcage down
+	_assert_true(rig.torso.get_ribcage_drop_px() > 15.0, "Rule 5 Phase 2 (0.17s): Abdominal contraction pulls rigid ribcage down (drop=%.1fpx)" % rig.torso.get_ribcage_drop_px())
+
 	if _failures == 0:
 		print("=== ALL VERIFICATION CHECKS PASSED ===")
 		quit(0)

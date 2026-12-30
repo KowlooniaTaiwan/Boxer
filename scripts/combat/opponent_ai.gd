@@ -237,6 +237,7 @@ func _on_liver_pain_erupted(_intensity: float, _hp_dmg: float) -> void:
 	rig.set_pose("liver_agony", 18.0)
 	rig.set_expression(BishoujoFace.Mood.LIVER_AGONY)
 	rig.set_shiver(1.0)
+	rig.torso.queue_abdominal_contraction(0.45, 1.0, 0.0, 0.55, 0.40, 0.0, 1.45)
 	callout_requested.emit("LIVER SHOT!! 延遲劇痛爆發!", global_position + Vector2(-90, -80), Color(1.0, 0.2, 0.25), true)
 
 func _on_winded_triggered() -> void:
