@@ -305,109 +305,46 @@ func _dent_env(d: Dictionary) -> float:
 	return clampf(pow(1.0 - u, 1.65) * exp(-u * 1.15), 0.0, 1.0)
 
 func deform_uv_to_local(u: float, v: float) -> Vector2:
+	# Plan 1A: 100% Zero-Warp Rigid Frame + Anti-Turtle Neck Lock!
 	var x := (u - 0.5) * BODY_W
 	var y := (v - 0.5) * BODY_H
+	var lumbar_pivot := Vector2(0.0, (0.80 - 0.5) * BODY_H)
+	var head_swap_active := head_angle_blend if head_angle_name != "" else 0.0
+	var hair_keep := 1.0 - head_swap_active * 0.85
 
-	var rib_drop := phys.rib_drop if phys != null else 0.0
-	var rib_pitch := phys.rib_pitch if phys != null else 0.0
-	var rib_roll := clampf(torso_rot + (phys.rib_roll if phys != null else 0.0), -0.24, 0.24)
-	var pel_tilt := phys.pel_tilt if phys != null else 0.0
-	var lumbar_pivot := Vector2(0.0, (0.76 - 0.5) * BODY_H)
+	# 1. Subtle 2-link twintail hair-tip sway only (strictly outer hair tips, zero body/face warp!)
+	if v < 0.46 and phys != null and hair_keep > 0.05:
+		var tip_w := smoothstep(0.16, 0.44, v)
+		var r_side := 1.0 - smoothstep(0.10, 0.27, u)
+		var l_side := smoothstep(0.73, 0.90, u)
+		if r_side > 0.01:
+			var ang_r := lerpf(phys.hair_r_ang1, phys.hair_r_ang2, tip_w) * 0.65 * r_side * hair_keep
+			var piv_r := Vector2((0.32 - 0.5) * BODY_W, (0.16 - 0.5) * BODY_H)
+			var rr := Vector2(x - piv_r.x, y - piv_r.y).rotated(ang_r)
+			x = piv_r.x + rr.x; y = piv_r.y + rr.y
+		elif l_side > 0.01:
+			var ang_l := lerpf(phys.hair_l_ang1, phys.hair_l_ang2, tip_w) * 0.65 * l_side * hair_keep
+			var piv_l := Vector2((0.68 - 0.5) * BODY_W, (0.16 - 0.5) * BODY_H)
+			var rl := Vector2(x - piv_l.x, y - piv_l.y).rotated(ang_l)
+			x = piv_l.x + rl.x; y = piv_l.y + rl.y
 
-	var rib_edge_v := SoftBodyPhysics.costal_arch_v(u)
+	# 2. Anti-Turtle Rigid Head Rotation ONLY (strictly zero downward sink into shoulders!)
+	var w_head_rigid := 1.0 - smoothstep(0.435, 0.475, v)
+	if w_head_rigid > 0.001:
+		var nx := (0.48 - 0.5) * BODY_W
+		var ny := (0.465 - 0.5) * BODY_H
+		var proc_head_rot_keep := 1.0 - head_swap_active * 0.85
+		var h_lift := clampf(head_dip, -14.0, 0.0) * (1.0 - head_swap_active * 0.5)
+		var rel_h := Vector2(x - nx, y - ny).rotated(head_rot * proc_head_rot_keep * w_head_rigid)
+		x = nx + rel_h.x
+		y = ny + rel_h.y + h_lift * w_head_rigid
 
-	# === ZONE C: RIGID PELVIS (v >= 0.855) ===
-	if v >= V_PELVIS_TOP:
-		var pel_u := 1.0 - smoothstep(V_PELVIS_TOP, 0.96, v)
-		y -= pel_tilt * 11.0 * pel_u
-		x *= (1.0 - pel_tilt * 0.048 * pel_u)
-	# === ZONE B: ELASTIC SKIN + SOFT ABDOMEN BELOW REAL BONY COSTAL ARCH ===
-	elif v > rib_edge_v:
-		var s := clampf((V_PELVIS_TOP - v) / maxf(V_PELVIS_TOP - rib_edge_v, 0.02), 0.0, 1.0)
-		var local_drop := rib_drop * s
-		var pel_pull := pel_tilt * 11.0 * (1.0 - s)
-		y += local_drop - pel_pull
-
-		# Sample real simulated 3D soft-body displacement (keep outer waist silhouette intact; focus on Z-sink!)
-		if phys != null:
-			var disp := phys.sample_displacement(u, v)
-			var inner_mask := sin(clampf((u - 0.26) / 0.48, 0.0, 1.0) * PI) # Outer waist contour stays taut, inner skin stretches into pocket!
-			x += disp.x * (0.28 + 0.72 * inner_mask)
-			y += disp.y * (0.28 + 0.72 * inner_mask)
-
-		var rel := Vector2(x - lumbar_pivot.x, y - lumbar_pivot.y).rotated(rib_roll * smoothstep(0.0, 1.0, s))
-		x = lumbar_pivot.x + rel.x
-		y = lumbar_pivot.y + rel.y
-	# === ZONE A: REAL RIGID BONY RIBCAGE + 100% RIGID SKULL + 2-LINK TWINTAILS ===
-	else:
-		var w_head_rigid := 1.0 - smoothstep(0.445, 0.505, v)
-		var w_chest_only := 1.0 - w_head_rigid
-		var is_ab_bow := ab_anim_zone != "" and ab_anim_zone not in ["sternum", "chest_r", "chest_l"]
-		var bow_amt := clampf((ab_anim_blend * (1.0 if ab_anim_frame == "f2" else 0.42)) if is_ab_bow else maxf(0.0, rib_drop / 48.0), 0.0, 1.15)
-		var u_scale := 1.0 + bow_amt * 0.115
-		var rib_cy := (0.56 - 0.5) * BODY_H
-		x *= u_scale
-		y = rib_cy + (y - rib_cy) * u_scale + bow_amt * 18.0 * w_head_rigid
-		if v > 0.47:
-			var bw := sin(clampf((v - 0.47) / maxf(rib_edge_v - 0.47, 0.05), 0.0, 1.0) * PI) * w_chest_only
-			x *= (1.0 + (breath_exp - 0.5) * 0.032 * bw)
-			y -= breath_exp * 4.5 * bw
-
-		# 100% Proportions-Preserved Upper Body (ZERO squashing! Forward lean uses redrawn chest-and-above art!)
-		y += clampf(rib_drop * 0.5, -6.0, 16.0)
-
-		var head_swap_active := head_angle_blend if head_angle_name != "" else 0.0
-		var hair_keep := 1.0 - head_swap_active * 0.78
-		# REAL 2-Link Spring-Damper Twintail Hair Physics (driven by head acceleration!)
-		if v < 0.48 and phys != null and hair_keep > 0.05:
-			var tip_w := smoothstep(0.14, 0.46, v)
-			var r_side := 1.0 - smoothstep(0.12, 0.31, u)
-			var l_side := smoothstep(0.69, 0.88, u)
-			if r_side > 0.01:
-				var ang_r := lerpf(phys.hair_r_ang1, phys.hair_r_ang2, tip_w) * r_side * hair_keep
-				var piv_r := Vector2((0.32 - 0.5) * BODY_W, (0.16 - 0.5) * BODY_H + rib_drop)
-				var rr := Vector2(x - piv_r.x, y - piv_r.y).rotated(ang_r)
-				x = piv_r.x + rr.x; y = piv_r.y + rr.y
-			elif l_side > 0.01:
-				var ang_l := lerpf(phys.hair_l_ang1, phys.hair_l_ang2, tip_w) * l_side * hair_keep
-				var piv_l := Vector2((0.68 - 0.5) * BODY_W, (0.16 - 0.5) * BODY_H + rib_drop)
-				var rl := Vector2(x - piv_l.x, y - piv_l.y).rotated(ang_l)
-				x = piv_l.x + rl.x; y = piv_l.y + rl.y
-
-		var head_w := w_head_rigid
-		if head_w > 0.001:
-			var nx := (0.48 - 0.5) * BODY_W
-			var ny := (0.465 - 0.5) * BODY_H + rib_drop
-			var proc_head_rot_keep := 1.0 - head_swap_active * 0.82
-			var proc_head_dip_keep := 1.0 - head_swap_active * 0.15
-			var rel_h := Vector2(x - nx, y - ny).rotated(head_rot * proc_head_rot_keep * head_w)
-			x = nx + rel_h.x
-			y = ny + rel_h.y + head_dip * proc_head_dip_keep * head_w
-
-		var rel_r := Vector2(x - lumbar_pivot.x, y - lumbar_pivot.y).rotated(rib_roll)
+	# 3. Pure Rigid Whole-Body Rotation (uniform angle across entire sprite -> zero mesh stretch!)
+	var body_rot := clampf(torso_rot * 0.65, -0.18, 0.18)
+	if absf(body_rot) > 0.0005:
+		var rel_r := Vector2(x - lumbar_pivot.x, y - lumbar_pivot.y).rotated(body_rot)
 		x = lumbar_pivot.x + rel_r.x
 		y = lumbar_pivot.y + rel_r.y
-
-	# Elastic skin membrane pulling tautly inward toward the sunken fist (NO lateral waist flattening, ZERO ribcage bone dent!)
-	var below_rib_w := smoothstep(rib_edge_v - 0.012, rib_edge_v + 0.018, v) * (1.0 - smoothstep(V_PELVIS_TOP - 0.01, V_PELVIS_TOP + 0.03, v))
-	var inner_w := sin(clampf((u - 0.26) / 0.48, 0.0, 1.0) * PI)
-	var zone_softness := below_rib_w * (0.18 + 0.82 * inner_w)
-	for d in active_dents:
-		var env := _dent_env(d)
-		if absf(env) < 0.005:
-			continue
-		var du := (u - float(d["u"])) * BODY_ASPECT
-		var dv := v - float(d["v"])
-		var aniso_dist := sqrt((du / 1.22) * (du / 1.22) + (dv / 0.86) * (dv / 0.86))
-		var r := float(d["r"])
-		var px_depth := float(d["px_depth"]) * env * zone_softness
-		if aniso_dist < r and px_depth > 0.01:
-			var w := pow(cos((aniso_dist / r) * PI * 0.5), 1.45)
-			# Pull elastic skin INWARD toward the buried fist center (deep pocket tension, NOT sideways squishing!)
-			var rx := -(du / maxf(aniso_dist, 0.001)) * px_depth * 0.48 * w
-			var ry := -(dv / maxf(aniso_dist, 0.001)) * px_depth * 0.48 * w
-			x += float(d["dir_x"]) * px_depth * 0.18 * w + rx
-			y += float(d["dir_y"]) * px_depth * 0.18 * w + ry
 
 	return Vector2(x, y)
 

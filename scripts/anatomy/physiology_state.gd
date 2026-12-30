@@ -70,6 +70,9 @@ var face_flush: float = 0.0
 var cold_sweat: float = 0.0
 var tear_glint: float = 0.0
 
+# Plan 2C: Persistent Localized Damage per ZoneId (0..100: Stage 1=15+, Stage 2=40+, Stage 3=75+)
+var zone_damage: Dictionary = {}
+
 var is_ko: bool = false
 
 func reset() -> void:
@@ -107,7 +110,24 @@ func reset() -> void:
 	face_flush = 0.0
 	cold_sweat = 0.0
 	tear_glint = 0.0
+	zone_damage.clear()
 	is_ko = false
+
+func record_zone_damage(zone_id: int, amount: float) -> float:
+	var prev := float(zone_damage.get(zone_id, 0.0))
+	var next_val := clampf(prev + amount, 0.0, 100.0)
+	zone_damage[zone_id] = next_val
+	return next_val
+
+func get_zone_damage_stage(zone_id: int) -> int:
+	var val := float(zone_damage.get(zone_id, 0.0))
+	if val >= 75.0:
+		return 3
+	elif val >= 40.0:
+		return 2
+	elif val >= 15.0:
+		return 1
+	return 0
 
 func is_inhaling() -> bool:
 	return sin(breath_phase) > 0.35

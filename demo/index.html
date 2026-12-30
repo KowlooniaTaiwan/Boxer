@@ -335,95 +335,33 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     uniform vec4 uDentMeta[4]; // xy=dir, z=age_norm, w=is_abdomen
     uniform vec4 uFlushes[4];
     uniform vec4 uFlushAges;
+    uniform vec4 uBruises[8]; // Plan 2C: xy=uv, z=radius, w=damageNorm (0..1)
     uniform float uAspect;
     uniform float uAbBrace;
     uniform float uCostalRelief;
 
+    float hash21(vec2 p) {
+      p = fract(p * vec2(123.34, 456.21));
+      p += dot(p, p + 45.32);
+      return fract(p.x * p.y);
+    }
+    float vnoise(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      float a = hash21(i), b = hash21(i + vec2(1.0, 0.0));
+      float c = hash21(i + vec2(0.0, 1.0)), d = hash21(i + vec2(1.0, 1.0));
+      return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    }
+    float fbmBruise(vec2 p) {
+      return vnoise(p) * 0.58 + vnoise(p * 2.13 + 7.4) * 0.28 + vnoise(p * 4.31 + 13.1) * 0.14;
+    }
+
     void main() {
+      // Plan 1A: ZERO UV warping! Keep every pixel 100% crisp and undistorted.
       vec2 uv = vUv;
-      vec2 normalOff = vec2(0.0);
-      float dentDepth = 0.0;
-      float rimLip = 0.0;
-
-      for (int i = 0; i < 4; i++) {
-        vec4 d = uDents[i];
-        vec4 meta = uDentMeta[i];
-        if (d.w > 0.01 || meta.z > 0.001) {
-          vec2 delta = vec2((vUv.x - d.x) * uAspect, vUv.y - d.y);
-          vec2 aniso = vec2(delta.x / 1.18, delta.y / 0.90);
-          float dist = length(aniso);
-          float r = max(d.z, 0.001);
-
-          if (d.w > 0.01) {
-            if (dist < r) {
-              float q = dist / r;
-              // Smooth Gaussian-like plush pillow basin (zero sharp cone pinch!)
-              float w = cos(q * 1.5707963);
-              float profile = w * w * (1.25 - 0.25 * w);
-              dentDepth += profile * d.w;
-              vec2 dir = dist > 0.0005 ? (aniso / dist) : vec2(0.0);
-              float slope = sin(q * 3.1415926) * d.w;
-              normalOff += dir * (slope * 0.85);
-              // Gentle depth parallax on soft tissue only (rigid bony skull vUv.y < 0.45 NEVER warps!)
-              float softUvMask = smoothstep(0.43, 0.50, vUv.y);
-              vec2 drag = meta.xy * (0.006 * profile * d.w * softUvMask);
-              uv += (vec2(dir.x / uAspect, dir.y) * (0.0085 * profile * d.w) - drag) * softUvMask;
-            }
-            // Plush volume-preserving torus lip around sunken fist (soft rounded flesh roll!)
-            if (dist > r * 0.68 && dist < r * 1.72) {
-              float rimU = (dist - r * 0.68) / (r * 1.04);
-              float bulge = sin(rimU * 3.1415926);
-              bulge = bulge * bulge * 0.42 * d.w;
-              rimLip += bulge;
-              vec2 dir = aniso / max(dist, 0.0005);
-              normalOff -= dir * (bulge * 0.72);
-            }
-          }
-
-          // Subtle soft-tissue compression ring
-          if (meta.w > 0.5 && meta.z > 0.005 && meta.z < 0.30 && vUv.y > 0.67 && vUv.y < 0.88) {
-            float realDist = length(delta);
-            float waveR = meta.z * 0.26;
-            float band = abs(realDist - waveR);
-            if (band < 0.026) {
-              float waveEnv = cos((band / 0.026) * 1.5707963) * exp(-meta.z * 6.5);
-              vec2 wdir = realDist > 0.0005 ? (delta / realDist) : vec2(0.0, 1.0);
-              float sgn = realDist > waveR ? 1.0 : -1.0;
-              normalOff += wdir * (waveEnv * sgn * 0.12);
-            }
-          }
-        }
-      }
-
-      // Live 13x9 3D Cylindrical Soft-Body Heightfield Normal & Deep Z-Sink Pocket Lighting (smooth C2 costal arch!)
-      float ucRib = 0.480 + (0.70 - 0.65) * 0.22;
-      float hwRib = 0.146 + 0.048 * pow((0.70 - 0.735) / 0.135, 2.0);
-      float thetaRib = asin(clamp((vUv.x - ucRib) / hwRib, -0.995, 0.995)) + 0.42;
-      float costalV = clamp(0.668 + pow(min(abs(thetaRib) / 1.15, 1.15), 1.38) * 0.095, 0.668, 0.772);
-      float belowRib = smoothstep(costalV - 0.022, costalV + 0.026, vUv.y);
-      float ucV = 0.480 + (vUv.y - 0.65) * 0.22;
-      float twV = (vUv.y - 0.735) / 0.135;
-      float hwV = 0.146 + 0.048 * twV * twV + max(0.0, vUv.y - 0.75) * 0.16;
-      float cylS = (vUv.x - ucV) / max(hwV, 0.05);
-      if (uPhysActive > 0.5 && abs(cylS) < 1.02 && vUv.y > 0.655 && vUv.y < 0.875) {
-        float alphaV = asin(clamp(cylS, -0.995, 0.995));
-        vec2 puv = vec2(clamp(alphaV / 1.42 * 0.5 + 0.5, 0.0, 1.0), (vUv.y - 0.655) / 0.22);
-        vec2 texel = vec2(1.0 / 12.0, 1.0 / 8.0);
-        float zC = (texture2D(uPhysField, puv).b - 0.5) * 4.4 * belowRib;
-        float zL = (texture2D(uPhysField, clamp(puv - vec2(texel.x, 0.0), 0.0, 1.0)).b - 0.5) * 4.4;
-        float zR = (texture2D(uPhysField, clamp(puv + vec2(texel.x, 0.0), 0.0, 1.0)).b - 0.5) * 4.4;
-        float zU = (texture2D(uPhysField, clamp(puv - vec2(0.0, texel.y), 0.0, 1.0)).b - 0.5) * 4.4;
-        float zD = (texture2D(uPhysField, clamp(puv + vec2(0.0, texel.y), 0.0, 1.0)).b - 0.5) * 4.4;
-        vec2 grad = vec2(zR - zL, zD - zU) * belowRib;
-        normalOff += grad * 1.35;
-        dentDepth += max(0.0, -zC) * 0.92;
-        uv += grad * vec2(0.009, 0.008);
-      }
-
       vec4 col = texture2D(uBaseTex, clamp(uv, 0.0, 1.0));
 
       // 1. Unified Whole-Torso Headless Impact Swap (shoulders + chest + abdomen + shorts in 1 cohesive drawing!)
-      // Replaces RGB+Alpha cleanly below the neck seam (vUv.y >= 0.435) so modular Head + all 12 expressions sit freely on top!
       vec2 auv = (vUv - uAbRect.xy) / uAbRect.zw;
       float abSwapMask = 0.0;
       if (uAbBlend > 0.01 && auv.x > 0.0 && auv.x < 1.0 && auv.y > 0.0 && auv.y < 1.0) {
@@ -466,31 +404,13 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
           col.rgb = mix(col.rgb, vec3(0.98, 0.42, 0.50), clamp(cheek * uFaceFlush * 0.48, 0.0, 0.45));
         }
       }
-      float procAbKeep = 1.0 - abSwapMask;
 
-      // Dynamic 3D Forward-Lean Ribcage Overhang AO & Soft Rectus Abdominis Relief (zero hard paper crease!)
-      if (uv.y > 0.64 && uv.y < 0.88) {
-        float abMask = sin(clamp((uv.y - 0.65) / 0.22, 0.0, 1.0) * 3.1415926);
-        float ribShadow = max(uCostalRelief, clamp(dentDepth * 0.55, 0.0, 1.0)) * procAbKeep;
-        if (ribShadow > 0.01 && uv.x > 0.28 && uv.x < 0.72) {
-          // Broad, soft under-ribcage ambient occlusion cast by forward-leaning chest!
-          float overhang = smoothstep(costalV - 0.015, costalV + 0.025, uv.y) * (1.0 - smoothstep(costalV + 0.025, costalV + 0.105, uv.y));
-          col.rgb = mix(col.rgb, col.rgb * vec3(0.74, 0.54, 0.58), overhang * clamp(ribShadow, 0.0, 1.0) * 0.48);
-          float ledge = exp(-pow((uv.y - (costalV - 0.012)) / 0.020, 2.0));
-          col.rgb += vec3(1.0, 0.95, 0.90) * (ledge * clamp(ribShadow, 0.0, 1.0) * 0.09);
-        }
-        if (uAbBrace > 0.01 && procAbKeep > 0.05) {
-          float midLine = exp(-pow((uv.x - 0.50) / 0.022, 2.0));
-          float obL = exp(-pow((uv.x - 0.39) / 0.028, 2.0));
-          float obR = exp(-pow((uv.x - 0.61) / 0.028, 2.0));
-          float groove = clamp(midLine * 0.65 + (obL + obR) * 0.48, 0.0, 1.0) * abMask * belowRib * procAbKeep;
-          float ridge = exp(-pow((abs(uv.x - 0.50) - 0.052) / 0.025, 2.0)) * abMask * belowRib * procAbKeep;
-          col.rgb *= (1.0 - groove * uAbBrace * 0.13);
-          col.rgb += vec3(1.0, 0.94, 0.90) * (ridge * uAbBrace * 0.065);
-        }
-      }
+      // Skin-tone mask so transient flushes & cumulative bruises tint skin naturally without staining navy bra/shorts or crimson hair!
+      float skinLum = dot(col.rgb, vec3(0.299, 0.587, 0.114));
+      float skinWarm = col.r - col.b;
+      float skinMask = smoothstep(0.42, 0.62, skinLum) * smoothstep(0.03, 0.14, skinWarm) * smoothstep(0.32, 0.52, col.g);
 
-      // Blanch-to-Flush physiological hyperemia
+      // 4. Transient Blanch-to-Flush physiological hyperemia on fresh hits
       float flushAmt = 0.0;
       float blanchAmt = 0.0;
       for (int i = 0; i < 4; i++) {
@@ -508,24 +428,48 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
           }
         }
       }
-      col.rgb = mix(col.rgb, vec3(1.0, 0.95, 0.92), clamp(blanchAmt * procAbKeep, 0.0, 0.35));
-      col.rgb = mix(col.rgb, vec3(0.95, 0.34, 0.42), clamp(flushAmt * 0.52 * procAbKeep, 0.0, 0.48));
+      col.rgb = mix(col.rgb, vec3(1.0, 0.95, 0.92), clamp(blanchAmt * skinMask, 0.0, 0.32));
+      col.rgb = mix(col.rgb, vec3(0.95, 0.34, 0.42), clamp(flushAmt * 0.48 * skinMask, 0.0, 0.44));
 
-      // Plush 3D Soft-Tissue Cavity + Warm Subsurface Scattering (SSS) + Rounded Torus Rim Highlight
-      if ((dentDepth > 0.005 || length(normalOff) > 0.005 || rimLip > 0.005) && procAbKeep > 0.05) {
-        float ao = clamp(dentDepth * 0.62 * procAbKeep, 0.0, 0.72);
-        // Warm subsurface glow along the mid-wall of the indented flesh
-        float sssBand = smoothstep(0.08, 0.42, dentDepth) * (1.0 - smoothstep(0.42, 0.95, dentDepth)) * procAbKeep;
-        col.rgb = mix(col.rgb, col.rgb * vec3(0.48, 0.25, 0.29), ao);
-        col.rgb = mix(col.rgb, col.rgb * vec3(1.08, 0.74, 0.72), sssBand * 0.36);
-        float lightDot = dot(normalOff, vec2(0.10, 1.0)) * procAbKeep;
-        if (lightDot < 0.0) col.rgb *= (1.0 + clamp(lightDot * 0.38, -0.44, 0.0));
-        else col.rgb += vec3(1.0, 0.94, 0.89) * clamp(lightDot * 0.32, 0.0, 0.36);
-        // Soft specular sheen on the compressed torus flesh lip surrounding the glove
-        col.rgb += vec3(1.0, 0.94, 0.90) * clamp(rimLip * 0.24 * procAbKeep, 0.0, 0.20);
+      // 5. Plan 2C: Persistent Cumulative Localized Damage (Stage 1 Erythema -> Stage 2 Crimson-Purple -> Stage 3 Deep Blue-Violet Bruise + Sweat Sheen!)
+      for (int i = 0; i < 8; i++) {
+        vec4 br = uBruises[i];
+        if (br.w > 0.10) {
+          vec2 dlt = vec2((uv.x - br.x) * uAspect, uv.y - br.y);
+          float dist = length(dlt);
+          float maxR = br.z * (0.85 + 0.35 * br.w);
+          if (dist < maxR * 1.25) {
+            float n = fbmBruise(uv * vec2(26.0, 34.0) + vec2(float(i) * 3.7, float(i) * 1.9));
+            float orgDist = dist / max(maxR, 0.001) + (n - 0.5) * 0.42;
+            float outerW = 1.0 - smoothstep(0.18, 1.08, orgDist);
+            float coreW  = 1.0 - smoothstep(0.02, 0.62, orgDist);
+            float rimW   = smoothstep(0.45, 0.78, orgDist) * (1.0 - smoothstep(0.78, 1.12, orgDist));
+
+            // Stage 1 (0.15..0.40): warm pink-red erythema
+            float st1 = smoothstep(0.10, 0.36, br.w);
+            // Stage 2 (0.40..0.75): dark crimson-purple contusion
+            float st2 = smoothstep(0.36, 0.72, br.w);
+            // Stage 3 (0.75..1.00): severe deep blue-violet bruise + faint yellow-ochre halo + cold sweat sheen
+            float st3 = smoothstep(0.70, 0.98, br.w);
+
+            vec3 erythemaCol = vec3(0.96, 0.36, 0.44);
+            vec3 contuseCol  = vec3(0.62, 0.19, 0.38);
+            vec3 deepBruise  = vec3(0.32, 0.18, 0.46);
+            vec3 ochreRim    = vec3(0.78, 0.66, 0.36);
+
+            float sm = skinMask;
+            col.rgb = mix(col.rgb, erythemaCol, outerW * st1 * 0.42 * sm);
+            col.rgb = mix(col.rgb, contuseCol,  (coreW * 0.75 + outerW * 0.25) * st2 * 0.52 * sm);
+            col.rgb = mix(col.rgb, deepBruise,  coreW * st3 * 0.58 * sm);
+            col.rgb = mix(col.rgb, ochreRim,    rimW * st3 * 0.24 * sm);
+            // Subtle wet-sweat specular sheen over Stage 2-3 swollen skin
+            float sheen = smoothstep(0.62, 0.84, n) * coreW * (st2 * 0.14 + st3 * 0.16) * sm;
+            col.rgb += vec3(1.0, 0.96, 0.95) * sheen;
+          }
+        }
       }
 
-      col.rgb = mix(col.rgb, vec3(1.0, 0.72, 0.74), uImpactTint * 0.22);
+      col.rgb = mix(col.rgb, vec3(1.0, 0.72, 0.74), uImpactTint * 0.20);
       gl_FragColor = vec4(col.rgb * col.a, col.a);
     }
   `;
@@ -1029,40 +973,40 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
 
   const POSES = {
     idle_balanced:      {},
-    guard_high:         { arShY:-6, arRot:0.24, arPx:28, arPy:-18, arSc:1.06, alShY:-6, alRot:-0.30, alPx:-32, alPy:-34, alSc:1.08, headDip:10 },
-    guard_chest:        { arShY:5,  arRot:0.28, arPx:34, arPy:32,  arSc:0.98, alShY:4,  alRot:-0.18, alPx:-34, alPy:18,  alSc:1.00, abCrunch:0.14 },
-    guard_liver:        { arShY:6,  arRot:0.22, arPx:22, arPy:38,  arSc:1.00, alRot:-0.10, alPx:-12, alPy:-16, alSc:1.02, flankR:0.18 },
+    guard_high:         { arShY:-6, arRot:0.24, arPx:28, arPy:-18, arSc:1.06, alShY:-6, alRot:-0.30, alPx:-32, alPy:-34, alSc:1.08 },
+    guard_chest:        { arShY:5,  arRot:0.28, arPx:34, arPy:32,  arSc:0.98, alShY:4,  alRot:-0.18, alPx:-34, alPy:18,  alSc:1.00 },
+    guard_liver:        { arShY:6,  arRot:0.22, arPx:22, arPy:38,  arSc:1.00, alRot:-0.10, alPx:-12, alPy:-16, alSc:1.02 },
     guard_open:         { arRot:-0.34, arPx:-36, arPy:8, arSc:0.95, alRot:0.32, alPx:38, alPy:8, alSc:0.96, headRot:0.08 },
-    jab_flinch:         { bodyY:2, torsoRot:0.02, headRot:0.03, headDip:12, abCrunch:0.22, arShY:3, arRot:-0.08, arPx:-8, arPy:14, arSc:1.02, alShY:3, alRot:0.08, alPx:10, alPy:14, alSc:1.02 },
-    straight_bow:       { bodyY:4, torsoRot:0.03, headRot:0.06, headDip:48, abCrunch:1.00, arShY:9, arRot:-0.26, arPx:-24, arPy:48, arSc:1.13, alShY:9, alRot:0.26, alPx:26, alPy:46, alSc:1.13 },
-    hook_crunch_l:      { bodyX:26, bodyY:6, torsoRot:0.19, headRot:0.22, headDip:32, abCrunch:0.75, flankR:0.85, arShY:8, arRot:-0.24, arPx:-24, arPy:38, arSc:1.09, alShY:6, alRot:0.30, alPx:30, alPy:34, alSc:1.09 },
-    hook_crunch_r:      { bodyX:-26, bodyY:6, torsoRot:-0.19, headRot:-0.22, headDip:32, abCrunch:0.75, flankL:0.85, arShY:6, arRot:-0.30, arPx:-30, arPy:34, arSc:1.09, alShY:8, alRot:0.24, alPx:24, alPy:38, alSc:1.09 },
-    solar_plexus:       { bodyY:0, torsoRot:0.03, headRot:0.08, headDip:42, abCrunch:0.85, arShY:8, arRot:-0.20, arPx:-20, arPy:42, arSc:1.10, alShY:8, alRot:0.20, alPx:22, alPy:40, alSc:1.10 },
-    stomach_wince:      { bodyX:-6, bodyY:0, torsoRot:0.05, headRot:0.06, headDip:34, abCrunch:0.75, arShY:7, arRot:-0.16, arPx:-16, arPy:36, arSc:1.08, alShY:7, alRot:0.18, alPx:18, alPy:36, alSc:1.08 },
-    stomach_cramp:      { bodyX:-10, bodyY:20, torsoRot:0.09, headRot:0.12, headDip:46, abCrunch:0.95, arShY:9, arRot:-0.24, arPx:-22, arPy:46, arSc:1.12, alShY:9, alRot:0.24, alPx:24, alPy:44, alSc:1.12 },
-    lower_gut:          { bodyY:0, torsoRot:-0.04, headRot:-0.06, headDip:32, abCrunch:0.72, arShY:7, arRot:-0.22, arPx:-20, arPy:36, arSc:1.08, alShY:7, alRot:0.22, alPx:22, alPy:36, alSc:1.08 },
-    liver_wince:        { bodyX:8, bodyY:0, torsoRot:-0.05, headDip:30, abCrunch:0.70, arShY:7, arRot:-0.14, arPx:-14, arPy:34, arSc:1.08, alShY:6, alRot:0.16, alPx:16, alPy:30, alSc:1.08 },
-    liver_agony:        { bodyX:-18, bodyY:64, torsoRot:-0.14, headRot:-0.18, headDip:44, abCrunch:0.95, arShY:9, arRot:-0.18, arPx:-14, arPy:48, arSc:1.12, alShY:9, alRot:0.30, alPx:28, alPy:46, alSc:1.11 },
-    spleen_crunch:      { bodyX:-10, bodyY:0, torsoRot:0.08, headRot:0.10, headDip:32, abCrunch:0.74, arShY:7, arRot:-0.22, arPx:-22, arPy:36, arSc:1.08, alShY:8, alRot:0.20, alPx:20, alPy:38, alSc:1.08 },
-    chin_whip:          { bodyY:-8, torsoRot:0.10, headRot:0.26, headDip:-20, arShY:4, arRot:-0.28, arPx:-30, arPy:22, arSc:0.95, alShY:4, alRot:0.28, alPx:30, alPy:22, alSc:0.95 },
-    nose_snap:          { bodyY:-5, torsoRot:-0.04, headRot:-0.09, headDip:-18, arShY:3, arRot:-0.22, arPx:-26, arPy:18, arSc:0.96, alShY:3, alRot:0.22, alPx:26, alPy:18, alSc:0.96 },
-    temple_left:        { bodyX:-34, bodyY:16, torsoRot:-0.14, headRot:-0.24, arShY:5, arRot:-0.26, arPx:-30, arPy:26, arSc:0.95, alShY:5, alRot:0.22, alPx:24, alPy:24, alSc:0.96 },
-    temple_right:       { bodyX:34,  bodyY:16, torsoRot:0.14,  headRot:0.24,  arShY:5, arRot:-0.20, arPx:-22, arPy:24, arSc:0.96, alShY:5, alRot:0.28, alPx:30, alPy:26, alSc:0.95 },
-    chest_jolt:         { bodyY:-12, torsoRot:-0.04, headRot:-0.08, headDip:-12, arShY:-4, arRot:-0.36, arPx:-38, arPy:10, arSc:0.94, alShY:-4, alRot:0.36, alPx:38, alPy:10, alSc:0.94 },
-    chest_wince_r:      { bodyX:12,  bodyY:4, torsoRot:-0.09, headRot:-0.06, headDip:8,  arShY:4, arRot:0.16,  arPx:16,  arPy:22, arSc:0.96, alShY:3, alRot:-0.10, alPx:-12, alPy:16, alSc:0.96 },
-    chest_wince_l:      { bodyX:-12, bodyY:4, torsoRot:0.09,  headRot:0.06,  headDip:8,  arShY:3, arRot:0.10,  arPx:12,  arPy:16, arSc:0.96, alShY:4, alRot:-0.16, alPx:-16, alPy:22, alSc:0.96 },
+    jab_flinch:         { bodyY:3, torsoRot:0.02, headRot:0.03, arShY:3, arRot:-0.08, arPx:-8, arPy:14, arSc:1.02, alShY:3, alRot:0.08, alPx:10, alPy:14, alSc:1.02 },
+    straight_bow:       { bodyY:10, torsoRot:0.03, headRot:0.05, arShY:8, arRot:-0.26, arPx:-24, arPy:44, arSc:1.08, alShY:8, alRot:0.26, alPx:26, alPy:42, alSc:1.08 },
+    hook_crunch_l:      { bodyX:28, bodyY:8, torsoRot:0.15, headRot:0.16, arShY:7, arRot:-0.24, arPx:-24, arPy:36, arSc:1.06, alShY:5, alRot:0.30, alPx:30, alPy:32, alSc:1.06 },
+    hook_crunch_r:      { bodyX:-28, bodyY:8, torsoRot:-0.15, headRot:-0.16, arShY:5, arRot:-0.30, arPx:-30, arPy:32, arSc:1.06, alShY:7, alRot:0.24, alPx:24, alPy:36, alSc:1.06 },
+    solar_plexus:       { bodyY:8, torsoRot:0.03, headRot:0.06, arShY:7, arRot:-0.20, arPx:-20, arPy:40, arSc:1.07, alShY:7, alRot:0.20, alPx:22, alPy:38, alSc:1.07 },
+    stomach_wince:      { bodyX:-8, bodyY:6, torsoRot:0.05, headRot:0.06, arShY:6, arRot:-0.16, arPx:-16, arPy:34, arSc:1.05, alShY:6, alRot:0.18, alPx:18, alPy:34, alSc:1.05 },
+    stomach_cramp:      { bodyX:-12, bodyY:18, torsoRot:0.08, headRot:0.10, arShY:8, arRot:-0.24, arPx:-22, arPy:44, arSc:1.08, alShY:8, alRot:0.24, alPx:24, alPy:42, alSc:1.08 },
+    lower_gut:          { bodyY:10, torsoRot:-0.04, headRot:-0.05, arShY:6, arRot:-0.22, arPx:-20, arPy:34, arSc:1.06, alShY:6, alRot:0.22, alPx:22, alPy:34, alSc:1.06 },
+    liver_wince:        { bodyX:10, bodyY:6, torsoRot:-0.05, arShY:6, arRot:-0.14, arPx:-14, arPy:32, arSc:1.05, alShY:5, alRot:0.16, alPx:16, alPy:28, alSc:1.05 },
+    liver_agony:        { bodyX:-18, bodyY:56, torsoRot:-0.12, headRot:-0.14, arShY:8, arRot:-0.18, arPx:-14, arPy:46, arSc:1.08, alShY:8, alRot:0.30, alPx:28, alPy:44, alSc:1.08 },
+    spleen_crunch:      { bodyX:-12, bodyY:6, torsoRot:0.07, headRot:0.08, arShY:6, arRot:-0.22, arPx:-22, arPy:34, arSc:1.06, alShY:7, alRot:0.20, alPx:20, alPy:36, alSc:1.06 },
+    chin_whip:          { bodyY:-8, torsoRot:0.09, headRot:0.22, headDip:-12, arShY:4, arRot:-0.28, arPx:-30, arPy:22, arSc:0.95, alShY:4, alRot:0.28, alPx:30, alPy:22, alSc:0.95 },
+    nose_snap:          { bodyY:-5, torsoRot:-0.04, headRot:-0.09, headDip:-10, arShY:3, arRot:-0.22, arPx:-26, arPy:18, arSc:0.96, alShY:3, alRot:0.22, alPx:26, alPy:18, alSc:0.96 },
+    temple_left:        { bodyX:-34, bodyY:14, torsoRot:-0.12, headRot:-0.20, arShY:5, arRot:-0.26, arPx:-30, arPy:26, arSc:0.95, alShY:5, alRot:0.22, alPx:24, alPy:24, alSc:0.96 },
+    temple_right:       { bodyX:34,  bodyY:14, torsoRot:0.12,  headRot:0.20,  arShY:5, arRot:-0.20, arPx:-22, arPy:24, arSc:0.96, alShY:5, alRot:0.28, alPx:30, alPy:26, alSc:0.95 },
+    chest_jolt:         { bodyY:-12, torsoRot:-0.04, headRot:-0.08, headDip:-8, arShY:-4, arRot:-0.36, arPx:-38, arPy:10, arSc:0.94, alShY:-4, alRot:0.36, alPx:38, alPy:10, alSc:0.94 },
+    chest_wince_r:      { bodyX:12,  bodyY:4, torsoRot:-0.08, headRot:-0.05, arShY:4, arRot:0.16,  arPx:16,  arPy:22, arSc:0.96, alShY:3, alRot:-0.10, alPx:-12, alPy:16, alSc:0.96 },
+    chest_wince_l:      { bodyX:-12, bodyY:4, torsoRot:0.08,  headRot:0.05,  arShY:3, arRot:0.10,  arPx:12,  arPy:16, arSc:0.96, alShY:4, alRot:-0.16, alPx:-16, alPy:22, alSc:0.96 },
     guard_right:        { arShX:-4, arRot:-0.12, arPx:-14, arSc:0.94, torsoRot:0.03 },
     guard_left:         { alShX:4,  alRot:0.12,  alPx:14,  alSc:0.94, torsoRot:-0.03 },
-    uppercut_chin:      { bodyY:-24, torsoRot:0.12, headRot:0.22, headDip:-24, arShY:-4, arRot:-0.36, arPx:-38, arPy:20, arSc:0.94, alShY:-4, alRot:0.36, alPx:38, alPy:20, alSc:0.94 },
-    uppercut_solar:     { bodyY:-26, torsoRot:0.05, headRot:0.08, headDip:44, abCrunch:0.90, arShY:-2, arRot:-0.34, arPx:-36, arPy:-12, arSc:1.10, alShY:-2, alRot:0.34, alPx:36, alPy:-12, alSc:1.10 },
-    uppercut_gut:       { bodyY:-26, torsoRot:-0.06, headRot:-0.06, headDip:38, abCrunch:0.85, arShY:-2, arRot:-0.34, arPx:-36, arPy:-10, arSc:1.09, alShY:-2, alRot:0.34, alPx:36, alPy:-10, alSc:1.09 },
+    uppercut_chin:      { bodyY:-24, torsoRot:0.10, headRot:0.18, headDip:-16, arShY:-4, arRot:-0.36, arPx:-38, arPy:20, arSc:0.94, alShY:-4, alRot:0.36, alPx:38, alPy:20, alSc:0.94 },
+    uppercut_solar:     { bodyY:-26, torsoRot:0.05, headRot:0.06, arShY:-2, arRot:-0.34, arPx:-36, arPy:-12, arSc:1.06, alShY:-2, alRot:0.34, alPx:36, alPy:-12, alSc:1.06 },
+    uppercut_gut:       { bodyY:-26, torsoRot:-0.06, headRot:-0.05, arShY:-2, arRot:-0.34, arPx:-36, arPy:-10, arSc:1.06, alShY:-2, alRot:0.34, alPx:36, alPy:-10, alSc:1.06 },
     uppercut_guard_split:{ bodyY:-8, torsoRot:0.02, arShY:-6, arRot:-0.38, arPx:-40, arPy:-14, arSc:0.95, alShY:-6, alRot:0.38, alPx:40, alPy:-14, alSc:0.95 },
-    ko_down:            { bodyY:195, torsoRot:0.22, headRot:0.28, arRot:-0.36, arPx:-28, arPy:32, alRot:0.36, alPx:28, alPy:32 },
+    ko_down:            { bodyY:195, torsoRot:0.20, headRot:0.22, arRot:-0.36, arPx:-28, arPy:32, alRot:0.36, alPx:28, alPy:32 },
     telegraph_jab:      { bodyX:14, torsoRot:0.07, arRot:0.10, arPx:14, alShX:5, alRot:0.18, alPx:22, alPy:-14, alSc:1.05 },
     strike_jab:         { bodyX:-14, bodyY:8, torsoRot:-0.12, arRot:0.10, arPx:14, alShX:-6, alRot:-0.30, alPx:-42, alPy:-24, alSc:1.36 },
     telegraph_hook:     { bodyX:-28, bodyY:12, torsoRot:-0.16, headRot:-0.08, arShX:-6, arRot:-0.34, arPx:-36, arPy:8, arSc:1.08, alRot:-0.14, alPx:-16, alPy:-18 },
     strike_hook:        { bodyX:26,  bodyY:14, torsoRot:0.18,  arShX:6,  arRot:0.34,  arPx:44,  arPy:-10, arSc:1.36, alRot:0.12, alPx:16 },
-    telegraph_uppercut: { bodyY:38, abCrunch:-0.10, arShY:6, arRot:-0.26, arPx:-20, arPy:42, arSc:1.10, alRot:-0.16, alPx:-16, alPy:-20 },
+    telegraph_uppercut: { bodyY:38, arShY:6, arRot:-0.26, arPx:-20, arPy:42, arSc:1.10, alRot:-0.16, alPx:-16, alPy:-20 },
     strike_uppercut:    { bodyY:-14, torsoRot:0.14, arShY:-6, arRot:0.28, arPx:36, arPy:-34, arSc:1.38, alRot:0.14, alPx:16 },
   };
 
@@ -1091,7 +1035,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     chestAnimName: '', chestAnimTimer: 0, chestAnimDur: 0.42, chestAnimBlend: 0,
     chestR: 0, chestRV: 0, chestL: 0, chestLV: 0,
     shiver: 0, impactTint: 0, arTint: 0, alTint: 0,
-    dents: [], flushes: [],
+    dents: [], flushes: [], zoneDamage: {}, zoneHits: {},
     abC: 0, abR: 0, abL: 0, ribPitch: 0, pelTilt: 0,
     tAbC: 0, tAbR: 0, tAbL: 0, tRibPitch: 0, tPelTilt: 0,
     cHold: 0, pendingC: [],
@@ -1464,7 +1408,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       headAngleName: '', headAngleTimer: 0, headAngleDur: 0.45, headAngleBlend: 0,
       chestAnimName: '', chestAnimTimer: 0, chestAnimDur: 0.42, chestAnimBlend: 0,
       chestR: 0, chestRV: 0, chestL: 0, chestLV: 0,
-      shiver: 0, impactTint: 0, arTint: 0, alTint: 0, dents: [], flushes: [], abC:0, abR:0, abL:0, ribPitch:0, pelTilt:0, tAbC:0, tAbR:0, tAbL:0, tRibPitch:0, tPelTilt:0, cHold:0, pendingC:[], teleFlash: 0
+      shiver: 0, impactTint: 0, arTint: 0, alTint: 0, dents: [], flushes: [], zoneDamage: {}, zoneHits: {}, abC:0, abR:0, abL:0, ribPitch:0, pelTilt:0, tAbC:0, tAbR:0, tAbL:0, tRibPitch:0, tPelTilt:0, cHold:0, pendingC:[], teleFlash: 0
     });
     setPose('idle_balanced', 18);
     phys.reset();
@@ -1515,156 +1459,63 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
   }
 
   function deformBodyUV(u, v, p, breathExp, swayX, bobY, shivX, ignoreCamLift = false) {
+    // Plan 1A: 100% Zero-Warp Rigid Frame + Anti-Turtle Neck Lock!
+    // ZERO mesh stretching, ZERO ribDrop/uScale warping, ZERO downward head tucking into shoulders!
     let x = BODY_BASE_X + u * BODY_W;
     let y = BODY_BASE_Y + v * BODY_H;
     const cx = BODY_BASE_X + 0.50 * BODY_W;
-    const lumbarX = cx, lumbarY = BODY_BASE_Y + 0.78 * BODY_H;
-
-    // Option A Hybrid (Anti-Origami C2 Continuous Spine + Uniform Zero-Squash C-Bow Forward Arch)
+    const lumbarX = cx, lumbarY = BODY_BASE_Y + 0.80 * BODY_H;
     const ro = shadowRag.getOffsets();
-    const isAbBowZone = opp.abAnimZone && opp.abAnimZone !== 'sternum' && opp.abAnimZone !== 'chest_r' && opp.abAnimZone !== 'chest_l';
-    const animBow = isAbBowZone ? opp.abAnimBlend * (opp.abAnimFrame === 'f2' ? 1.0 : 0.42) : 0.0;
-    const bowAmt = Math.max(0, Math.min(1.15, Math.max(p.abCrunch || 0, animBow, Math.max(0, phys.ribDrop) / 48.0)));
-    const rawDrop = Math.max(phys.ribDrop * 0.48, ro.ribDropPx * 0.38, bowAmt * 28.0);
-    const ribDrop = Math.max(-8, Math.min(34, rawDrop)) * VIEW_ZOOM;
-    const ribRoll = Math.max(-0.24, Math.min(0.24, p.torsoRot * 0.55 + phys.ribRoll * 0.60 + ro.torsoRoll * 0.45));
-    const pelTilt = phys.pelTilt;
-    const ribEdgeV = costalArchV(u);
 
-    // Smooth C2 continuous blend weights (eliminates sharp horizontal origami crease lines!)
-    const wUpper  = 1.0 - smoothstep(ribEdgeV - 0.048, ribEdgeV + 0.056, v);
-    const wPelvis = smoothstep(V_PEL_TOP - 0.036, V_PEL_TOP + 0.044, v);
-    const wBelly  = Math.max(0, 1.0 - wUpper - wPelvis);
-
-    // Continuous spinal height fraction s (0 at pelvis anchor -> 1 at upper torso)
-    const sCurve = smoothstep(V_PEL_TOP + 0.02, ribEdgeV - 0.03, v);
-
-    // 1. Subtle posterior pelvic tilt (smoothly blended into lower abdomen)
-    const pelU = wPelvis * (1.0 - smoothstep(V_PEL_TOP, 0.96, v));
-    y -= pelTilt * 6.5 * VIEW_ZOOM * (pelU + wBelly * (1.0 - sCurve) * 0.5);
-
-    // 2. Strictly Uniform Zero-Squash C-Bow Forward Arch (X and Y scale IDENTICALLY -> zero flattening of chest or skull!)
-    const wHeadRigid = 1.0 - smoothstep(0.445, 0.505, v);
-    const wChestOnly = Math.max(0, wUpper - wHeadRigid);
-    const uScale = 1.0 + bowAmt * 0.115 * sCurve;
-    const ribCy = BODY_BASE_Y + 0.56 * BODY_H;
-    x = cx + (x - cx) * uScale;
-    y = ribCy + (y - ribCy) * uScale + ribDrop * sCurve + bowAmt * 18.0 * VIEW_ZOOM * wHeadRigid;
-
-    // 3. Breathing ribcage expansion (smoothly concentrated on thoracic zone, strictly below neck!)
-    if (v > 0.47 && v < ribEdgeV + 0.04) {
-      const bw = Math.sin(Math.max(0, Math.min(1, (v - 0.47) / Math.max(0.06, ribEdgeV + 0.04 - 0.47))) * Math.PI) * wChestOnly;
-      x = cx + (x - cx) * (1.0 + (breathExp - 0.5) * 0.030 * bw);
-      y -= breathExp * 4.2 * bw;
-      // 3b. Two-Layer Chest Soft-Over-Bone Elastic Rebound (shallow surface cushion compression + lateral rebound, never deep cave-in!)
-      if (Math.abs(opp.chestR) > 0.004) {
-        const dr = Math.hypot((u - 326/864) * 1.1, (v - 680/1152) * 1.5);
-        if (dr < 0.13) {
-          const cw = Math.cos((dr / 0.13) * Math.PI * 0.5);
-          const cw2 = cw * cw;
-          x += opp.chestR * 9.5 * VIEW_ZOOM * cw2;
-          y -= opp.chestR * 6.5 * VIEW_ZOOM * cw2;
-        }
-      }
-      if (Math.abs(opp.chestL) > 0.004) {
-        const dl = Math.hypot((u - 458/864) * 1.1, (v - 688/1152) * 1.5);
-        if (dl < 0.13) {
-          const cw = Math.cos((dl / 0.13) * Math.PI * 0.5);
-          const cw2 = cw * cw;
-          x -= opp.chestL * 9.5 * VIEW_ZOOM * cw2;
-          y -= opp.chestL * 6.5 * VIEW_ZOOM * cw2;
-        }
-      }
-    }
-
-    // 4. Volume-preserving soft-tissue abdomen (100% disabled while Whole-Abdomen Manga Swap is active!)
-    const mangaAbKeep = 1.0 - (opp.abAnimZone ? opp.abAnimBlend : 0.0);
-    if (wBelly > 0.005) {
-      const volBulge = Math.max(0, ribDrop / (42 * VIEW_ZOOM)) * 0.034 * wBelly * mangaAbKeep;
-      x = cx + (x - cx) * (1.0 + volBulge);
-      const [sdx, sdy] = phys.sampleDisp(u, v);
-      const innerMask = Math.sin(Math.max(0, Math.min(1, (u - 0.25) / 0.50)) * Math.PI);
-      x += sdx * VIEW_ZOOM * (0.18 + 0.46 * innerMask) * wBelly * mangaAbKeep;
-      y += sdy * VIEW_ZOOM * (0.18 + 0.44 * innerMask) * wBelly * mangaAbKeep;
-    }
-
-    // 5. Real 2-link spring-damper twintail hair physics (dampened when redrawn 3D-angle head has hand-drawn hair inertia!)
+    // 1. Subtle 2-link twintail hair-tip sway only (strictly outer hair ends, zero body/face warp!)
     const headSwapActive = opp.headAngleName ? opp.headAngleBlend : 0.0;
-    const hairKeep = 1.0 - headSwapActive * 0.78;
-    if (v < 0.48 && hairKeep > 0.05) {
-      const tipW = smoothstep(0.14, 0.46, v);
-      const rSide = 1.0 - smoothstep(0.12, 0.31, u);
-      const lSide = smoothstep(0.69, 0.88, u);
+    const hairKeep = 1.0 - headSwapActive * 0.85;
+    if (v < 0.46 && hairKeep > 0.05) {
+      const tipW = smoothstep(0.16, 0.44, v);
+      const rSide = 1.0 - smoothstep(0.10, 0.27, u);
+      const lSide = smoothstep(0.73, 0.90, u);
       if (rSide > 0.01) {
-        const angR = (phys.hairRAng1 + (phys.hairRAng2 - phys.hairRAng1) * tipW) * rSide * hairKeep;
-        const pivX = BODY_BASE_X + 0.32 * BODY_W, pivY = BODY_BASE_Y + 0.16 * BODY_H + ribDrop;
+        const angR = (phys.hairRAng1 + (phys.hairRAng2 - phys.hairRAng1) * tipW) * 0.65 * rSide * hairKeep;
+        const pivX = BODY_BASE_X + 0.32 * BODY_W, pivY = BODY_BASE_Y + 0.16 * BODY_H;
         const cH = Math.cos(angR), sH = Math.sin(angR);
         const dx = x - pivX, dy = y - pivY;
         x = pivX + dx * cH - dy * sH; y = pivY + dx * sH + dy * cH;
       } else if (lSide > 0.01) {
-        const angL = (phys.hairLAng1 + (phys.hairLAng2 - phys.hairLAng1) * tipW) * lSide * hairKeep;
-        const pivX = BODY_BASE_X + 0.68 * BODY_W, pivY = BODY_BASE_Y + 0.16 * BODY_H + ribDrop;
+        const angL = (phys.hairLAng1 + (phys.hairLAng2 - phys.hairLAng1) * tipW) * 0.65 * lSide * hairKeep;
+        const pivX = BODY_BASE_X + 0.68 * BODY_W, pivY = BODY_BASE_Y + 0.16 * BODY_H;
         const cH = Math.cos(angL), sH = Math.sin(angL);
         const dx = x - pivX, dy = y - pivY;
         x = pivX + dx * cH - dy * sH; y = pivY + dx * sH + dy * cH;
       }
     }
 
-    // 6. Rigid-Body Skull Rotation/Dip (transition strictly on neck v=0.445..0.505, NEVER crushing chin/jaw!)
-    // Keep translational forward-dip active (0.85x) even during 3D redrawn head swap so the head genuinely folds forward!
-    const headW = wHeadRigid;
-    if (headW > 0.001) {
-      const nx = BODY_BASE_X + 0.48 * BODY_W, ny = BODY_BASE_Y + 0.465 * BODY_H + ribDrop;
-      const procHeadRotKeep = 1.0 - headSwapActive * 0.82;
-      const procHeadDipKeep = 1.0 - headSwapActive * 0.15;
-      const hRot = Math.max(-0.24, Math.min(0.24, p.headRot * 0.45 + ro.headRotAdd * 0.55)) * procHeadRotKeep;
-      const hDip = Math.max(-22, Math.min(44, p.headDip * (1.0 - 0.42 * ro.gazeLock) + ro.headDipPx * 0.65)) * procHeadDipKeep;
-      const angH = hRot * headW, cH = Math.cos(angH), sH = Math.sin(angH);
+    // 2. Anti-Turtle Rigid Head Rotation ONLY (strictly zero downward sink into shoulders!)
+    const wHeadRigid = 1.0 - smoothstep(0.435, 0.475, v);
+    if (wHeadRigid > 0.001) {
+      const nx = BODY_BASE_X + 0.48 * BODY_W, ny = BODY_BASE_Y + 0.465 * BODY_H;
+      const procHeadRotKeep = 1.0 - headSwapActive * 0.85;
+      const hRot = Math.max(-0.20, Math.min(0.20, p.headRot * 0.55 + ro.headRotAdd * 0.35)) * procHeadRotKeep;
+      // Hard anti-turtle clamp: ONLY allow upward chin-snap (<= 0), NEVER sink head downward into collarbones!
+      const hLift = Math.max(-14, Math.min(0, p.headDip || 0)) * (1.0 - headSwapActive * 0.5);
+      const angH = hRot * wHeadRigid, cH = Math.cos(angH), sH = Math.sin(angH);
       const dx = x - nx, dy = y - ny;
       x = nx + dx * cH - dy * sH;
-      y = ny + dx * sH + dy * cH + hDip * headW;
+      y = ny + dx * sH + dy * cH + hLift * wHeadRigid;
     }
 
-    // 7. Continuous C2 spinal lateral roll (zero kink between ribcage & belly!)
-    const angRoll = ribRoll * sCurve;
-    if (Math.abs(angRoll) > 0.0005) {
-      const cR = Math.cos(angRoll), sR = Math.sin(angRoll);
+    // 3. Pure Rigid Whole-Body Rotation (uniform rigid angle across entire sprite -> zero mesh bend/stretch!)
+    const bodyRot = Math.max(-0.18, Math.min(0.18, p.torsoRot * 0.65 + ro.torsoRoll * 0.25));
+    if (Math.abs(bodyRot) > 0.0005) {
+      const cR = Math.cos(bodyRot), sR = Math.sin(bodyRot);
       const dx = x - lumbarX, dy = y - lumbarY;
       x = lumbarX + dx * cR - dy * sR;
       y = lumbarY + dx * sR + dy * cR;
     }
 
-    // 8. Soft volume-preserving plush flesh indentation (attenuated when manga abdomen swap is active)
-    const belowRibW = smoothstep(ribEdgeV - 0.025, ribEdgeV + 0.028, v) * (1.0 - smoothstep(V_PEL_TOP - 0.02, V_PEL_TOP + 0.035, v));
-    const innerW = Math.sin(Math.max(0, Math.min(1, (u - 0.25) / 0.50)) * Math.PI);
-    const zoneSoft = belowRibW * (0.15 + 0.85 * innerW) * mangaAbKeep;
-    const aspect = BODY_W / BODY_H;
-    for (let i = 0; i < opp.dents.length; i++) {
-      const d = opp.dents[i];
-      const env = dentEnv(d);
-      if (Math.abs(env) < 0.005) continue;
-      const du = (u - d.u) * aspect, dv = v - d.v;
-      const anisoDist = Math.hypot(du / 1.18, dv / 0.90);
-      const r = d.r, pxDepth = d.pxDepth * env * zoneSoft;
-      if (pxDepth > 0.01) {
-        if (anisoDist < r) {
-          const w = Math.pow(Math.cos((anisoDist / r) * Math.PI * 0.5), 1.6);
-          const rx = -(du / Math.max(anisoDist, 0.001)) * pxDepth * 0.16 * w;
-          const ry = -(dv / Math.max(anisoDist, 0.001)) * pxDepth * 0.16 * w;
-          x += d.dirX * pxDepth * 0.14 * w + rx;
-          y += d.dirY * pxDepth * 0.14 * w + ry;
-        } else if (anisoDist < r * 1.55) {
-          // Subtle outward volume-preserving flesh displacement around the fist rim!
-          const rimT = (anisoDist - r) / (r * 0.55);
-          const push = Math.sin(rimT * Math.PI) * pxDepth * 0.09;
-          x += (du / Math.max(anisoDist, 0.001)) * push;
-          y += (dv / Math.max(anisoDist, 0.001)) * push;
-        }
-      }
-    }
-
+    // 4. Pure Rigid Whole-Body Translation + Gentle Idle Breathing Bob
+    const idleBreathY = opp.isKO ? 0 : (breathExp - 0.5) * -3.5;
     x += p.bodyX + swayX + shivX;
-    y += p.bodyY + bobY + ro.bodyDropPx * 0.42 - (ignoreCamLift ? 0 : camLiftY);
+    y += p.bodyY + bobY + idleBreathY - (ignoreCamLift ? 0 : camLiftY);
     return [x, y];
   }
 
@@ -1742,10 +1593,26 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     const cMult = isCounter ? 1.45 : 1.0;
     const vMult = (opp.winded > 0 || opp.stagger > 0 || opp.dizzy > 0 || opp.guardBroken > 0) ? 1.25 : 1.0;
 
-    let hpDmg = basePow * z.hpMult * cMult * vMult;
-    let breathDmg = z.breath * (g.isHeavy ? 1.38 : 1.0) * cMult * syn.breath * activeGlove.pressureMult * fatPow;
-    let balDmg = z.balance * (g.isHeavy ? 1.38 : 1.0) * cMult * momentum;
-    let stunDmg = z.stun * (g.isHeavy ? 1.35 : 1.0) * cMult * syn.stun * activeGlove.speedMult * fatPow;
+    // Plan 2C: Persistent Localized Damage Accumulation (Stage 1: 15+, Stage 2: 40+, Stage 3: 75+)
+    let bruiseVuln = 1.0;
+    if (!z.isGuard) {
+      const prevD = opp.zoneDamage[hb.zone] || 0;
+      const addD = (g.punchType === 'jab' ? 14 : 25) * Math.min(1.45, momentum) * cMult * activeGlove.pressureMult;
+      const nextD = Math.min(100, prevD + addD);
+      opp.zoneDamage[hb.zone] = nextD;
+      opp.zoneHits[hb.zone] = (opp.zoneHits[hb.zone] || 0) + 1;
+      bruiseVuln = nextD >= 75 ? 1.30 : (nextD >= 40 ? 1.15 : 1.0);
+      if (prevD < 75 && nextD >= 75) {
+        spawnCallout(`${z.nameZh} 重度青紫瘀傷! (Lv.3 弱點暴露)`, gx, gy - 48, '#c084fc', true);
+      } else if (prevD < 40 && nextD >= 40) {
+        spawnCallout(`${z.nameZh} 瘀紅腫脹! (Lv.2)`, gx, gy - 44, '#ff7aa8', false);
+      }
+    }
+
+    let hpDmg = basePow * z.hpMult * cMult * vMult * bruiseVuln;
+    let breathDmg = z.breath * (g.isHeavy ? 1.38 : 1.0) * cMult * syn.breath * activeGlove.pressureMult * fatPow * bruiseVuln;
+    let balDmg = z.balance * (g.isHeavy ? 1.38 : 1.0) * cMult * momentum * bruiseVuln;
+    let stunDmg = z.stun * (g.isHeavy ? 1.35 : 1.0) * cMult * syn.stun * activeGlove.speedMult * fatPow * bruiseVuln;
     let guardDmg = z.guard * (g.isHeavy ? 1.6 : 1.0) * activeGlove.guardDmgMult * fatPow;
     let callout = fat > 0.65 ? ('(疲勞軟拳) ' + (syn.tag || z.callout)) : (syn.tag || z.callout);
 
@@ -2333,7 +2200,18 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       if (opp.faceHoldTimer > 0) opp.faceHoldTimer = Math.max(0, opp.faceHoldTimer - dt);
       if (opp.guardShiftTimer > 0) {
         opp.guardShiftTimer -= dt;
-        if (opp.guardShiftTimer <= 0 && opp.guardBroken <= 0) opp.currentGuardPose = 'idle_balanced';
+        if (opp.guardShiftTimer <= 0 && opp.guardBroken <= 0) {
+          let worstZ = '', worstD = 39;
+          if (aiMode !== 'free') {
+            for (const zk in opp.zoneDamage) {
+              if (opp.zoneDamage[zk] > worstD) { worstD = opp.zoneDamage[zk]; worstZ = zk; }
+            }
+          }
+          if (worstZ === 'LIVER_FLANK') opp.currentGuardPose = 'guard_liver';
+          else if (['UPPER_ABDOMEN','NAVEL_CENTER','STOMACH','CHEST_STERNUM','CHEST_SOFT_R','CHEST_SOFT_L'].includes(worstZ)) opp.currentGuardPose = 'guard_chest';
+          else if (['FACE_CENTER','CHIN','TEMPLE_LEFT','TEMPLE_RIGHT'].includes(worstZ)) opp.currentGuardPose = 'guard_high';
+          else opp.currentGuardPose = 'idle_balanced';
+        }
       }
       if (opp.state === 'IDLE') {
         setPose(opp.guardBroken > 0 ? 'guard_open' : opp.currentGuardPose, 10);
@@ -2716,6 +2594,22 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       gl.uniform4fv(gl.getUniformLocation(progBody, 'uFlushes'), fFlat);
       gl.uniform4f(gl.getUniformLocation(progBody, 'uFlushAges'), fAges[0], fAges[1], fAges[2], fAges[3]);
 
+      // Plan 2C: Upload top 8 most bruised body zones to organic multi-stage bruise shader
+      const bFlat = new Float32Array(32);
+      const bEntries = Object.entries(opp.zoneDamage)
+        .filter(([zk, val]) => val > 10 && ZONES[zk] && ZONES[zk].uv && !ZONES[zk].isGuard)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 8);
+      for (let i = 0; i < bEntries.length; i++) {
+        const [zk, val] = bEntries[i];
+        const z = ZONES[zk];
+        bFlat[i*4]     = z.uv[0];
+        bFlat[i*4 + 1] = z.uv[1];
+        bFlat[i*4 + 2] = Math.max(z.ur[0], z.ur[1]) * 1.18;
+        bFlat[i*4 + 3] = Math.min(1.0, val / 100.0);
+      }
+      gl.uniform4fv(gl.getUniformLocation(progBody, 'uBruises'), bFlat);
+
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, textures.body);
       gl.uniform1i(gl.getUniformLocation(progBody, 'uBaseTex'), 0);
       gl.activeTexture(gl.TEXTURE1);
@@ -2806,6 +2700,78 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     hud.beginPath(); hud.moveTo(410, 0); hud.lineTo(870, 0); hud.lineTo(1160, 720); hud.lineTo(120, 720); hud.closePath(); hud.fill();
 
     hoveredHB = queryHitbox(player.mouseX, player.mouseY);
+
+    // Plan 2C: Hand-Drawn Anime Battle-Damage Details (Scuff Hatching, Cold-Sweat Beads & Facial Lip/Tear Wear)
+    if (window._rigPts && !opp.isKO) {
+      const rp = window._rigPts;
+      const uvPt = (u, v) => deformBodyUV(u, v, rp.p, rp.breathExp, rp.swayX, rp.bobY, rp.shivX);
+      hud.save();
+      hud.lineCap = 'round';
+      for (const zk in opp.zoneDamage) {
+        const dmg = opp.zoneDamage[zk];
+        const z = ZONES[zk];
+        if (!z || !z.uv || z.isGuard || dmg < 38) continue;
+        const [px, py] = uvPt(z.uv[0], z.uv[1]);
+        const isStage3 = dmg >= 75;
+        const intensity = Math.min(1, (dmg - 35) / 65);
+        // Anime diagonal scuff hatching lines (subtle fighting-manga bruise texture!)
+        hud.strokeStyle = isStage3
+          ? `rgba(72, 26, 84, ${0.28 + intensity * 0.30})`
+          : `rgba(168, 42, 74, ${0.22 + intensity * 0.24})`;
+        hud.lineWidth = isStage3 ? 1.7 : 1.3;
+        const lines = isStage3 ? 5 : 3;
+        const spread = isStage3 ? 14 : 10;
+        for (let i = 0; i < lines; i++) {
+          const ox = (i - (lines - 1) * 0.5) * 4.8;
+          const oy = ((i % 2) - 0.5) * 4.5;
+          hud.beginPath();
+          hud.moveTo(px + ox - spread * 0.45, py + oy + spread * 0.35);
+          hud.lineTo(px + ox + spread * 0.45, py + oy - spread * 0.35);
+          hud.stroke();
+        }
+        // Glistening cold-sweat droplets on heavily bruised Stage 2-3 torso/face zones
+        if (dmg >= 52) {
+          const dropCount = isStage3 ? 3 : 2;
+          for (let d = 0; d < dropCount; d++) {
+            const ang = d * 2.15 + (z.uv[0] * 17.0);
+            const distR = 11 + d * 6.5;
+            const driftY = ((tNow * (14 + d * 4) + d * 7) % 14);
+            const sx = px + Math.cos(ang) * distR;
+            const sy = py + Math.sin(ang) * distR * 0.7 + driftY;
+            hud.fillStyle = `rgba(215, 240, 255, ${0.42 + intensity * 0.32})`;
+            hud.beginPath();
+            hud.ellipse(sx, sy, 1.7, 2.9, 0.08, 0, Math.PI * 2);
+            hud.fill();
+            hud.fillStyle = 'rgba(255, 255, 255, 0.85)';
+            hud.beginPath();
+            hud.arc(sx - 0.5, sy - 0.9, 0.7, 0, Math.PI * 2);
+            hud.fill();
+          }
+        }
+      }
+      // Facial Cumulative Wear: lip-corner blood trickle (CHIN / FACE_CENTER Stage 2+) & tear sheen
+      const faceDmg = Math.max(opp.zoneDamage.CHIN || 0, opp.zoneDamage.FACE_CENTER || 0, opp.zoneDamage.TEMPLE_LEFT || 0, opp.zoneDamage.TEMPLE_RIGHT || 0);
+      if (faceDmg >= 40 && !(opp.headAngleName && opp.headAngleBlend > 0.5)) {
+        const fInt = Math.min(1, (faceDmg - 38) / 62);
+        // Subtle anime lip-corner crimson trickle
+        const [lx, ly] = uvPt(422/864, 412/1152);
+        hud.strokeStyle = `rgba(175, 18, 42, ${0.45 + fInt * 0.40})`;
+        hud.lineWidth = 1.6 + fInt * 0.9;
+        hud.beginPath();
+        hud.moveTo(lx, ly);
+        hud.quadraticCurveTo(lx + 1.5, ly + 5 + fInt * 4, lx + 0.5, ly + 9 + fInt * 8);
+        hud.stroke();
+        // Glistening under-eye tear glint on heavy facial damage
+        if (faceDmg >= 55) {
+          const [elx, ely] = uvPt(372/864, 368/1152);
+          const [erx, ery] = uvPt(444/864, 368/1152);
+          hud.fillStyle = `rgba(225, 245, 255, ${0.55 + fInt * 0.30})`;
+          hud.beginPath(); hud.ellipse(elx, ely, 3.2, 1.5, 0.15, 0, Math.PI * 2); hud.fill();
+          hud.beginPath(); hud.ellipse(erx, ery, 3.2, 1.5, -0.15, 0, Math.PI * 2); hud.fill();
+        }
+      }
+      hud.restore();
+    }
 
     if (xrayDebug) {
       for (const hb of liveHitboxes) {
@@ -3300,10 +3266,18 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     if (opp.visionBlur > 0) tags.push('淚目視線模糊');
     if (opp.lucidity < 45) tags.push('神智恍惚');
     if (phys.coreTension < 0.25) tags.push('核心失守 (腹肌軟化)');
+    const topBruises = Object.entries(opp.zoneDamage)
+      .filter(([zk, val]) => val >= 15 && ZONES[zk] && !ZONES[zk].isGuard)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 2);
+    for (const [zk, val] of topBruises) {
+      const lv = val >= 75 ? 'Lv.3 青紫' : (val >= 40 ? 'Lv.2 瘀紅' : 'Lv.1 充血');
+      tags.push(`傷勢: ${ZONES[zk].nameZh} (${lv})`);
+    }
     if (tags.length > 0) {
       hud.fillStyle = '#ff8ca6'; hud.font = 'bold 14px sans-serif'; hud.textAlign = 'left';
       let ty = combo >= 2 ? 262 : 238;
-      for (const tg of tags.slice(0, 4)) {
+      for (const tg of tags.slice(0, 5)) {
         hud.fillText('• ' + tg, 24, ty);
         ty += 20;
       }
