@@ -72,6 +72,8 @@ var tear_glint: float = 0.0
 
 # Plan 2C: Persistent Localized Damage per ZoneId (0..100: Stage 1=15+, Stage 2=40+, Stage 3=75+)
 var zone_damage: Dictionary = {}
+# Persistent 4-Organ Internal Trauma System (0..100, reflected directly in idle baseline expression!)
+var organ_trauma: Dictionary = { "diaphragm": 0.0, "stomach": 0.0, "liver": 0.0, "spleen_core": 0.0 }
 
 var is_ko: bool = false
 
@@ -111,7 +113,51 @@ func reset() -> void:
 	cold_sweat = 0.0
 	tear_glint = 0.0
 	zone_damage.clear()
+	organ_trauma = { "diaphragm": 0.0, "stomach": 0.0, "liver": 0.0, "spleen_core": 0.0 }
 	is_ko = false
+
+func apply_organ_trauma(zone_id: int, power: float = 1.0, is_counter: bool = false) -> void:
+	var base := 18.5 * clampf(power, 0.5, 1.5) * (1.3 if is_counter else 1.0)
+	match zone_id:
+		BodyZone.ZoneId.UPPER_ABDOMEN:
+			organ_trauma["diaphragm"] = minf(100.0, float(organ_trauma["diaphragm"]) + base * 1.15)
+			organ_trauma["stomach"] = minf(100.0, float(organ_trauma["stomach"]) + base * 0.25)
+		BodyZone.ZoneId.NAVEL_CENTER:
+			organ_trauma["diaphragm"] = minf(100.0, float(organ_trauma["diaphragm"]) + base * 0.55)
+			organ_trauma["stomach"] = minf(100.0, float(organ_trauma["stomach"]) + base * 0.55)
+			organ_trauma["spleen_core"] = minf(100.0, float(organ_trauma["spleen_core"]) + base * 0.45)
+		BodyZone.ZoneId.STOMACH:
+			organ_trauma["stomach"] = minf(100.0, float(organ_trauma["stomach"]) + base * 1.22)
+			organ_trauma["diaphragm"] = minf(100.0, float(organ_trauma["diaphragm"]) + base * 0.24)
+		BodyZone.ZoneId.LIVER_FLANK:
+			organ_trauma["liver"] = minf(100.0, float(organ_trauma["liver"]) + base * 1.28)
+			organ_trauma["diaphragm"] = minf(100.0, float(organ_trauma["diaphragm"]) + base * 0.20)
+		BodyZone.ZoneId.SPLEEN_FLANK:
+			organ_trauma["spleen_core"] = minf(100.0, float(organ_trauma["spleen_core"]) + base * 1.12)
+			organ_trauma["stomach"] = minf(100.0, float(organ_trauma["stomach"]) + base * 0.25)
+		BodyZone.ZoneId.LOWER_ABDOMEN, BodyZone.ZoneId.OBLIQUE_LOW:
+			organ_trauma["spleen_core"] = minf(100.0, float(organ_trauma["spleen_core"]) + base * 0.96)
+			organ_trauma["liver"] = minf(100.0, float(organ_trauma["liver"]) + base * 0.18)
+		BodyZone.ZoneId.CHEST_STERNUM:
+			organ_trauma["diaphragm"] = minf(100.0, float(organ_trauma["diaphragm"]) + base * 0.52)
+
+func get_idle_organ_mood() -> int:
+	var best_key := ""
+	var best_val := 27.9
+	for k in organ_trauma.keys():
+		var v := float(organ_trauma[k])
+		if v > best_val:
+			best_val = v
+			best_key = k
+	if best_key == "":
+		return BishoujoFace.Mood.CONFIDENT
+	if best_key == "stomach":
+		return BishoujoFace.Mood.AB_GAG_HEAVE if best_val >= 65.0 else BishoujoFace.Mood.AB_NAUSEA
+	if best_key == "diaphragm":
+		return BishoujoFace.Mood.AB_WHEEZE_LOCK if best_val >= 65.0 else BishoujoFace.Mood.AB_GASP
+	if best_key == "liver":
+		return BishoujoFace.Mood.AB_SHOCK if best_val >= 65.0 else BishoujoFace.Mood.AB_GRIT
+	return BishoujoFace.Mood.AB_HOLLOW_GASP if best_val >= 65.0 else BishoujoFace.Mood.AB_GRIT
 
 func record_zone_damage(zone_id: int, amount: float) -> float:
 	var prev := float(zone_damage.get(zone_id, 0.0))

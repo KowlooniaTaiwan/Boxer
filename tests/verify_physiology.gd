@@ -304,6 +304,24 @@ func _process(_delta: float) -> bool:
 	_assert_true(not pl20._punch_active and pl20.stamina >= stam_before - 10.0, "Proposal A: Clicking empty background never throws a punch (stamina=%.1f)" % pl20.stamina)
 	_assert_true(pl20.defense_state == PlayerForeground.DefenseState.DODGE_LEFT, "Proposal B: Clicking left empty background triggers one-handed DODGE_LEFT")
 
+	# 21) Persistent 4-Organ Internal Trauma System & Idle Baseline Expression Reflection
+	phys.reset()
+	_assert_true(phys.get_idle_organ_mood() == BishoujoFace.Mood.CONFIDENT, "Healthy opponent shows CONFIDENT idle baseline mood")
+	phys.apply_organ_trauma(BodyZone.ZoneId.STOMACH, 1.2, false)
+	phys.apply_organ_trauma(BodyZone.ZoneId.STOMACH, 1.2, false)
+	_assert_true(float(phys.organ_trauma["stomach"]) >= 40.0 and phys.get_idle_organ_mood() == BishoujoFace.Mood.AB_NAUSEA, "Stomach organ trauma (%.1f) reflects AB_NAUSEA in idle face" % float(phys.organ_trauma["stomach"]))
+	phys.apply_organ_trauma(BodyZone.ZoneId.STOMACH, 1.2, true)
+	_assert_true(float(phys.organ_trauma["stomach"]) >= 65.0 and phys.get_idle_organ_mood() == BishoujoFace.Mood.AB_GAG_HEAVE, "Severe stomach trauma (%.1f) escalates idle face to AB_GAG_HEAVE" % float(phys.organ_trauma["stomach"]))
+
+	# 22) 3-Variant Anti-Repeat Expression Randomizer (consecutive combo hits NEVER freeze on same variant!)
+	rig.set_expression(BishoujoFace.Mood.AB_EXHALE_BURST, true)
+	var fv0 := rig.face_variant
+	rig.set_expression(BishoujoFace.Mood.AB_EXHALE_BURST, true)
+	var fv1 := rig.face_variant
+	rig.set_expression(BishoujoFace.Mood.AB_EXHALE_BURST, true)
+	var fv2 := rig.face_variant
+	_assert_true(fv1 != fv0 and fv2 != fv1, "3-Variant Expression Randomizer never repeats variant on consecutive combo hits (%d -> %d -> %d)" % [fv0, fv1, fv2])
+
 	if _failures == 0:
 		print("=== ALL VERIFICATION CHECKS PASSED ===")
 		quit(0)

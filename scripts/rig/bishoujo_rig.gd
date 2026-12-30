@@ -124,32 +124,48 @@ func set_pose(pose_name: String, blend_speed: float = 13.0) -> void:
 	target_pose = merged
 	pose_blend_speed = blend_speed
 
-func set_expression(expr: BishoujoFace.Mood) -> void:
+var _face_logical_key: String = ""
+var face_variant: int = 0
+
+func set_expression(expr: BishoujoFace.Mood, force_random: bool = true) -> void:
+	var logical := ""
 	match expr:
 		BishoujoFace.Mood.AB_GRIT:
-			_face_key = "ab_grit"; _target_face_blend = 1.0
+			logical = "ab_grit"
 		BishoujoFace.Mood.AB_EXHALE_BURST:
-			_face_key = "ab_exhale_burst"; _target_face_blend = 1.0
+			logical = "ab_exhale_burst"
 		BishoujoFace.Mood.AB_WHEEZE_LOCK:
-			_face_key = "ab_wheeze_lock"; _target_face_blend = 1.0
+			logical = "ab_wheeze_lock"
 		BishoujoFace.Mood.AB_HOLLOW_GASP:
-			_face_key = "ab_hollow_gasp"; _target_face_blend = 1.0
+			logical = "ab_hollow_gasp"
 		BishoujoFace.Mood.AB_GASP, BishoujoFace.Mood.WINDED:
-			_face_key = "ab_gasp"; _target_face_blend = 1.0
+			logical = "ab_gasp"
 		BishoujoFace.Mood.AB_GAG_HEAVE:
-			_face_key = "ab_gag_heave"; _target_face_blend = 1.0
+			logical = "ab_gag_heave"
 		BishoujoFace.Mood.AB_NAUSEA:
-			_face_key = "ab_nausea"; _target_face_blend = 1.0
+			logical = "ab_nausea"
 		BishoujoFace.Mood.AB_SHOCK, BishoujoFace.Mood.LIVER_AGONY:
-			_face_key = "ab_shock"; _target_face_blend = 1.0
+			logical = "ab_shock"
 		BishoujoFace.Mood.TEARY:
-			_face_key = "teary"; _target_face_blend = 1.0
+			logical = "teary"
 		BishoujoFace.Mood.GRIMACE:
-			_face_key = "ab_grit"; _target_face_blend = 1.0
+			logical = "ab_grit"
 		BishoujoFace.Mood.DIZZY, BishoujoFace.Mood.KO:
-			_face_key = "dizzy"; _target_face_blend = 1.0
+			logical = "dizzy"
 		_:
+			_face_logical_key = ""
 			_target_face_blend = 0.0
+			return
+
+	if force_random or _face_logical_key != logical:
+		var prev_v := face_variant
+		var next_v := randi() % 3
+		if _face_logical_key == logical and next_v == prev_v:
+			next_v = (prev_v + 1 + (randi() % 2)) % 3
+		face_variant = next_v
+	_face_logical_key = logical
+	_face_key = logical
+	_target_face_blend = 1.0
 
 func set_hitbox_debug(enabled: bool) -> void:
 	for hb in hitboxes:
