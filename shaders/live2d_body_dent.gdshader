@@ -120,8 +120,10 @@ void fragment() {
 	apply_dent_detail(dent2, dent_meta2, UV, uv, normal_off, dent_depth, fold_shade);
 	apply_dent_detail(dent3, dent_meta3, UV, uv, normal_off, dent_depth, fold_shade);
 
-	// Live 13x9 Soft-Body Heightfield Normal & Deep Z-Sink Pocket Lighting (clamped below real bony costal arch!)
-	float costal_v = clamp(0.665 + pow(abs(UV.x - 0.50) / 0.24, 1.35) * 0.092, 0.665, 0.765);
+	// Live 13x9 Soft-Body Heightfield Normal & Deep Z-Sink Pocket Lighting (clamped below 3/4 bony costal arch!)
+	float du_rib = UV.x - 0.425;
+	float hw_rib = du_rib < 0.0 ? 0.105 : 0.220;
+	float costal_v = clamp(0.668 + pow(min(abs(du_rib) / hw_rib, 1.15), 1.38) * 0.095, 0.668, 0.772);
 	float below_rib = smoothstep(costal_v - 0.008, costal_v + 0.012, UV.y);
 	if (phys_active > 0.5 && UV.x > 0.24 && UV.x < 0.76 && UV.y > 0.655 && UV.y < 0.875) {
 		vec2 puv = vec2((UV.x - 0.24) / 0.52, (UV.y - 0.655) / 0.22);

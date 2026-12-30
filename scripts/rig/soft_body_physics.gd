@@ -33,11 +33,20 @@ const COMP_ABS := 4      # Central rectus abdominis (DYNAMIC tension: hard when 
 const COMP_FLANK := 5    # Outer oblique waist (ONLY region allowing true C-shaped lateral waist indent!)
 const COMP_LOWER := 6    # Lower gut (plush pillow pressing into waistband)
 
+static func torso_midline_u(v: float) -> float:
+	# Sakura's orthodox 3/4 stance faces ~25 deg toward screen-left:
+	# Sternum/xiphoid midline is at u=0.425 (v=0.67), angling gently to navel u=0.445 (v=0.81).
+	return 0.425 + (v - 0.67) * 0.14
+
 static func costal_arch_v(u: float) -> float:
-	# Real anatomical inverted-V bony ribcage lower edge:
-	# High at center solar plexus (u=0.50 -> v=0.665), curving down to lower lateral ribs (v=0.765)!
-	var du := absf(u - 0.50)
-	return clampf(0.665 + pow(du / 0.24, 1.35) * 0.092, 0.665, 0.765)
+	# Real 3/4-perspective inverted-V bony ribcage lower edge matching sakura_body.png:
+	# Apex at solar plexus (u=0.425 -> v=0.668); screen-left (Sakura's right, foreshortened)
+	# curves down steeply over 0.105 UV, while screen-right (Sakura's left, camera-facing)
+	# sweeps wider over 0.220 UV.
+	var du := u - 0.425
+	var half_w := 0.105 if du < 0.0 else 0.220
+	var t := minf(absf(du) / half_w, 1.15)
+	return clampf(0.668 + pow(t, 1.38) * 0.095, 0.668, 0.772)
 
 static func is_ribcage_bone(u: float, v: float) -> bool:
 	return v <= costal_arch_v(u)
@@ -45,13 +54,14 @@ static func is_ribcage_bone(u: float, v: float) -> bool:
 static func classify_compartment(u: float, v: float) -> int:
 	if v <= costal_arch_v(u) or v >= 0.870:
 		return COMP_BONE
-	if u < 0.35 or u > 0.65:
+	var um := torso_midline_u(v)
+	if u < um - 0.085 or u > um + 0.185:
 		return COMP_FLANK
 	if v >= 0.815:
 		return COMP_LOWER
-	if u >= 0.43 and u <= 0.57:
+	if u >= um - 0.045 and u <= um + 0.065:
 		return COMP_SOLAR if v < 0.745 else COMP_ABS
-	if u > 0.57:
+	if u > um + 0.065:
 		return COMP_STOMACH
 	return COMP_LIVER
 

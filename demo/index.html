@@ -23,6 +23,9 @@
         <button id="btnXray" class="px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-[var(--foreground)] cursor-pointer transition">
           透視 Hitbox (H)
         </button>
+        <button id="btnSkeleton" class="px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-[var(--foreground)] cursor-pointer transition">
+          顯示骨架 (K)
+        </button>
         <button id="btnSound" class="px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-[var(--foreground)] cursor-pointer transition">
           音效：開
         </button>
@@ -53,12 +56,14 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
 
   let aiEnabled = false;
   let xrayDebug = false;
+  let skeletonDebug = false;
   let soundEnabled = true;
 
   const btnMode = document.getElementById('btnMode');
   const btnGlove = document.getElementById('btnGlove');
   const btnSize = document.getElementById('btnSize');
   const btnXray = document.getElementById('btnXray');
+  const btnSkeleton = document.getElementById('btnSkeleton');
   const btnSound = document.getElementById('btnSound');
   const btnReset = document.getElementById('btnReset');
 
@@ -106,6 +111,10 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
   btnXray.onclick = () => {
     xrayDebug = !xrayDebug;
     btnXray.textContent = xrayDebug ? '透視 Hitbox：開 (H)' : '透視 Hitbox (H)';
+  };
+  btnSkeleton.onclick = () => {
+    skeletonDebug = !skeletonDebug;
+    btnSkeleton.textContent = skeletonDebug ? '顯示骨架：開 (K)' : '顯示骨架 (K)';
   };
   btnSound.onclick = () => {
     soundEnabled = !soundEnabled;
@@ -293,8 +302,10 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
         }
       }
 
-      // Live 13x9 Soft-Body Heightfield Normal & Deep Z-Sink Pocket Lighting (clamped below real bony costal arch!)
-      float costalV = clamp(0.665 + pow(abs(vUv.x - 0.50) / 0.24, 1.35) * 0.092, 0.665, 0.765);
+      // Live 13x9 Soft-Body Heightfield Normal & Deep Z-Sink Pocket Lighting (clamped below 3/4 bony costal arch!)
+      float duRib = vUv.x - 0.425;
+      float hwRib = duRib < 0.0 ? 0.105 : 0.220;
+      float costalV = clamp(0.668 + pow(min(abs(duRib) / hwRib, 1.15), 1.38) * 0.095, 0.668, 0.772);
       float belowRib = smoothstep(costalV - 0.008, costalV + 0.012, vUv.y);
       if (uPhysActive > 0.5 && vUv.x > 0.24 && vUv.x < 0.76 && vUv.y > 0.655 && vUv.y < 0.875) {
         vec2 puv = vec2((vUv.x - 0.24) / 0.52, (vUv.y - 0.655) / 0.22);
@@ -520,17 +531,23 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, PHYS_NX, PHYS_NY, 0, gl.RGBA, gl.UNSIGNED_BYTE, physPixels);
 
+  function torsoMidU(v) {
+    return 0.425 + (v - 0.67) * 0.14;
+  }
   function costalArchV(u) {
-    const du = Math.abs(u - 0.50);
-    return Math.max(0.665, Math.min(0.765, 0.665 + Math.pow(du / 0.24, 1.35) * 0.092));
+    const du = u - 0.425;
+    const halfW = du < 0 ? 0.105 : 0.220;
+    const t = Math.min(Math.abs(du) / halfW, 1.15);
+    return Math.max(0.668, Math.min(0.772, 0.668 + Math.pow(t, 1.38) * 0.095));
   }
   const COMP_BONE = 0, COMP_SOLAR = 1, COMP_STOMACH = 2, COMP_LIVER = 3, COMP_ABS = 4, COMP_FLANK = 5, COMP_LOWER = 6;
   function classifyCompartment(u, v) {
     if (v <= costalArchV(u) || v >= 0.870) return COMP_BONE;
-    if (u < 0.35 || u > 0.65) return COMP_FLANK;
+    const um = torsoMidU(v);
+    if (u < um - 0.085 || u > um + 0.185) return COMP_FLANK;
     if (v >= 0.815) return COMP_LOWER;
-    if (u >= 0.43 && u <= 0.57) return v < 0.745 ? COMP_SOLAR : COMP_ABS;
-    return u > 0.57 ? COMP_STOMACH : COMP_LIVER;
+    if (u >= um - 0.045 && u <= um + 0.065) return v < 0.745 ? COMP_SOLAR : COMP_ABS;
+    return u > um + 0.065 ? COMP_STOMACH : COMP_LIVER;
   }
 
   const phys = {
@@ -1348,6 +1365,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
   window.addEventListener('keydown', e => {
     const k = e.key.toLowerCase();
     if (k === 'h') btnXray.click();
+    if (k === 'k') btnSkeleton.click();
     if (k === 'r') resetMatch();
     if (k === 'a' || k === 'arrowleft') { player.defState = 'DODGE_LEFT'; player.defTimer = 0.36; playPunch(0.12, 260, 140, 0.85, 0.1); }
     if (k === 'd' || k === 'arrowright') { player.defState = 'DODGE_RIGHT'; player.defTimer = 0.36; playPunch(0.12, 260, 140, 0.85, 0.1); }
@@ -1756,6 +1774,7 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
         0.20, 0.20, 0.40, 0.72, 0.44,
         p.torsoRot * 0.45 + p.alRot, p.alPx, p.alPy - gBob, p.alSc, opp.alTint, shX, shY
       );
+      window._rigPts = { shR, shL, gRPos, gLPos, p, breathExp, swayX, bobY, shivX };
 
       // Compute exact live anatomical hitboxes from deformed body UV & pinned glove centers!
       liveHitboxes = [];
@@ -1803,6 +1822,140 @@ const SPRITES_DATA = {"body": "data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAA
         hud.fillStyle = z.color + (hb === hoveredHB ? '66' : '2b'); hud.fill();
         hud.strokeStyle = z.color; hud.lineWidth = hb === hoveredHB ? 3 : 1.6; hud.stroke();
       }
+    }
+
+    // Live 3/4 Anatomical Skeleton, Rigid Ribcage, Spine, Pelvis & 13x9 Soft-Body Mesh Overlay (K)
+    if (skeletonDebug && window._rigPts) {
+      const rp = window._rigPts;
+      const uvPt = (u, v) => deformBodyUV(u, v, rp.p, rp.breathExp, rp.swayX, rp.bobY, rp.shivX);
+      hud.save();
+
+      // 1) Live 13x9 Soft-Body Compartment Mesh (below 3/4 costal arch)
+      const compColors = {
+        [COMP_SOLAR]:   '#ffe066',
+        [COMP_STOMACH]: '#5ce69a',
+        [COMP_LIVER]:   '#ff7a45',
+        [COMP_ABS]:     '#ff66cc',
+        [COMP_FLANK]:   '#5cd6ff',
+        [COMP_LOWER]:   '#b580ff',
+      };
+      const gridPts = [];
+      for (let iy = 0; iy < phys.NY; iy++) {
+        const pv = phys.V_MIN + (phys.V_MAX - phys.V_MIN) * (iy / (phys.NY - 1));
+        for (let ix = 0; ix < phys.NX; ix++) {
+          const pu = phys.U_MIN + (phys.U_MAX - phys.U_MIN) * (ix / (phys.NX - 1));
+          gridPts.push(uvPt(pu, pv));
+        }
+      }
+      hud.lineWidth = 1.0;
+      for (let iy = 0; iy < phys.NY; iy++) {
+        for (let ix = 0; ix < phys.NX; ix++) {
+          const i = iy * phys.NX + ix;
+          if (phys.pinned[i]) continue;
+          const pt = gridPts[i];
+          const cCol = compColors[phys.comp[i]] || '#ffffff';
+          hud.strokeStyle = cCol + '66';
+          if (ix + 1 < phys.NX && !phys.pinned[i + 1]) {
+            const p2 = gridPts[i + 1];
+            hud.beginPath(); hud.moveTo(pt[0], pt[1]); hud.lineTo(p2[0], p2[1]); hud.stroke();
+          }
+          if (iy + 1 < phys.NY && !phys.pinned[i + phys.NX]) {
+            const p2 = gridPts[i + phys.NX];
+            hud.beginPath(); hud.moveTo(pt[0], pt[1]); hud.lineTo(p2[0], p2[1]); hud.stroke();
+          }
+          const sink = Math.max(0, -phys.dz[i]);
+          hud.fillStyle = cCol;
+          hud.beginPath(); hud.arc(pt[0], pt[1], 2.2 + Math.min(4.5, sink * 2.6), 0, Math.PI * 2); hud.fill();
+        }
+      }
+
+      // 2) Posterior Spine (Cervical -> Thoracic -> Lumbar -> Sacrum, slightly behind midline in 3/4 view)
+      const spineUV = [[0.495,0.34],[0.505,0.42],[0.515,0.50],[0.512,0.58],[0.502,0.66],[0.492,0.73],[0.486,0.80],[0.484,0.86]];
+      hud.strokeStyle = 'rgba(255, 216, 102, 0.85)'; hud.lineWidth = 3.2; hud.setLineDash([6, 4]);
+      hud.beginPath();
+      spineUV.forEach((uv, idx) => { const pt = uvPt(uv[0], uv[1]); if (idx === 0) hud.moveTo(pt[0], pt[1]); else hud.lineTo(pt[0], pt[1]); });
+      hud.stroke(); hud.setLineDash([]);
+      spineUV.forEach(uv => {
+        const pt = uvPt(uv[0], uv[1]);
+        hud.fillStyle = '#ffd866'; hud.beginPath(); hud.arc(pt[0], pt[1], 3.8, 0, Math.PI * 2); hud.fill();
+      });
+
+      // 3) 3/4 Angled Bony Ribcage (Asymmetric foreshortened right vs camera-facing left + Sternum + Costal Arch!)
+      const sternumTop = uvPt(0.455, 0.485);
+      const sternumMid = uvPt(0.435, 0.580);
+      const sternumBot = uvPt(0.425, 0.668);
+      hud.strokeStyle = '#9cf0ff'; hud.lineWidth = 4.2;
+      hud.beginPath(); hud.moveTo(sternumTop[0], sternumTop[1]); hud.lineTo(sternumMid[0], sternumMid[1]); hud.lineTo(sternumBot[0], sternumBot[1]); hud.stroke();
+
+      // 5 perspective rib pairs curving asymmetrically around her 3/4 torso
+      const ribRows = [0.515, 0.555, 0.595, 0.635, 0.672];
+      hud.strokeStyle = 'rgba(130, 232, 255, 0.78)'; hud.lineWidth = 2.0;
+      ribRows.forEach((rv, rIdx) => {
+        const midU = 0.450 - rIdx * 0.006;
+        const leftEdgeU = 0.320 + rIdx * 0.003;   // Screen-left (Sakura's right, foreshortened)
+        const rightEdgeU = 0.638 - rIdx * 0.004;  // Screen-right (Sakura's left, camera-facing)
+        const pL = uvPt(leftEdgeU, rv + 0.028);
+        const pM = uvPt(midU, rv);
+        const pR = uvPt(rightEdgeU, rv + 0.036);
+        hud.beginPath();
+        hud.moveTo(pL[0], pL[1]);
+        hud.quadraticCurveTo(pM[0] - 14, pM[1] - 4, pM[0], pM[1]);
+        hud.quadraticCurveTo(pM[0] + 34, pM[1] - 4, pR[0], pR[1]);
+        hud.stroke();
+      });
+
+      // Glowing Inverted-V 3/4 Costal Arch Boundary (Rigid Bone vs Soft Abdomen!)
+      hud.strokeStyle = '#38f2ff'; hud.lineWidth = 3.4;
+      hud.beginPath();
+      for (let s = 0; s <= 24; s++) {
+        const u = 0.315 + (0.648 - 0.315) * (s / 24);
+        const v = costalArchV(u);
+        const pt = uvPt(u, v);
+        if (s === 0) hud.moveTo(pt[0], pt[1]); else hud.lineTo(pt[0], pt[1]);
+      }
+      hud.stroke();
+
+      // 4) Rigid Pelvis / Iliac Crest Ring (v ~ 0.855-0.885)
+      hud.strokeStyle = '#ffaa44'; hud.lineWidth = 3.0;
+      hud.beginPath();
+      const pelPts = [[0.335,0.850],[0.385,0.875],[0.455,0.882],[0.560,0.875],[0.675,0.848]];
+      pelPts.forEach((uv, idx) => { const pt = uvPt(uv[0], uv[1]); if (idx === 0) hud.moveTo(pt[0], pt[1]); else hud.lineTo(pt[0], pt[1]); });
+      hud.stroke();
+
+      // 5) Clavicles, Welded Shoulder Sockets & Arm Bones
+      hud.strokeStyle = '#7dff9b'; hud.lineWidth = 2.8;
+      hud.beginPath();
+      hud.moveTo(rp.shR[0], rp.shR[1]); hud.lineTo(sternumTop[0], sternumTop[1]); hud.lineTo(rp.shL[0], rp.shL[1]);
+      hud.stroke();
+      // Right & Left arm vectors (shoulder -> glove)
+      hud.strokeStyle = 'rgba(125, 255, 155, 0.72)'; hud.lineWidth = 2.4;
+      hud.beginPath(); hud.moveTo(rp.shR[0], rp.shR[1]); hud.lineTo(rp.gRPos[0], rp.gRPos[1]); hud.stroke();
+      hud.beginPath(); hud.moveTo(rp.shL[0], rp.shL[1]); hud.lineTo(rp.gLPos[0], rp.gLPos[1]); hud.stroke();
+      [rp.shR, rp.shL].forEach(sh => {
+        hud.fillStyle = '#7dff9b'; hud.beginPath(); hud.arc(sh[0], sh[1], 6, 0, Math.PI * 2); hud.fill();
+        hud.strokeStyle = '#0a1a12'; hud.lineWidth = 1.8; hud.stroke();
+      });
+
+      // Compact Skeleton Legend (bottom-left)
+      hud.fillStyle = 'rgba(10, 10, 22, 0.80)';
+      hud.fillRect(20, 560, 232, 138);
+      hud.strokeStyle = 'rgba(56, 242, 255, 0.55)'; hud.lineWidth = 1.5; hud.strokeRect(20, 560, 232, 138);
+      hud.font = 'bold 12px sans-serif'; hud.textAlign = 'left';
+      const leg = [
+        ['#38f2ff', '3/4 剛性肋骨 / 肋弓下緣 (不凹陷)'],
+        ['#ffd866', '脊椎 (頸→胸→腰→薦骨)'],
+        ['#ffaa44', '剛性骨盆環 (下腹後傾錨點)'],
+        ['#7dff9b', '鎖骨 / 焊接肩關節 / 雙臂骨'],
+        ['#ff7a45', '肝臟 (右肋下) / #5ce69a 胃部 (左上)'],
+        ['#ff66cc', '腹直肌 (動態張力) / #5cd6ff 側腹'],
+      ];
+      leg.forEach((item, idx) => {
+        hud.fillStyle = item[0];
+        hud.fillRect(30, 572 + idx * 20, 10, 10);
+        hud.fillStyle = '#eef6ff';
+        hud.fillText(item[1], 46, 581 + idx * 20);
+      });
+      hud.restore();
     }
 
     // Telegraph arcade glint star
