@@ -1788,7 +1788,116 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     return [Math.max(0.05, Math.min(0.95, u)), Math.max(0.05, Math.min(0.95, v))];
   }
 
+  // --- Full-Silhouette Hit Coverage: "touching her body ALWAYS lands on a zone" ---
+  // 1) Pixel-exact alpha masks of the body & arm sprites (lazily decoded once from the embedded WebP).
+  const alphaMasks = {};
+  const HIT_ALPHA_MIN = 40;
+  function getAlphaMask(key) {
+    if (alphaMasks[key]) return alphaMasks[key];
+    const m = imgMeta[key];
+    if (!m) return null;
+    try {
+      const c = document.createElement('canvas'); c.width = m.w; c.height = m.h;
+      const cx = c.getContext('2d', { willReadFrequently: true });
+      cx.drawImage(m.img, 0, 0);
+      const px = cx.getImageData(0, 0, m.w, m.h).data;
+      const a = new Uint8Array(m.w * m.h);
+      for (let i = 0; i < a.length; i++) a[i] = px[i * 4 + 3];
+      alphaMasks[key] = { w: m.w, h: m.h, a };
+    } catch (e) {
+      alphaMasks[key] = { w: 0, h: 0, a: null }; // fail-open: treat whole sprite rect as solid
+    }
+    return alphaMasks[key];
+  }
+  function maskAlpha(key, u, v) {
+    if (u < 0 || u >= 1 || v < 0 || v >= 1) return 0;
+    const m = getAlphaMask(key);
+    if (!m || !m.a) return 255;
+    return m.a[Math.floor(v * m.h) * m.w + Math.floor(u * m.w)];
+  }
+
+  // 2) Per-frame snapshots of the deformed arm meshes (exact triangles drawn on screen) + body affine frame.
+  let armHitMesh = { r: null, l: null };
+  let bodyHitFrame = null;
+  function snapshotArmMesh() {
+    const pos = new Float32Array(armDynPos);
+    let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+    for (let i = 0; i < pos.length; i += 2) {
+      if (pos[i] < minX) minX = pos[i]; if (pos[i] > maxX) maxX = pos[i];
+      if (pos[i + 1] < minY) minY = pos[i + 1]; if (pos[i + 1] > maxY) maxY = pos[i + 1];
+    }
+    return { pos, minX, maxX, minY, maxY };
+  }
+  function armMeshHit(mesh, texKey, gx, gy) {
+    if (!mesh || gx < mesh.minX || gx > mesh.maxX || gy < mesh.minY || gy > mesh.maxY) return false;
+    const P = mesh.pos, UV = armBaseUVs;
+    for (let y = 0; y < AGY; y++) {
+      for (let x = 0; x < AGX; x++) {
+        const i0 = y * (AGX + 1) + x, i1 = i0 + 1, i2 = i0 + (AGX + 1), i3 = i2 + 1;
+        const tris = [[i0, i1, i2], [i1, i3, i2]];
+        for (const t of tris) {
+          const ax = P[t[0]*2], ay = P[t[0]*2+1], bx = P[t[1]*2], by = P[t[1]*2+1], cx = P[t[2]*2], cy = P[t[2]*2+1];
+          const d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+          if (Math.abs(d) < 1e-6) continue;
+          const w1 = ((by - cy) * (gx - cx) + (cx - bx) * (gy - cy)) / d;
+          const w2 = ((cy - ay) * (gx - cx) + (ax - cx) * (gy - cy)) / d;
+          const w3 = 1 - w1 - w2;
+          if (w1 < 0 || w2 < 0 || w3 < 0) continue;
+          const u = w1 * UV[t[0]*2] + w2 * UV[t[1]*2] + w3 * UV[t[2]*2];
+          const v = w1 * UV[t[0]*2+1] + w2 * UV[t[1]*2+1] + w3 * UV[t[2]*2+1];
+          if (maskAlpha(texKey, u, v) > HIT_ALPHA_MIN) return true;
+        }
+      }
+    }
+    return false;
+  }
+  function screenToBodyUVExact(gx, gy) {
+    // Exact inverse of deformBodyUV's rigid rotate + translate frame (hair-tip sway ignored).
+    const f = bodyHitFrame;
+    if (!f) return null;
+    const det = f.ux * f.vy - f.vx * f.uy;
+    if (Math.abs(det) < 1e-6) return null;
+    const dx = gx - f.ox, dy = gy - f.oy;
+    return [(dx * f.vy - dy * f.vx) / det, 0.5 + (f.ux * dy - f.uy * dx) / det];
+  }
+
+  // 3) Anatomical fill map: every opaque body pixel outside the precise core ellipses is assigned a zone.
+  const HEAD_FILL  = ['FACE_CENTER', 'TEMPLE_RIGHT', 'TEMPLE_LEFT', 'CHIN'];
+  const UPPER_FILL = ['SHOULDER_RIGHT', 'SHOULDER_LEFT', 'CHIN', 'CHEST_STERNUM'];
+  const CHEST_FILL = ['CHEST_STERNUM', 'CHEST_SOFT_R', 'CHEST_SOFT_L', 'SHOULDER_RIGHT', 'SHOULDER_LEFT'];
+  function nearestZoneUV(u, v, keys) {
+    let best = keys[0], bestD = 1e9;
+    for (const k of keys) {
+      const z = ZONES[k];
+      const nx = (u - z.uv[0]) / z.ur[0], ny = (v - z.uv[1]) / z.ur[1];
+      const d = nx * nx + ny * ny;
+      if (d < bestD) { bestD = d; best = k; }
+    }
+    return best;
+  }
+  function fillBodyZone(u, v) {
+    if (v < 0.395) return nearestZoneUV(u, v, HEAD_FILL);                 // face / hair
+    if (v < 0.462) {                                                       // neck band
+      if (u >= 0.385 && u <= 0.575) return 'CHIN';                         // neck => chin
+      if (u < 0.29) return 'TEMPLE_RIGHT';                                 // twintail hair tips
+      if (u > 0.71) return 'TEMPLE_LEFT';
+      return nearestZoneUV(u, v, UPPER_FILL);
+    }
+    if (v < 0.668) return nearestZoneUV(u, v, CHEST_FILL);                 // chest / bra band
+    if (v >= 0.815) return 'LOWER_ABDOMEN';                                // belt & below => lower gut
+    // Abdomen grid (screen-left = her right side / liver)
+    if (u < 0.43)  return v < 0.795 ? 'LIVER_FLANK' : 'LOWER_ABDOMEN';
+    if (u < 0.545) return v < 0.72 ? 'UPPER_ABDOMEN' : (v < 0.785 ? 'NAVEL_CENTER' : 'LOWER_ABDOMEN');
+    if (u < 0.61)  return v < 0.775 ? 'STOMACH' : 'OBLIQUE_LOW';
+    return v < 0.78 ? 'SPLEEN_FLANK' : 'OBLIQUE_LOW';
+  }
+  function hbByZone(zone) {
+    for (const hb of liveHitboxes) if (hb.zone === zone) return hb;
+    return null;
+  }
+
   function queryHitbox(gx, gy) {
+    if (!liveHitboxes.length) return null;
     let best = null, bestPrio = -9999;
     for (const hb of liveHitboxes) {
       const nx = (gx - hb.x) / hb.rx, ny = (gy - hb.y) / hb.ry;
@@ -1796,17 +1905,17 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
         bestPrio = hb.priority; best = hb;
       }
     }
+    // Gloves & shoulder caps keep their dedicated zones.
+    if (best && ZONES[best.zone] && ZONES[best.zone].isGuard) return best;
+    // Arms are drawn in front of the body: any opaque arm pixel = guard block.
+    if (armMeshHit(armHitMesh.r, 'arm_r', gx, gy)) return hbByZone('GUARD_RIGHT');
+    if (armMeshHit(armHitMesh.l, 'arm_l', gx, gy)) return hbByZone('GUARD_LEFT');
     if (best) return best;
-    // Proposal C (Seamless Body Coverage): bridge tiny inter-zone seams inside Sakura's silhouette,
-    // while strictly returning null on empty arena background!
-    let near = null, bestD2 = 1.96;
-    for (const hb of liveHitboxes) {
-      if (ZONES[hb.zone] && ZONES[hb.zone].isGuard) continue;
-      const nx = (gx - hb.x) / hb.rx, ny = (gy - hb.y) / hb.ry;
-      const d2 = nx * nx + ny * ny;
-      if (d2 < bestD2) { bestD2 = d2; near = hb; }
-    }
-    return near;
+    // Seamless body coverage: any opaque body pixel maps onto the anatomical fill map;
+    // empty arena background still returns null.
+    const uv = screenToBodyUVExact(gx, gy);
+    if (!uv || maskAlpha('body', uv[0], uv[1]) <= HIT_ALPHA_MIN) return null;
+    return hbByZone(fillBodyZone(uv[0], uv[1]));
   }
 
   function applyPlayerPunch(gx, gy, isHeavy, gesture = null) {
@@ -1818,7 +1927,14 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
 
     if (hs.isFrozen()) { hs.buffer(gx, gy, isHeavy, gesture); return; }
     if (player.punchActive) return;
-    const g = gesture || { punchType: isHeavy ? 'uppercut' : 'jab', isHeavy, dirX: 0, dirY: -0.3, power: isHeavy ? 1.15 : 0.72, speed: isHeavy ? 1.0 : 1.25, useLeft: gx < 640 };
+    let g = gesture || { punchType: isHeavy ? 'uppercut' : 'jab', isHeavy, dirX: 0, dirY: -0.3, power: isHeavy ? 1.15 : 0.72, speed: isHeavy ? 1.0 : 1.25, useLeft: gx < 640 };
+    // Chin Lock: any strike aimed at the chin (or neck, which maps to chin) is ALWAYS a chin uppercut.
+    // Quick taps become a LIGHT uppercut (jab-level power); heavy inputs stay heavy.
+    if (hb.zone === 'CHIN' && g.punchType !== 'uppercut') {
+      const lightUp = g.punchType === 'jab';
+      g = { ...g, punchType: 'uppercut', isHeavy: lightUp ? false : g.isHeavy,
+            dirX: g.useLeft ? 0.14 : -0.14, dirY: -0.99, chinLock: true };
+    }
     const fat = playerFatigue();
     const minCost = g.isHeavy ? 6 : 3;
     if (player.stamina < minCost) {
@@ -1846,7 +1962,11 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     player.punchLodge = 0; player.punchLodgeMax = 0; player.punchLodgeUV = null;
 
     const z = ZONES[hb.zone];
-    const syn = computeSynergy(g.punchType, hb.zone);
+    const isLightUp = g.punchType === 'uppercut' && !g.isHeavy;
+    let syn = computeSynergy(g.punchType, hb.zone);
+    if (isLightUp && hb.zone === 'CHIN') {
+      syn = { ...syn, dmg: 1.12, stun: 1.30, tag: 'LIGHT UPPERCUT! 輕下勾拳挑下巴!' };
+    }
     const isCounter = (opp.state === 'TELEGRAPH' || opp.state === 'RECOVER' || opp.state === 'RETCHING') && !z.isGuard;
     const inhalingAtk = opp.state === 'TELEGRAPH' && opp.currentAttack === 'uppercut';
     const momentum = activeGlove.mass * activeGlove.speedMult * g.power * fatPow;
@@ -2091,14 +2211,17 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
         spawnCallout('COUNTER! ' + callout, gx, gy - 34, '#ffeb47', true);
       } else {
         playPunch(g.isHeavy ? 0.20 : 0.11, g.isHeavy ? 155 : 210, g.isHeavy ? 38 : 65, g.isHeavy ? 0.72 : 0.45, g.isHeavy ? 0.28 : 0.22);
-        const hsTier = hb.zone === 'LIVER_FLANK' ? (g.punchType === 'uppercut' ? 'uppercut' : 'liver_hit')
+        const hsTier = (g.chinLock && isLightUp) ? 'light'
+          : hb.zone === 'LIVER_FLANK' ? (g.punchType === 'uppercut' ? 'uppercut' : 'liver_hit')
           : (g.punchType === 'uppercut' ? 'uppercut' : (g.isHeavy ? (isBodyZ ? 'heavy_body' : 'heavy_head') : 'light'));
         hs.trigger(hsTier);
         shake = Math.max(shake, g.isHeavy ? 10 : 4.5);
         spawnSpark(gx, gy, z.color, g.isHeavy ? 1.15 : 0.85); spawnSweat(gx, gy, g.isHeavy ? 12 : 6);
         spawnCallout(callout, gx, gy - 26, z.color, g.isHeavy);
       }
-      opp.state = 'HITSTUN'; opp.stateTimer = g.punchType === 'uppercut' ? 0.82 : (g.punchType === 'jab' ? 0.32 : (g.isHeavy ? 0.68 : 0.46));
+      opp.state = 'HITSTUN';
+      opp.stateTimer = (g.chinLock && isLightUp) ? 0.46
+        : (g.punchType === 'uppercut' ? 0.82 : (g.punchType === 'jab' ? 0.32 : (g.isHeavy ? 0.68 : 0.46)));
       let reactPose = z.pose;
       if (isBodyZ) {
         if (g.punchType === 'jab') {
@@ -3057,6 +3180,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
         0.65, 0.44, 0.50, 0.25, 0.45,
         p.torsoRot * 0.45 + p.arRot, p.arPx, p.arPy + gBob, p.arSc, opp.arTint, shX, shY
       );
+      armHitMesh.r = snapshotArmMesh();
 
       // Render Shoulder-Pinned Lead Left Arm (100% welded to left deltoid socket!)
       const shL = deformBodyUV(0.66, 0.47, p, breathExp, swayX, bobY, shivX);
@@ -3066,7 +3190,14 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
         0.20, 0.20, 0.40, 0.72, 0.44,
         p.torsoRot * 0.45 + p.alRot, p.alPx, p.alPy - gBob, p.alSc, opp.alTint, shX, shY
       );
+      armHitMesh.l = snapshotArmMesh();
       window._rigPts = { shR, shL, gRPos, gLPos, p, breathExp, swayX, bobY, shivX };
+
+      // Body affine frame (sampled at v >= 0.5 so hair-tip sway never skews it) for silhouette hit tests.
+      const bfO = deformBodyUV(0, 0.5, p, breathExp, swayX, bobY, shivX);
+      const bfU = deformBodyUV(1, 0.5, p, breathExp, swayX, bobY, shivX);
+      const bfV = deformBodyUV(0, 1.0, p, breathExp, swayX, bobY, shivX);
+      bodyHitFrame = { ox: bfO[0], oy: bfO[1], ux: bfU[0] - bfO[0], uy: bfU[1] - bfO[1], vx: (bfV[0] - bfO[0]) * 2, vy: (bfV[1] - bfO[1]) * 2 };
 
       // Compute exact live anatomical hitboxes from deformed body UV & pinned glove centers!
       liveHitboxes = [];
@@ -3083,6 +3214,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       liveHitboxes.push({ zone: 'GUARD_LEFT',  x: gLPos[0], y: gLPos[1], rx: 72 * VIEW_ZOOM * cAlSc, ry: 62 * VIEW_ZOOM * cAlSc, priority: 100 });
     } else if (useKdArt) {
       liveHitboxes = [];
+      bodyHitFrame = null; armHitMesh.r = null; armHitMesh.l = null;
       camLiftY *= 0.88;
       if (camLiftY < 0.25) camLiftY = 0;
     }
@@ -3241,6 +3373,22 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     }
 
     if (xrayDebug) {
+      // Full coverage map: tint every screen cell by the zone queryHitbox() resolves to.
+      if (bodyHitFrame) {
+        const f = bodyHitFrame, STEP = 8;
+        const cxs = [f.ox - f.vx * 0.5, f.ox + f.ux - f.vx * 0.5, f.ox + f.vx * 0.5, f.ox + f.ux + f.vx * 0.5];
+        const cys = [f.oy - f.vy * 0.5, f.oy + f.uy - f.vy * 0.5, f.oy + f.vy * 0.5, f.oy + f.uy + f.vy * 0.5];
+        const x0 = Math.max(0, Math.min(...cxs) - 60), x1 = Math.min(W, Math.max(...cxs) + 60);
+        const y0 = Math.max(0, Math.min(...cys) - 60), y1 = Math.min(H, Math.max(...cys) + 60);
+        for (let sy = y0; sy < y1; sy += STEP) {
+          for (let sx = x0; sx < x1; sx += STEP) {
+            const qh = queryHitbox(sx + STEP * 0.5, sy + STEP * 0.5);
+            if (!qh) continue;
+            hud.fillStyle = (ZONES[qh.zone].isGuard ? '#59a6ff' : ZONES[qh.zone].color) + '38';
+            hud.fillRect(sx, sy, STEP, STEP);
+          }
+        }
+      }
       for (const hb of liveHitboxes) {
         const z = ZONES[hb.zone];
         hud.beginPath(); hud.ellipse(hb.x, hb.y, hb.rx, hb.ry, 0, 0, Math.PI * 2);
@@ -3657,11 +3805,13 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       const sdx = mx - sx, sdy = my - sy;
       const sdist = Math.hypot(sdx, sdy);
       const isHorizDrag = sdist >= 44 && Math.abs(sdx) > Math.abs(sdy) * 1.15;
+      const pressHB = queryHitbox(sx, sy);
+      const chinLockPrev = !!pressHB && pressHB.zone === 'CHIN';
       hud.save();
       if (isHorizDrag) {
         const gPrev = classifyGesture(sx, sy, mx, my, Math.max(0.08, player.leftHold));
-        const col = gPrev.punchType === 'hook_left' ? '#ff5277' : '#40d9ff';
-        const label = gPrev.punchType === 'hook_left' ? 'LEFT HOOK →' : 'RIGHT HOOK ←';
+        const col = chinLockPrev ? '#ff4073' : (gPrev.punchType === 'hook_left' ? '#ff5277' : '#40d9ff');
+        const label = chinLockPrev ? '下巴鎖定 → 下勾拳 ↑' : (gPrev.punchType === 'hook_left' ? 'LEFT HOOK →' : 'RIGHT HOOK ←');
         hud.strokeStyle = col; hud.lineWidth = gPrev.isHeavy ? 5 : 3; hud.lineCap = 'round';
         hud.globalAlpha = 0.85;
         hud.beginPath();
@@ -3694,7 +3844,8 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
           hud.stroke();
         }
         const powPct = Math.round((isUp ? (1.08 + chT * 0.57) : (0.72 + chT * 0.18)) * 100);
-        const lbl = isUp ? (chT > 0.85 ? `MAX 下勾拳 ↑ (${powPct}%)` : `下勾拳 UPPERCUT ↑ (${powPct}%)`) : `刺拳 JAB (${hold.toFixed(2)}s)`;
+        const lbl = isUp ? (chT > 0.85 ? `MAX 下勾拳 ↑ (${powPct}%)` : `下勾拳 UPPERCUT ↑ (${powPct}%)`)
+          : (chinLockPrev ? `輕下勾拳 ↑ 下巴鎖定 (${powPct}%)` : `刺拳 JAB (${hold.toFixed(2)}s)`);
         hud.font = 'bold 14px sans-serif'; hud.textAlign = 'right'; hud.fillStyle = ringCol;
         hud.fillText(lbl, W - 24, 152);
       }
