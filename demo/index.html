@@ -1047,6 +1047,8 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     tAbC: 0, tAbR: 0, tAbL: 0, tRibPitch: 0, tPelTilt: 0,
     cHold: 0, pendingC: [],
     teleFlash: 0, telePos: [640, 260], teleColor: '#ffe040',
+    // Anticipation system: focus decides whether she reads the incoming punch.
+    focus: 80, braceT: 0, slackT: 0, coreBrokenT: 0, lastAntic: '',
   };
 
   const player = {
@@ -1682,7 +1684,8 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       chestR: 0, chestRV: 0, chestL: 0, chestLV: 0,
       shiver: 0, impactTint: 0, arTint: 0, alTint: 0, dents: [], flushes: [], zoneDamage: {}, zoneHits: {},
       organs: { diaphragm: 0, stomach: 0, liver: 0, spleenCore: 0 },
-      abC:0, abR:0, abL:0, ribPitch:0, pelTilt:0, tAbC:0, tAbR:0, tAbL:0, tRibPitch:0, tPelTilt:0, cHold:0, pendingC:[], teleFlash: 0
+      abC:0, abR:0, abL:0, ribPitch:0, pelTilt:0, tAbC:0, tAbR:0, tAbL:0, tRibPitch:0, tPelTilt:0, cHold:0, pendingC:[], teleFlash: 0,
+      focus: 80, braceT: 0, slackT: 0, coreBrokenT: 0, lastAntic: ''
     });
     setPose('idle_balanced', 18);
     phys.reset();
@@ -1690,7 +1693,8 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     Object.assign(player, {
       hp: 100, stamina: 100, exhaustedTimer: 0, isKO: false, playerKDs: 0,
       defState: 'NEUTRAL', defTimer: 0, punchActive: false, punchLodge: 0, punchLodgeMax: 0, punchInFlesh: false, punchLodgeUV: null, punchFatigueSnap: 0,
-      realignActive: false, realignIsKD: false, realignProg: 0, realignCount: 0, hurtFlash: 0
+      realignActive: false, realignIsKD: false, realignProg: 0, realignCount: 0, hurtFlash: 0,
+      punchStartup: 0, punchStartupDur: 0, pendingHit: null
     });
     sparks = []; sweat = []; callouts = [];
     combo = 0; comboTimer = 0; hs.reset(); shake = 0; zoomPulse = 0; camLiftY = 0; overlayMsg = '';
@@ -1961,6 +1965,75 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     player.punchInFlesh = false;
     player.punchLodge = 0; player.punchLodgeMax = 0; player.punchLodgeUV = null;
 
+    // ① STARTUP: the glove travels to the locked target. She shows ONLY anticipation here (no hit reaction).
+    const [du0, dv0] = screenToBodyUV(gx, gy);
+    const antic = rollAnticipation(hb.zone, g);
+    player.punchStartupDur = punchStartupTime(g) / activeGlove.speedMult / fatSpd;
+    player.punchStartup = player.punchStartupDur;
+    player.pendingHit = { gx, gy, zone: hb.zone, g, fat, fatPow, du: du0, dv: dv0, antic };
+    beginAnticipation(antic, player.punchStartupDur);
+  }
+
+  // --- Anticipation (預判) System ---
+  // Startup times (1x world seconds) from hit_sequence_spec: jab 0.08 / light uppercut 0.09 / straight 0.11 / hook 0.14 / uppercut 0.15
+  function punchStartupTime(g) {
+    if (g.punchType === 'jab') return 0.08;
+    if (g.punchType === 'uppercut') return g.isHeavy ? 0.15 : 0.09;
+    if (g.punchType === 'straight') return 0.11;
+    return 0.14; // hooks
+  }
+  // How readable each punch is (fast jabs are hard to read, charged heavies are telegraphed).
+  const PUNCH_READABILITY = { jab: 0.55, straight: 0.85, hook_left: 0.75, hook_right: 0.75, uppercut: 0.80 };
+  function anticipationChance(g) {
+    const blind = opp.state === 'TELEGRAPH' || opp.state === 'STRIKE' || opp.state === 'RECOVER' || opp.state === 'RETCHING'
+      || opp.state === 'STUNNED' || opp.state === 'LIVER_AGONY' || opp.dizzy > 0 || opp.winded > 0 || opp.stagger > 0;
+    if (blind) return 0;
+    let read = PUNCH_READABILITY[g.punchType] || 0.7;
+    if (g.punchType === 'uppercut' && !g.isHeavy) read = 0.62;
+    read += (g.chargeT || 0) * 0.12;
+    return Math.max(0, Math.min(0.95, ((opp.focus / 100) - 0.15) / 0.75 * read));
+  }
+  function rollAnticipation(zone, g) {
+    const z = ZONES[zone];
+    if (!z || z.isGuard) return { kind: 'GUARD', reacted: false, p: 0 };
+    const p = anticipationChance(g);
+    return { kind: 'BODY', reacted: Math.random() < p, p };
+  }
+  function beginAnticipation(antic, startup) {
+    if (antic.kind === 'GUARD') return;
+    if (antic.reacted) {
+      // Reads it: grits teeth & clenches abs for the impact.
+      opp.braceT = startup + 0.40; opp.slackT = 0;
+      setFace('face_ab_grit', startup + 0.30, true);
+    } else {
+      // Too late: surprised / fearful eyes, belly completely slack.
+      // TODO(art): dedicated 'face_fear_surprise' — using face_ab_shock until drawn.
+      opp.slackT = startup + 0.25; opp.braceT = 0;
+      setFace('face_ab_shock', startup + 0.30, true);
+    }
+  }
+  // Damage multipliers per anticipation outcome.
+  const ANTIC_MULT = {
+    BRACED: { hp: 0.70, breath: 0.55, visceral: 0.45, stun: 0.75, balance: 0.80, dent: 0.55, focus: -6 },
+    BROKEN: { hp: 1.10, breath: 1.25, visceral: 1.25, stun: 1.10, balance: 1.10, dent: 1.15, focus: -30 },
+    OPEN:   { hp: 1.20, breath: 1.40, visceral: 1.55, stun: 1.25, balance: 1.20, dent: 1.30, focus: -18 },
+    NONE:   { hp: 1.00, breath: 1.00, visceral: 1.00, stun: 1.00, balance: 1.00, dent: 1.00, focus: 0 },
+  };
+  // Outcome is finalised at contact: a read punch can still smash through the clenched core.
+  function resolveAnticipation(antic, isCounter, punchForce) {
+    if (!antic || antic.kind === 'GUARD') return 'NONE';
+    if (isCounter || !antic.reacted) return 'OPEN';
+    const f = opp.focus / 100;
+    const braceCap = (0.9 + 1.1 * f) * (1 - (opp.wear || 0) * 0.35) * (0.6 + 0.4 * opp.lucidity / 100);
+    return punchForce > braceCap ? 'BROKEN' : 'BRACED';
+  }
+
+  // ② CONTACT: called on the exact frame the glove reaches the body. All hit reactions start here.
+  function resolvePunchContact(P) {
+    if (opp.isKO || opp.isDownCounting || opp.kdAnim) return; // she is already falling: the punch whiffs
+    const { gx, gy, g, fat, fatPow } = P;
+    const hb = { zone: P.zone };
+
     const z = ZONES[hb.zone];
     const isLightUp = g.punchType === 'uppercut' && !g.isHeavy;
     let syn = computeSynergy(g.punchType, hb.zone);
@@ -1970,6 +2043,17 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     const isCounter = (opp.state === 'TELEGRAPH' || opp.state === 'RECOVER' || opp.state === 'RETCHING') && !z.isGuard;
     const inhalingAtk = opp.state === 'TELEGRAPH' && opp.currentAttack === 'uppercut';
     const momentum = activeGlove.mass * activeGlove.speedMult * g.power * fatPow;
+    const anticOutcome = resolveAnticipation(P.antic, isCounter, momentum * (g.isHeavy ? 1.4 : 1.0));
+    const aM = { ...ANTIC_MULT[anticOutcome] };
+    if (anticOutcome === 'OPEN' && isCounter) aM.hp = 1.0; // counter bonus already applies
+    opp.lastAntic = anticOutcome;
+    if (anticOutcome !== 'NONE') {
+      opp.focus = Math.max(0, opp.focus + aM.focus);
+      if (anticOutcome === 'BROKEN') { opp.coreBrokenT = 1.2; opp.braceT = 0; }
+      else if (anticOutcome === 'OPEN') { opp.slackT = Math.max(opp.slackT, 0.35); opp.braceT = 0; }
+      else { opp.braceT = Math.max(opp.braceT, 0.35); }
+    }
+    syn = { ...syn, visceral: syn.visceral * aM.visceral };
     const basePow = (g.isHeavy ? 11.5 : 6.5) * momentum * syn.dmg;
     const cMult = isCounter ? 1.45 : 1.0;
     const vMult = (opp.winded > 0 || opp.stagger > 0 || opp.dizzy > 0 || opp.guardBroken > 0 || opp.retchTimer > 0) ? 1.25 : 1.0;
@@ -1982,7 +2066,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       const nextD = Math.min(100, prevD + addD);
       opp.zoneDamage[hb.zone] = nextD;
       opp.zoneHits[hb.zone] = (opp.zoneHits[hb.zone] || 0) + 1;
-      applyOrganTrauma(hb.zone, g.power * activeGlove.pressureMult, isCounter, g.punchType);
+      applyOrganTrauma(hb.zone, g.power * activeGlove.pressureMult * aM.visceral, isCounter, g.punchType);
       // 4 Physiological Retching ("想吐") Trigger Conditions:
       const isAbHit = ['UPPER_ABDOMEN','NAVEL_CENTER','STOMACH','LOWER_ABDOMEN','LIVER_FLANK','SPLEEN_FLANK','OBLIQUE_LOW'].includes(hb.zone);
       if (isAbHit) {
@@ -2013,12 +2097,16 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       }
     }
 
-    let hpDmg = basePow * z.hpMult * cMult * vMult * bruiseVuln;
-    let breathDmg = z.breath * (g.isHeavy ? 1.38 : 1.0) * cMult * syn.breath * activeGlove.pressureMult * fatPow * bruiseVuln;
-    let balDmg = z.balance * (g.isHeavy ? 1.38 : 1.0) * cMult * momentum * bruiseVuln;
-    let stunDmg = z.stun * (g.isHeavy ? 1.35 : 1.0) * cMult * syn.stun * activeGlove.speedMult * fatPow * bruiseVuln;
+    let hpDmg = basePow * z.hpMult * cMult * vMult * bruiseVuln * aM.hp;
+    let breathDmg = z.breath * (g.isHeavy ? 1.38 : 1.0) * cMult * syn.breath * activeGlove.pressureMult * fatPow * bruiseVuln * aM.breath;
+    let balDmg = z.balance * (g.isHeavy ? 1.38 : 1.0) * cMult * momentum * bruiseVuln * aM.balance;
+    let stunDmg = z.stun * (g.isHeavy ? 1.35 : 1.0) * cMult * syn.stun * activeGlove.speedMult * fatPow * bruiseVuln * aM.stun;
     let guardDmg = z.guard * (g.isHeavy ? 1.6 : 1.0) * activeGlove.guardDmgMult * fatPow;
     let callout = fat > 0.65 ? ('(疲勞軟拳) ' + (syn.tag || z.callout)) : (syn.tag || z.callout);
+    const isHeadZ = hb.zone === 'CHIN' || hb.zone === 'FACE_CENTER' || hb.zone === 'TEMPLE_LEFT' || hb.zone === 'TEMPLE_RIGHT';
+    if (anticOutcome === 'BRACED') callout = (isHeadZ ? '預判收下巴硬接! ' : '預判收緊腹肌硬接! ') + callout;
+    else if (anticOutcome === 'BROKEN') callout = (isHeadZ ? '硬接失敗被打穿! ' : '腹肌防禦被打穿!! ') + callout;
+    else if (anticOutcome === 'OPEN' && !isCounter) callout = (isHeadZ ? '毫無防備! ' : '毫無防備直擊內臟!! ') + callout;
 
     if (!z.isGuard) opp.fastPain = Math.min(1, opp.fastPain + (g.isHeavy ? 0.72 : 0.42) * activeGlove.pressureMult * fatPow);
 
@@ -2076,7 +2164,7 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
 
     // Apply pixel-exact soft-body dent directly onto Sakura's anime texture mesh!
     if (!z.isGuard) {
-      const [du, dv] = screenToBodyUV(gx, gy);
+      const du = P.du, dv = P.dv; // body UV locked at release
       const isFlank = hb.zone === 'LIVER_FLANK' || hb.zone === 'SPLEEN_FLANK' || hb.zone === 'OBLIQUE_LOW';
       const isAb = hb.zone === 'UPPER_ABDOMEN' || hb.zone === 'NAVEL_CENTER' || hb.zone === 'STOMACH' || hb.zone === 'LOWER_ABDOMEN' || isFlank;
       const isChest = hb.zone === 'CHEST_STERNUM' || hb.zone === 'CHEST_SOFT_R' || hb.zone === 'CHEST_SOFT_L';
@@ -2123,8 +2211,8 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       opp.dents.push({
         u: du, v: dv,
         r: (g.isHeavy ? 0.175 : 0.128) * (isAb ? 1.15 : 0.78) * activeGlove.footMult,
-        strength: (g.isHeavy ? 1.45 : 0.98) * (isAb ? 1.15 : 0.72) * activeGlove.pressureMult * Math.min(1.3, g.power) * fatPow,
-        pxDepth: (g.isHeavy ? 44.0 : 26.0) * softAll * activeGlove.pressureMult * fatPow,
+        strength: (g.isHeavy ? 1.45 : 0.98) * (isAb ? 1.15 : 0.72) * activeGlove.pressureMult * Math.min(1.3, g.power) * fatPow * aM.dent,
+        pxDepth: (g.isHeavy ? 44.0 : 26.0) * softAll * activeGlove.pressureMult * fatPow * aM.dent,
         dirX, dirY, isAb: isAb ? 1 : 0, time: 0, dur: g.isHeavy ? 0.86 : 0.56
       });
       if (opp.dents.length > 4) opp.dents.shift();
@@ -2316,6 +2404,15 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
         setFace('face_dizzy', fHold + 0.4, true);
       } else {
         setFace('face_ab_gasp', fHold, true);
+      }
+      // Anticipation outcome face beats (body hits):
+      if (isBodyZ && anticOutcome === 'BRACED') {
+        setFace('face_ab_grit', fHold * 0.8, true);
+        opp.exhaleBeatTimer = 0.30; opp.exhaleNextFace = 'face_ab_gasp';
+      } else if (isBodyZ && anticOutcome === 'BROKEN') {
+        const routed = opp.faceLogicalName;
+        setFace('face_ab_shock', 0.24, true);
+        opp.exhaleBeatTimer = 0.22; opp.exhaleNextFace = routed && routed !== 'face_ab_shock' ? routed : 'face_ab_exhale_burst';
       }
 
       if (aiMode !== 'free') {
@@ -2702,7 +2799,19 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
       // Live dynamic core tension: braced athlete abs vs compromised/worn soft belly!
       const compromised = opp.winded > 0 || opp.diaphragmSpasm > 0 || opp.stagger > 0 || opp.nausea > 0 || opp.dizzy > 0 || org.spleenCore >= 65;
       const inhaling = Math.sin(opp.breathPhase) > 0.35 || opp.state === 'TELEGRAPH' || opp.state === 'RECOVER';
-      phys.coreTension = compromised ? 0.08 : (inhaling ? 0.20 : Math.max(0.10, Math.min(0.92, 0.86 * (1 - wear * 0.42 - (org.spleenCore / 100) * 0.38) * (opp.lucidity / 100) * (1 - opp.visceralPain * 0.75))));
+      let coreT = compromised ? 0.08 : (inhaling ? 0.20 : Math.max(0.10, Math.min(0.92, 0.86 * (1 - wear * 0.42 - (org.spleenCore / 100) * 0.38) * (opp.lucidity / 100) * (1 - opp.visceralPain * 0.75))));
+      // Anticipation overrides: clenched (read the punch) / smashed-through / caught completely slack.
+      if (opp.braceT > 0) opp.braceT = Math.max(0, opp.braceT - dt);
+      if (opp.slackT > 0) opp.slackT = Math.max(0, opp.slackT - dt);
+      if (opp.coreBrokenT > 0) opp.coreBrokenT = Math.max(0, opp.coreBrokenT - dt);
+      if (opp.coreBrokenT > 0) coreT = 0.06;
+      else if (opp.braceT > 0) coreT = Math.max(coreT, 0.95);
+      else if (opp.slackT > 0) coreT = Math.min(coreT, 0.05);
+      phys.coreTension = coreT;
+      // Focus (集中力): recovers toward a cap limited by lucidity, concussion and breath.
+      const focusCap = Math.max(0, Math.min(100, opp.lucidity * (1 - opp.stun / 160) * (0.55 + 0.45 * opp.breath / 100)));
+      if (opp.focus > focusCap) opp.focus = Math.max(focusCap, opp.focus - 40 * dt);
+      else opp.focus = Math.min(focusCap, opp.focus + (opp.state === 'IDLE' ? 14 : 5) * dt);
       phys.diaphragmSpasm = Math.min(1, opp.diaphragmSpasm);
       phys.nauseaSpasm = Math.min(1, opp.nausea * 0.5);
 
@@ -2904,7 +3013,19 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     if (player.defTimer > 0) { player.defTimer -= dt; if (player.defTimer <= 0 && player.defState !== 'BLOCK') player.defState = 'NEUTRAL'; }
     if (player.punchActive) {
       const penP = hs.penetrationProgress();
-      if (penP >= 0) {
+      if (player.punchStartup > 0) {
+        // ① Startup: glove travels to the body surface (0 -> 0.21). Her anticipation (brace / slack) plays out here.
+        player.punchStartup = Math.max(0, player.punchStartup - dt);
+        const st = 1 - player.punchStartup / Math.max(0.001, player.punchStartupDur);
+        player.punchProg = 0.21 * (1 - Math.pow(1 - st, 2));
+        if (player.punchStartup <= 0) {
+          // ② Contact: zone was locked at release; damage / outcome resolve now.
+          const P = player.pendingHit; player.pendingHit = null;
+          player.punchProg = 0.21;
+          if (P) resolvePunchContact(P);
+          else { player.punchActive = false; player.punchProg = 0; }
+        }
+      } else if (penP >= 0) {
         // Option B Smooth Slow-Mo: glove advances smoothly from surface contact (0.21) -> deepest 1/2-body sink (0.38)!
         const ease = 1 - Math.pow(1 - penP, 3);
         player.punchProg = 0.21 + ease * 0.17;
@@ -3898,14 +4019,20 @@ const SPRITES_DATA = {"body":"data:image/webp;base64,UklGRigMAQBXRUJQVlA4WAoAAAA
     drawGauge(24, 176, 330, '戰鬥意志 (抗垂頭)', shadowRag.willpower, roHud.gazeLock > 0.38 ? '#ffbe3b' : '#ff5277');
     const gazeTag = roHud.gazeLock > 0.65 ? '眼神鎖定 · 咬牙抗衡' : (roHud.gazeLock > 0.25 ? '意志動搖 · 強撐凝視' : '意識失守 · 垂頭');
     hud.fillStyle = roHud.gazeLock > 0.38 ? '#ffd866' : '#ff7a8a'; hud.font = 'bold 12px monospace'; hud.textAlign = 'left';
-    hud.fillText(`影子Ragdoll｜腰折:${(roHud.torsoPitch * 57.3).toFixed(1)}° ｜${gazeTag}`, 24, 208);
+    // 集中力 (預判): decides whether she can read the incoming punch and brace her core
+    drawGauge(24, 198, 330, '集中力 (預判)', opp.focus, opp.focus >= 55 ? '#4be3c8' : (opp.focus >= 25 ? '#3a9e8c' : '#5b6b75'));
+    hud.fillStyle = roHud.gazeLock > 0.38 ? '#ffd866' : '#ff7a8a'; hud.font = 'bold 12px monospace'; hud.textAlign = 'left';
+    hud.fillText(`影子Ragdoll｜腰折:${(roHud.torsoPitch * 57.3).toFixed(1)}° ｜${gazeTag}`, 24, 230);
 
     // Left-side Combo & Status Tags (completely clear of Sakura's head and torso!)
     if (combo >= 2) {
       hud.fillStyle = '#ffcc40'; hud.font = 'bold 18px sans-serif'; hud.textAlign = 'left';
-      hud.fillText(`${combo} HIT COMBO!`, 24, 238);
+      hud.fillText(`${combo} HIT COMBO!`, 24, 260);
     }
     const tags = [];
+    if (opp.braceT > 0) tags.push('預判! 收緊腹肌');
+    else if (opp.coreBrokenT > 0) tags.push('腹肌防禦被打穿');
+    else if (opp.slackT > 0) tags.push('預判不及 · 腹部全鬆');
     if (opp.liverPending) tags.push('肝臟延遲痛倒數中...');
     if (opp.stomachPending) tags.push('胃部絞痛湧上中...');
     if (opp.diaphragmSpasm > 0) tags.push('橫膈膜痙攣鎖死');
