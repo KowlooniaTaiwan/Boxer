@@ -96,6 +96,9 @@ def build():
     with open(TEMPLATE_PATH, "r", encoding="utf-8") as f:
         tpl = f.read()
 
+    with open("scripts/tools/size_inspector.js", encoding="utf-8") as f:
+        tpl = tpl.replace("__SIZE_INSPECTOR_JS__", f.read())
+
     out_html = (
         tpl.replace("__SPRITES_DATA_JSON__", json.dumps(sprites, separators=(",", ":")))
            .replace("__RIG_META_JSON__", json.dumps(rig_meta, separators=(",", ":")))

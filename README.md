@@ -7,6 +7,19 @@
 
 兩個版本都使用 `demo/index.html`。若要共用功能，請移植需要的程式碼，在各自的分支重建 HTML，避免直接合併另一個版本的輸出檔。
 
+### 合併後的功能檢查
+
+現行版的遊戲邏輯在 `scripts/tools/demo_live2d_template.html`。整合了 `a43dd36` 的輪廓判定與下巴鎖定、`ffbb2a1` 的預判機制，以及 `ee1ab25` 的八部位損傷。原先的 WebGL 分層表情、變形網格及骨架另存於 `demo/classic.html`，可從「舊版 Live2D」進入。切換版本會開新對局，發佈時請一併提供兩個 HTML。
+
+重建後從專案根目錄執行以下檢查。
+
+```sh
+node tests/verify_combat.cjs
+node tests/verify_framing.cjs
+```
+
+手動回歸可開啟 `demo/index.html?camera=fixed&practice=free`。按 H 檢查角色輪廓，輕點頸部應觸發輕下勾拳，點擊透明空隙應閃避。下腹命中時左下角圖示應在肚臍與腰帶間亮起。按 1 至 6 可檢查倒地與起身時的透明邊緣。若替換原畫或改變分格，請同步核對 `prepareFighterEdges` 中各格的取樣座標。
+
 ## Godot 4 原型
 
 以 *Punch-Out!!* 街機戲劇感為藍本，結合**滑鼠精準點擊身體部位**與**細膩生理反應模擬**的 2D 美少女拳擊遊戲原型。

@@ -15,6 +15,7 @@
       max-height: calc(100vh - 66px);
       margin: 0 auto;
     }
+    #bodyScale,#bones,#guardAlpha {padding:2px 6px;background:#131b2c;border:1px solid #334155;border-radius:6px;cursor:pointer}
     .badge-unified {
       background: linear-gradient(135deg, rgba(244,63,94,0.28), rgba(168,85,247,0.24));
       border-color: rgba(251,113,133,0.65);
@@ -29,18 +30,24 @@
     <div class="flex flex-wrap items-center justify-between gap-1.5 pb-1 border-b border-slate-800/90 text-[11px] shrink-0">
       <div class="flex items-center gap-1 flex-wrap">
         <span class="badge-unified px-2.5 py-0.5 rounded-md border font-bold tracking-wide">
-          30fps 純 2D 手繪原畫 × A回復 / B慢動作捂腹倒地 / C硬直連段
+          BOXER
         </span>
         <button id="btnPacing" class="px-2.5 py-0.5 rounded-md border border-amber-500/60 bg-amber-950/40 hover:bg-amber-900/50 text-amber-200 font-bold cursor-pointer transition">
           節奏：標準慢動作 (P)
         </button>
         <span class="text-slate-700 mx-0.5">|</span>
+        <button id="btnCamera" class="px-2 py-0.5 rounded-md border border-teal-700 bg-slate-900 text-teal-200 cursor-pointer">動態鏡頭</button>
         <button id="btnMode" class="px-2 py-0.5 rounded-md border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-100 font-medium cursor-pointer transition">
           模式：SNES 受擊反擊
         </button>
         <button id="btnGlove" class="px-2 py-0.5 rounded-md border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-100 font-medium cursor-pointer transition">
           拳套：12oz
         </button>
+        <button id="bodyScale">體型：標準</button>
+        <button id="bones">骨架 (K)</button>
+        <button id="guardAlpha">對手拳套：不透明</button>
+        <a href="./classic.html" style="color:#93c5fd">舊版 Live2D</a>
+        <button id="btnSize">比例除錯 (G)</button>
         <button id="btnXray" class="px-2 py-0.5 rounded-md border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-100 font-medium cursor-pointer transition">
           Hitbox (H)
         </button>
@@ -52,7 +59,7 @@
         </button>
       </div>
       <div class="text-slate-400 text-[10px]">
-        30fps純2D · 左短點快拳 / 右鍵重擊播片至峰值 → A回抱架 / B慢動作捂腹倒地 / C硬直可追擊連段 · 空白處/A/D/S閃避
+        左鍵輕點 · 右鍵重擊 · 下巴與頸部自動下勾拳 · 滑動勾拳 · 空白處或 A/D/S 閃避 · 空白鍵格擋
       </div>
     </div>
 
@@ -61,6 +68,41 @@
       <canvas id="gameCanvas" width="1280" height="720" class="w-full h-full block cursor-none touch-none"></canvas>
     </div>
   </div>
+
+<style>
+#sizePanel,#sizeLog{font:13px/1.5 system-ui,sans-serif;color:#edf4ff;background:#10141fee;z-index:1000;position:fixed;box-sizing:border-box}
+#sizePanel{inset:0;overflow:auto;padding:12px;background:#0b1019}
+#sizePanel [hidden],#sizePanel[hidden],#sizeLog[hidden]{display:none}
+#sizePanel main{max-width:980px;margin:auto;display:grid;gap:9px}
+#sizePanel header,#sizePanel footer,#sizeLog>div,.sizeRow{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+#sizePanel strong{color:#61ecd0;font-size:16px}
+#sizePanel button,#sizePanel select,#sizeLog button,#btnSize{background:#1b293b;color:#f2f6ff;border:1px solid #364963;border-radius:6px;padding:5px 8px;cursor:pointer;font:inherit}
+#btnSize{padding:2px 7px;color:#61ecd0}
+#sizePanel button:hover,#sizeLog button:hover{border-color:#61ecd0}
+#sizePanel #sizeLive{background:#64e8d2;color:#0d1d26;font-weight:700}
+#sizePanel input,#sizeLog input{accent-color:#64e8d2;vertical-align:middle}
+#sizePanel select{min-width:0;max-width:100%}
+#sizeChoice{flex:1;width:0}
+#sizePanel figure{background:radial-gradient(ellipse at center,#303e56,#151e2d);margin:0;border-radius:10px;overflow:hidden}
+#sizePanel figcaption{display:flex;text-align:center;background:#192738;padding:6px 0;font-weight:bold}
+#sizePanel figcaption span{width:50%}
+#sizeView{display:block;width:100%;height:auto;max-height:52vh;object-fit:contain}
+#sizeDetail{font-weight:bold;font-variant-numeric:tabular-nums;color:#f2f6ff}
+#sizeOffset,#sizePanel small{color:#a3b6cd;font-size:12px}
+#sizeLog{bottom:6px;left:6px;padding:7px 10px;border-radius:8px;max-width:96%;font-size:12px;pointer-events:none}
+#sizeLog button,#sizeLog label{pointer-events:auto}
+#sizeNow{color:#61ecd0}
+#gameCanvas{width:100%;height:100%;display:block}
+</style>
+<aside id="sizePanel" hidden><main>
+<header><strong>BOXER　比例除錯</strong><span id="sizeTitle" style="margin-right:auto">載入原畫中…</span><button id="sizeLive">實戰量測</button><button id="sizeExit">返回遊戲 G</button></header>
+<div class="sizeRow"><select id="sizeGroup" aria-label="切換類型"><option>全部</option><option>攻擊</option><option>受擊</option><option>硬直</option><option>擊倒</option><option>起身</option><option>插播推算</option><option>實戰</option></select><select id="sizeChoice" aria-label="動作切換"></select><button id="sizePrev" aria-label="上一組">◀</button><button id="sizeNext" aria-label="下一組">▶</button></div>
+<figure><figcaption><span id="sizeFrom" style="color:#ffb465"></span><span id="sizeTo" style="color:#55f0d4"></span></figcaption><canvas id="sizeView" width="1280" height="620"></canvas></figure>
+<div><div id="sizeDetail"></div><div id="sizeOffset"></div></div>
+<footer><label><input type="checkbox" id="sizeFit" checked> 套用校準</label><label><input type="checkbox" id="sizeGhost"> 前後疊圖</label><label><input type="checkbox" id="sizeOrder" checked> 按頭寬差排序</label><button id="sizeCSV" style="margin-left:auto">匯出全部 CSV</button></footer>
+<small>橙色為前格，綠色為後格。頭寬、眼心、肩線與腰帶為人工估計，側躺或遮擋時可能無法判讀。頭頂至腰帶由像素偵測，無法辨識時顯示 —。彎腰及裁切會影響高度。<br>預檢取各格起點，鏡頭固定 1×。實戰的出拳位移與取景會連續變化。插播推算另列。實戰保留最近 500 次換格及當時鏡頭，疊圖顯示未混合原畫。</small>
+</main></aside>
+<aside id="sizeLog" hidden><div><button id="sizeOpen">切換紀錄 G</button><label><input id="sizeTrail" type="checkbox"> 顯示前格</label><span id="sizeNow"></span></div><span id="sizeLast"></span></aside>
 
 <script>
 const SPRITES_DATA = __SPRITES_DATA_JSON__;
@@ -87,10 +129,11 @@ const RIG_META = __RIG_META_JSON__;
   const btnReset = document.getElementById('btnReset');
 
   // 3-Speed Slow-Motion Pacing Presets
-  const PACING_ORDER = ['standard', 'cinema', 'arcade'];
+  const PACING_ORDER = ['standard', 'cinema', 'double', 'arcade'];
   const PACING_SPECS = {
     standard: { label: '節奏：標準慢動作 (P)', mult: 1.00, desc: '標準慢動作 (~2.65s)' },
     cinema:   { label: '節奏：極致慢賞 (P)',   mult: 1.38, desc: '極致慢賞 (~3.65s)' },
+    double: { label: '節奏：鑑賞 2x (P)', mult: 2, desc: '鑑賞 2x' },
     arcade:   { label: '節奏：街機快打 (P)',   mult: 0.65, desc: '街機快打 (~1.72s)' },
   };
   let pacingKey = 'standard';
@@ -98,9 +141,9 @@ const RIG_META = __RIG_META_JSON__;
 
   const GLOVE_ORDER = ['8oz', '12oz', '16oz'];
   const GLOVE_SPECS = {
-    '8oz':  { label: '拳套：8oz',  mass: 0.90, speedMult: 1.12, pressureMult: 1.32, stunMult: 1.24, visualScale: 0.88 },
-    '12oz': { label: '拳套：12oz', mass: 1.00, speedMult: 1.00, pressureMult: 1.00, stunMult: 1.00, visualScale: 1.00 },
-    '16oz': { label: '拳套：16oz', mass: 1.20, speedMult: 0.88, pressureMult: 0.82, stunMult: 1.12, visualScale: 1.14 },
+    '8oz':  { label: '拳套：8oz',  mass: 0.90, speedMult: 1.12, pressureMult: 1.32, stunMult: 1.24, guardDmgMult:.8, hitstopMult:.88, visualScale: 0.88 },
+    '12oz': { label: '拳套：12oz', mass: 1.00, speedMult: 1.00, pressureMult: 1.00, stunMult: 1.00, guardDmgMult:1, hitstopMult:1, visualScale: 1.00 },
+    '16oz': { label: '拳套：16oz', mass: 1.20, speedMult: 0.88, pressureMult: 0.82, stunMult: 1.12, guardDmgMult:1.42, hitstopMult:1.22, visualScale: 1.14 },
   };
   let gloveKey = '12oz';
   let activeGlove = GLOVE_SPECS[gloveKey];
@@ -113,18 +156,175 @@ const RIG_META = __RIG_META_JSON__;
   };
   let aiMode = 'retaliate';
   let aiEnabled = false;
-  let showXray = false;
+  const FIGHTER_ORDER = ['petite', 'standard', 'tall'];
+  const FIGHTER_PROFILES = {
+    petite:   { label: '嬌小 (0.88x)', scale: 0.88, ribMassMult: 0.76, softnessMult: 1.15 },
+    standard: { label: '標準 (1.00x)', scale: 1.00, ribMassMult: 1.00, softnessMult: 1.00 },
+    tall:     { label: '高大 (1.14x)', scale: 1.14, ribMassMult: 1.32, softnessMult: 0.88 },
+  };
+  let fighterIdx=1, activeFighter=FIGHTER_PROFILES.standard;
+  let showXray = false, showBones=false, translucentGuard=false;
+  const scaleBtn=document.getElementById('bodyScale'), bonesBtn=document.getElementById('bones');
+  scaleBtn.onclick=()=>{
+    fighterIdx=(fighterIdx+1)%FIGHTER_ORDER.length;
+    activeFighter=FIGHTER_PROFILES[FIGHTER_ORDER[fighterIdx]];
+    scaleBtn.textContent='體型：'+activeFighter.label;
+    _bridgeHasPrev=false;
+  };
+  bonesBtn.onclick=()=>{showBones=!showBones;bonesBtn.textContent=showBones?'骨架：開 (K)':'骨架 (K)'};
+  document.getElementById('guardAlpha').onclick=function(){
+    translucentGuard=!translucentGuard;
+    this.textContent=translucentGuard?'對手拳套：半透明':'對手拳套：不透明';
+  };
   let soundOn = true;
 
   // --- Pure 2D Image Asset Loader (ZERO WebGL Mesh / ZERO Warping!) ---
   const imgs = {};
   let assetsLoaded = 0;
+  // Resolve light matte contamination at transparent fighter sprite boundaries once
+  // at decode time. Leave interior highlights, eyes and wrist wraps alone.
+  function prepareFighterEdges(key, image) {
+    if (!/^(idle8_loop|atk_|head16_hit|head_|ab32_|ab_|kd_|kd16_clutch|getup_ground|counter4_|guard4_)/.test(key)) return image;
+    const sheet=document.createElement('canvas');
+    const w=sheet.width=image.width, h=sheet.height=image.height;
+    const g=sheet.getContext('2d');
+    g.drawImage(image,0,0);
+    const pixels=g.getImageData(0,0,w,h), dst=pixels.data;
+    const src=dst.slice(), tw=w/4, th=h/(key==='kd16_clutch'?4:/^(atk_|guard4_|counter4_)/.test(key)?1:2);
+    const clamp=v=>Math.max(0,Math.min(1,v));
+    // Opaque white trapped between separate contours cannot be reached
+    // from the sheet perimeter. Seed inside those gaps in native cel space.
+    // Coordinates refer to the unmirrored sheet, before projection and fades.
+    const gaps={
+      kd_ab_flank:[
+        [68,155,99,159],[113,165],[82,169,160,177,190,178],
+        [106,163,167,183,148,245],[91,161,168,178,147,242],
+        [96,161,118,164,203,171,168,183,143,241],
+        [99,166,120,170,203,179,169,191,140,245],
+        [101,181,129,182,204,196,170,208,135,258]
+      ],
+      kd_ab_solar:[[76,151,102,156],[],[],[111,162,142,161],[110,159,143,157]],
+      kd_head_dazed:[[74,147,102,151],[77,154],[],[112,161,140,156],
+        [111,163,161,228],[99,182,151,244],[160,196,105,199,160,258,82,307],
+        [158,204,105,209,161,266,89,299]],
+      kd_head_side:[[170,126,110,156],[196,161],[119,137,199,182],
+        [128,149],[162,193],[162,229],[154,254,195,313],[201,322]],
+      kd_head_back:[[],[166,157],[167,175],[125,200,184,210],[186,221],[130,207],[118,211],[118,213,137,213]],
+      getup_ground:[[153,257,90,261,74,315],[93,224,81,233,168,229,72,244],
+        [151,166,182,178],[154,157,170,170],[],[75,157],[74,153],[74,151]]
+    };
+    const stack=[];
+    function eraseGap(frame,x,y,shadow=false){
+      const x0=(frame%4)*tw, y0=Math.floor(frame/4)*th;
+      // Include a small radius for thin crescents with a hollow centre.
+      for(let j=y-3;j<=y+3;j++)for(let k=x-3;k<=x+3;k++){
+        const i=((y0+j)*w+x0+k)*4;
+        if(Math.min(src[i],src[i+1],src[i+2])>=(shadow?146:213))stack.push(i);
+      }
+      while(stack.length){
+        const i=stack.pop();
+        if(!src[i+3])continue;
+        const tx=(i/4)%w-x0,ty=Math.floor(i/4/w)-y0;
+        if(tx<0||tx>=tw||ty<0||ty>=th)continue;
+        const r=src[i],g=src[i+1],b=src[i+2],lo=Math.min(r,g,b);
+        if(lo<(shadow?121:173)||Math.max(r,g,b)-lo>(shadow?46:51)||r-b>(shadow?12:24))continue;
+        if(!shadow&&(Math.abs(tx-x)>19||Math.abs(ty-y)>18))continue;
+        src[i+3]=dst[i+3]=0;
+        stack.push(i-4,i+4,i-4*w,i+4*w);
+      }
+    }
+    if (key === 'head_light_hit' && SPRITES_DATA.idle_layers) {
+      eraseGap(2,145,177);
+      eraseGap(3,151,181);
+    }
+    if(!SPRITES_DATA.idle_layers) gaps[key]?.forEach((xy,f)=>{
+      for(let j=0;j<xy.length;j+=2)eraseGap(f,xy[j],xy[j+1]);
+    });
+    // The rear fall contains a cool grey painted floor shadow. It is
+    // separated from the white cuffs and socks by the dark ink contours.
+    if(!SPRITES_DATA.idle_layers && key==='kd_head_back'){
+      for(const [f,x,y] of [[4,110,240],[4,174,258],[4,86,304],[4,138,324],
+        [5,156,236],[5,95,287],[6,96,299],[6,150,293],[7,99,300],[7,156,300],
+        [5,186,239],[6,54,339],[6,191,340],[7,58,339],[7,197,340]]){
+        eraseGap(f,x,y,true);
+      }
+    }
+
+    // White background enclosed between hair and gloves is opaque, so an
+    // alpha-only edge pass cannot see it. Exclude the face and wrist tape.
+    const front=/^(idle8_loop|atk_|head16_hit|head_|ab32_|ab_|counter4_|guard4_)/.test(key);
+    if(front){
+      const stack=[];
+      for(let y=0;y<h;y++){
+        const ty=y%th;
+        if(ty<139||ty>182)continue;
+        for(let x=0;x<w;x++){
+          const tx=x%tw;
+          if(tx<38||tx>218||(tx>=105&&tx<=151))continue;
+          const i=(y*w+x)*4;
+          if(src[i+3]<100||Math.min(src[i],src[i+1],src[i+2])<224)continue;
+          if(Math.max(src[i],src[i+1],src[i+2])-Math.min(src[i],src[i+1],src[i+2])>30)continue;
+          stack.push(i);
+        }
+      }
+      while(stack.length){
+        const i=stack.pop();
+        if(!src[i+3])continue;
+        const r=src[i],b=src[i+2],g=src[i+1];
+        if(r-b>28||Math.min(r,g,b)<190||Math.max(r,g,b)-Math.min(r,g,b)>55)continue;
+        const x=(i/4)%tw,y=Math.floor(i/4/w)%th;
+        if(y<136||y>185||x<36||x>220||(x>=105&&x<=151))continue;
+        src[i+3]=dst[i+3]=0;
+        stack.push(i-4,i+4,i-4*w,i+4*w);
+      }
+    }
+    // Decontaminate the outer two pixels using the nearest ink from the
+    // same tile. Keep opacity inside the silhouette and never sample a neighbour cel.
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      const i=(y*w+x)*4,a=src[i+3];
+      if(!a||src[i+1]<70||src[i+2]<64)continue;
+      const tx=x%tw,ty=y%th;
+      if(front && tx>=105 && tx<=151 && ty>=125 && ty<=184)continue;
+      const light=(src[i]+2*src[i+1]+src[i+2])/4;
+      const chroma=Math.max(src[i],src[i+1],src[i+2])-Math.min(src[i],src[i+1],src[i+2]);
+      const pale=clamp((light-82)/105)*clamp((121-chroma)/68);
+      if(pale<.01)continue;
+      let ink=i,darkest=light,near=0,far=0;
+      for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
+        if(tx+dx<0||tx+dx>=tw||ty+dy<0||ty+dy>=th)continue;
+        const j=i+4*(dy*w+dx),distance=dx*dx+dy*dy;
+        if(src[j+3]<96){
+          if(distance<=2)near=Math.max(near,distance===1?1:.72);
+          else if(distance<=5)far=.42;
+        }else if(src[j+3]>180&&distance<=5){
+          const l=(src[j]+2*src[j+1]+src[j+2])/4+distance*4;
+          if(l<darkest){ink=j;darkest=l}
+        }
+      }
+      // Bright neutral perimeter pixels still carry the original white matte.
+      if(near && light>180 && chroma<47 && src[i]-src[i+2]<23){
+        dst[i+3]=Math.round(a*clamp((238-light)/80)*(1-.55*near));
+        if(dst[i+3]<24) dst[i+3]=0;
+        for(let c=0;c<3;c++)dst[i+c]=src[ink+c];
+        continue;
+      }
+      const weight=pale*(near||far);
+      if(!weight)continue;
+      const strength=weight*clamp((light-darkest)/68);
+      for(let c=0;c<3;c++)dst[i+c]=src[i+c]+(src[ink+c]-src[i+c])*strength;
+      dst[i+3]=a*(1-near*pale*(.92-.63*strength));
+    }
+
+    g.putImageData(pixels,0,0);
+    return sheet;
+  }
+
   const assetKeys = Object.keys(SPRITES_DATA);
   let assetsReady = false;
   for (const k of assetKeys) {
     const im = new Image();
     im.onload = () => {
-      imgs[k] = im;
+      imgs[k] = prepareFighterEdges(k,im); imageKeys.set(imgs[k],k);
       assetsLoaded++;
       if (assetsLoaded >= assetKeys.length) assetsReady = true;
     };
@@ -215,7 +415,7 @@ const RIG_META = __RIG_META_JSON__;
     reset() { this.freeze = 0; this.freezeMax = 0; this.ramp = 0; this.rampDur = 0; this.flash = 0; this.bufPunch = null; this.bufTimer = 0; },
     trigger(key) {
       const p = HS_PRESETS[key] || HS_PRESETS.light;
-      this.freeze = p.freeze * hitstopMult; this.freezeMax = this.freeze;
+      this.freeze = p.freeze * hitstopMult * activeGlove.hitstopMult; this.freezeMax = this.freeze;
       this.ramp = p.rampDur * hitstopMult; this.rampDur = this.ramp;
       this.rampFrom = p.rampFrom; this.tremor = p.tremor;
       this.flash = p.flash; this.flashMax = Math.max(0.001, p.flash); this.flashCol = p.col;
@@ -628,6 +828,7 @@ const RIG_META = __RIG_META_JSON__;
   };
 
   // --- Cinematic Windowless Camera Controller (Smooth Push-In, ZERO Popup Boxes!) ---
+  let fixedCamera=new URLSearchParams(location.search).get('camera')==='fixed';
   const cam = {
     zoom: 1.0, targetZoom: 1.0,
     fx: W * 0.5, fy: H * 0.5,
@@ -635,6 +836,7 @@ const RIG_META = __RIG_META_JSON__;
     holdTimer: 0,
     speedLines: 0,
     pushIn(x, y, z = 1.15, hold = 0.36, lines = 0.65) {
+      if (fixedCamera) return;
       const gentleZ = 1.0 + (z - 1.0) * 0.30; // Keep camera distance consistent (no sudden jump/crop)
       this.targetZoom = Math.max(this.targetZoom, gentleZ);
       this.tfx = W * 0.5 + (x - W * 0.5) * 0.20;
@@ -671,7 +873,7 @@ const RIG_META = __RIG_META_JSON__;
       if (durS >= 0.20) {
         const chargeT = Math.max(0, Math.min(1, (durS - 0.20) / 0.55));
         // Stationary heavy hold fires as a heavy straight (CHIN and centerline abdomen still auto-upgrade to uppercut in applyPlayerPunch!)
-        return { punchType: 'straight', isHeavy: true, target: [sx, sy], dirX: (sx < 640 ? 0.35 : -0.35), dirY: -0.15, power: 1.08 + chargeT * 0.57, speed: 1.05, useLeft: sx < 640 };
+        return { punchType: 'straight', isHeavy: true, target: [sx, sy], dirX: (sx < 640 ? 0.35 : -0.35), dirY: -0.15, chargeT, power: 1.08 + chargeT * 0.57, speed: 1.05, useLeft: sx < 640 };
       }
       return { punchType: 'jab', isHeavy: false, target: [sx, sy], dirX: (sx < 640 ? 0.2 : -0.2), dirY: -0.2, power: 0.78 + Math.min(0.22, durS), speed: 1.25, useLeft: sx < 640 };
     }
@@ -749,7 +951,110 @@ const RIG_META = __RIG_META_JSON__;
   let sparks = [], sweatDrops = [], mistPuffs = [], dustRings = [], callouts = [], punchTrails = [], sfxStamps = [];
   let liveHitboxes = [], hoveredHB = null;
 
+  // --- Subsystem Damage System (8 Anatomical Subsystems with Real Gameplay Penalties) ---
+  const SUBSYSTEM_IDS = ['head', 'chest', 'solar_plexus', 'liver', 'stomach', 'lower_gut', 'arm_left', 'arm_right'];
+  const SUBSYSTEM_META = {
+    head:         { zh: '頭部', en: 'HEAD',  impairZh: '集中力與暈眩抗性下降', critZh: '腦震盪警戒・預判崩潰' },
+    chest:        { zh: '胸廓', en: 'CHEST', impairZh: '肺活量與回氣下降',     critZh: '胸廓重創・呼吸急促' },
+    solar_plexus: { zh: '心窩', en: 'SOLAR', impairZh: '橫膈膜防禦弱化',       critZh: '核心崩解・極易岔氣' },
+    liver:        { zh: '肝臟', en: 'LIVER', impairZh: '右腹內臟休克加劇',     critZh: '肝臟重創・迷走休克危險' },
+    stomach:      { zh: '胃部', en: 'STOM',  impairZh: '反胃加劇・轉體無力',   critZh: '胃部重創・持續作嘔' },
+    lower_gut:    { zh: '下腹', en: 'LOWER', impairZh: '下盤失穩・步法變慢',   critZh: '下盤崩潰・極易軟腳' },
+    arm_left:     { zh: '左臂', en: 'L.ARM', impairZh: '左拳與左護架弱化',     critZh: '左臂麻痺・刺拳無力' },
+    arm_right:    { zh: '右臂', en: 'R.ARM', impairZh: '右重拳與右護架弱化',   critZh: '右臂麻痺・重拳衰退' },
+  };
+  const ZONE_TO_SUBSYSTEM = {
+    CHIN:          { primary: 'head',         mult: 1.25 },
+    FACE_CENTER:   { primary: 'head',         mult: 0.95 },
+    TEMPLE_LEFT:   { primary: 'head',         mult: 1.15 },
+    TEMPLE_RIGHT:  { primary: 'head',         mult: 1.15 },
+    CHEST_STERNUM: { primary: 'chest',        mult: 1.05, splash: 'solar_plexus', splashMult: 0.30 },
+    CHEST_SOFT_R:  { primary: 'chest',        mult: 0.95 },
+    CHEST_SOFT_L:  { primary: 'chest',        mult: 0.95 },
+    UPPER_ABDOMEN: { primary: 'solar_plexus', mult: 1.18, splash: 'chest',        splashMult: 0.22 },
+    NAVEL_CENTER:  { primary: 'lower_gut', mult: 0.85, splash: 'solar_plexus',    splashMult: 0.45 },
+    LIVER_FLANK:   { primary: 'liver',        mult: 1.22, splash: 'solar_plexus', splashMult: 0.18 },
+    STOMACH:       { primary: 'stomach',      mult: 1.20, splash: 'solar_plexus', splashMult: 0.20 },
+    SPLEEN_FLANK:  { primary: 'stomach',      mult: 1.05, splash: 'lower_gut',    splashMult: 0.22 },
+    LOWER_ABDOMEN: { primary: 'lower_gut',    mult: 1.15 },
+    OBLIQUE_LOW:   { primary: 'lower_gut',    mult: 1.00, splash: 'stomach',      splashMult: 0.25 },
+    GUARD_LEFT:    { primary: 'arm_left',     mult: 0.82 },
+    SHOULDER_LEFT: { primary: 'arm_left',     mult: 0.92 },
+    GUARD_RIGHT:   { primary: 'arm_right',    mult: 0.82 },
+    SHOULDER_RIGHT:{ primary: 'arm_right',    mult: 0.92 },
+  };
+  function createSubsystemState() {
+    const dmg = {}, flash = {}, tier = {};
+    for (const id of SUBSYSTEM_IDS) { dmg[id] = 0; flash[id] = 0; tier[id] = 0; }
+    return { dmg, flash, tier, lastHitId: '', lastHitTimer: 0 };
+  }
+  function applySubsystemDamage(sys, subId, amount, fighterLabel, emitCallout = true) {
+    if (!sys || !(subId in sys.dmg) || amount <= 0) return 0;
+    const next = Math.min(100, sys.dmg[subId] + amount);
+    sys.dmg[subId] = next;
+    sys.flash[subId] = 1.0;
+    sys.lastHitId = subId;
+    sys.lastHitTimer = 1.4;
+    const prevTier = sys.tier[subId];
+    const nextTier = next >= 75 ? 2 : (next >= 40 ? 1 : 0);
+    if (nextTier > prevTier) {
+      sys.tier[subId] = nextTier;
+      if (emitCallout) {
+        const m = SUBSYSTEM_META[subId];
+        const prefix = fighterLabel ? `${fighterLabel} ` : '';
+        if (nextTier === 2) spawnCallout(`☠ ${prefix}${m.zh}重創! ${m.critZh}`, '#ff3366', true);
+        else spawnCallout(`⚠ ${prefix}${m.zh}受損! ${m.impairZh}`, '#ffaa33', false);
+      }
+    }
+    return next;
+  }
+  function applyZoneToSubsystems(sys, zoneKey, baseAmt, fighterLabel) {
+    const map = ZONE_TO_SUBSYSTEM[zoneKey];
+    if (!map) return;
+    applySubsystemDamage(sys, map.primary, baseAmt * map.mult, fighterLabel, true);
+    if (map.splash) applySubsystemDamage(sys, map.splash, baseAmt * (map.splashMult || 0.25), fighterLabel, false);
+  }
+  function stepSubsystems(sys, dt) {
+    if (!sys) return;
+    for (const id of SUBSYSTEM_IDS) {
+      if (sys.flash[id] > 0) sys.flash[id] = Math.max(0, sys.flash[id] - dt * 2.8);
+    }
+    if (sys.lastHitTimer > 0) sys.lastHitTimer = Math.max(0, sys.lastHitTimer - dt);
+  }
+  function getSubsystemModifiers(sys) {
+    const d = sys ? sys.dmg : null;
+    if (!d) {
+      return {
+        stunTakenMult: 1, breathRegenMult: 1, balanceRegenMult: 1, guardRegenMult: 1,
+        leftArmMult: 1, rightArmMult: 1, liverShockMult: 1, retchMult: 1,
+        cadenceMult: 1, staminaRegenMult: 1, overallIntegrity: 100,
+      };
+    }
+    const h = d.head / 100, ch = d.chest / 100, sp = d.solar_plexus / 100;
+    const lv = d.liver / 100, st = d.stomach / 100, lg = d.lower_gut / 100;
+    const al = d.arm_left / 100, ar = d.arm_right / 100;
+    const avgDmg = (h + ch + sp + lv + st + lg + al + ar) / 8;
+    return {
+      stunTakenMult:    1.0 + h * 0.40,
+      breathRegenMult:  Math.max(0.38, 1.0 - ch * 0.30 - sp * 0.32),
+      balanceRegenMult: Math.max(0.40, 1.0 - lg * 0.55),
+      guardRegenMult:   Math.max(0.45, 1.0 - (al + ar) * 0.26),
+      leftArmMult:      Math.max(0.62, 1.0 - al * 0.34),
+      rightArmMult:     Math.max(0.62, 1.0 - ar * 0.34),
+      liverShockMult:   1.0 + lv * 0.35,
+      retchMult:        1.0 + st * 0.45,
+      cadenceMult:      Math.max(0.65, 1.0 - lg * 0.28),
+      staminaRegenMult: Math.max(0.48, 1.0 - ch * 0.26 - sp * 0.26),
+      overallIntegrity: Math.round((1 - avgDmg) * 100),
+    };
+  }
+
   function resetMatch() {
+    hitFrame=null; contactTime=-10; presentationTime=0;
+    Object.assign(opp,{focus:80, braceT:0, slackT:0, coreBrokenT:0, lastAntic:'', zoneHits:{}, subsystems:createSubsystemState()});
+    player.subsystems=createSubsystemState();
+    Object.assign(lunge,{s:1,x:0,y:0});
+    _bridgeHasPrev=false; _bridgeDur=0;
     Object.assign(opp, {
       hp: 100, breath: 100, balance: 100, stun: 0, guardInt: 100, lucidity: 100,
       kdCount: 0, isDownCounting: false, kdCountSec: 0, kdRiseAt: 6.0, kdReason: '', wear: 0, isKO: false,
@@ -787,8 +1092,14 @@ const RIG_META = __RIG_META_JSON__;
   }
 
   // --- VFX Spawners ---
-  function spawnSpark(x, y, col, scale = 1.0) {
-    sparks.push({ x, y, col, scale, t: 0, dur: 0.30 });
+  // Keep reaction timing independent of the slowed simulation clock.
+  let presentationTime=0, contactTime=-10, contactAimX=0, contactAimY=0;
+  function showContactCel(clip) {
+    return clip.active && clip.stepIdx===0 &&
+      (clip.phase==='IMPACT'||clip.phase==='KNOCKDOWN');
+  }
+  function spawnSpark(x, y, col, scale = 1.0, headSide = 0) {
+    sparks.push({ x, y, col, scale, headSide, t: 0, dur: headSide ? .135 : .30 });
   }
   function spawnSweat() {
     // Removed flying white droplet/spit spray particles on impact for clean visual presentation.
@@ -798,8 +1109,12 @@ const RIG_META = __RIG_META_JSON__;
   }
   function spawnSfxStamp(text, x, y, col = '#ffd166') {
     if (!text) return;
-    sfxStamps.push({ text, x, y, col, t: 0, dur: 0.65, rot: (Math.random() - 0.5) * 0.26 });
-    if (sfxStamps.length > 3) sfxStamps.shift();
+    // One legible stamp in the gap between the HUD and the fighter.
+    // A knockdown supersedes any earlier hit or secondary reaction.
+    sfxStamps.length=0;
+    const side=x===W/2 ? (player.punchLeft ? 1 : -1) : Math.sign(x-W/2);
+    sfxStamps.push({text,x:W/2+side*310,y:Math.max(170,Math.min(385,y)),
+      col,t:0,dur:.55,rot:side*.09});
   }
   function spawnCallout(text, col = '#ffffff', big = false) {
     callouts.unshift({ text, col, big, t: 0, dur: big ? 2.5 : 1.8 });
@@ -807,11 +1122,147 @@ const RIG_META = __RIG_META_JSON__;
   }
 
   // --- Unified Pure Hand-Drawn Cel Stage & Hitbox Mapper (Full-Abdomen-Visible Close-Range Framing!) ---
+  // Canonical idle coordinates (256 x 352). Never fit the
+  // alpha bounds of individual cels. A bent torso must still get shorter.
+  const framing = (() => {
+    const reference = 76, eye = 149;
+    const still = {s:1,x:0,y:0};
+    // Measured central opaque spans at the belt (y=318) and waist
+    // (y=284). Ignore gloves and hair; side-body F01 uses adjacent waist
+    // samples because the foreground forearm covers its left contour.
+    const torsoSamples = {
+      atk_side_head:[[97,96,96,98],[63,63,64,63]],
+      atk_center_head:[[103,102,101,103],[67,67,65,66]],
+      atk_side_body:[[91,92,93,91],[60,60,60,60]],
+      atk_center_body:[[102,103,103,107],[65,68,68,69]],
+      head_light_hit:[[95,95,94,94,94,97,96,94],[65,64,64,64,63,65,63,65]],
+      head_heavy_turn:[[97,96,97,96,96,97,97,96],[64,65,63,65,63,65,65,63]],
+      ab32_solar:[[103,102,101,100,101,101,102,100],[66,67,66,65,66,65,66,66]],
+      ab32_liver:[[99,98,97,99,98,98,98,97],[66,66,64,66,65,65,67,65]],
+      ab32_stomach:[[102,103,101,101,104,101,106,102],[66,66,67,67,67,66,67,67]],
+      ab32_navel:[[100,100,102,102,100,101,100,99],[66,66,66,66,66,66,65,66]],
+      ab32_lower:[[102,102,105,108,106,104,106,102],[66,66,67,67,68,66,66,65]],
+      ab32_spleen:[[100,102,100,101,100,102,102,102],[66,65,65,67,67,66,67,66]],
+      ab32_oblique:[[101,100,99,99,99,101,100,99],[67,66,67,66,66,66,66,66]]
+    };
+    // Weight the belt more heavily than the contracting waist. Smooth
+    // adjacent measurements to avoid pumping on a one-pixel contour change.
+    const widths = {};
+    for (const [key,[belt,waist]] of Object.entries(torsoSamples)){
+      const raw=belt.map((v,i)=>.68*104/v+.32*67/waist[i]);
+      widths[key]=raw.map((v,i)=>.5*v+.25*(raw[i-1]??v)+.25*(raw[i+1]??v));
+    }
+    const profiles = {
+      // Width without ponytails, eye height and horizontal registration at rest.
+      // Combat sheets already register to the idle torso (crown Y 89–90,
+      // upper waistband Y 310–315). Do not magnify the body for head turns.
+      head_light_hit:[76,149,127], head_heavy_turn:[76,149,127],
+      atk_side_head:[76,149,127], atk_side_body:[76,149,127],
+      atk_center_head:[76,149,127], atk_center_body:[76,149,127],
+      kd16_clutch:[72,141,121], kd_ab_flank:[68,140,126], kd_ab_solar:[58,137,128],
+      kd_head_dazed:[56,136,126], kd_head_side:[56,138,116], kd_head_back:[40,118,131],
+      getup_ground:[62,138,125]
+    };
+    // Projected head size, source head width and ground contact at the end.
+    // The three falls use a common stand-up sheet but different camera distances.
+    const ground = {
+      kd_head_dazed:[54,54,349],kd_head_side:[51,54,349],kd_head_back:[42,39,344]
+    };
+    const ease=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t)};
+    const mix=(a,b,t)=>a+(b-a)*t;
+    // A combat cel stays in canonical stage space. Only horizontal sample
+    // positions change. Leave the face/neck intact, and start later under
+    // the outer ponytails. Both ends have zero slope at the transition.
+    function bodyWeight(x,y){
+      const outer=ease((Math.abs(x-127.5)-33)/38);
+      const start=192+25*outer;
+      return ease((y-start)/(254-start));
+    }
+    const weightMap=new Float32Array(SAK_W*SAK_H);
+    for(let y=193;y<SAK_H;y++)for(let x=0;x<SAK_W;x++){
+      weightMap[y*SAK_W+x]=bodyWeight(x,y);
+    }
+    const row=new Uint8ClampedArray(SAK_W*4);
+    function projectBody(data,scale){
+      if(!scale||scale===1)return;
+      for(let y=193;y<SAK_H;y++){
+        const base=y*SAK_W;
+        row.set(data.subarray(4*base,4*(base+SAK_W)));
+        for(let x=0;x<SAK_W;x++){
+          const w=weightMap[base+x];
+          if(!w)continue;
+          const src=127.5+(x-127.5)/(1+(scale-1)*w);
+          const j=4*(base+x);
+          if(src<0||src>SAK_W-1){data.fill(0,j,j+4);continue}
+          const l=Math.floor(src),f=src-l,a=l*4,b=Math.min(l+1,SAK_W-1)*4;
+          // Premultiplied interpolation avoids a halo at transparent edges.
+          const v0=row[a+3]*(1-f),v1=row[b+3]*f,alpha=v0+v1;
+          data[j+3]=alpha;
+          for(let c=0;c<3;c++)data[j+c]=alpha?(row[a+c]*v0+row[b+c]*v1)/alpha:0;
+        }
+      }
+    }
+    let enabled=true;
+    function fit(key,flip=false,progress=0,fall='',sink=0,index=0) {
+      const profile=profiles[key];
+      if(!enabled || (typeof SPRITES_DATA!=='undefined' && SPRITES_DATA.idle_layers))return still;
+      if(widths[key])return {...still,bodyX:widths[key][index]??1};
+      if(!profile)return still;
+      const [width,ey,ex]=profile,dir=flip?-1:1;
+      const k=reference/width;
+      const upright={s:k,x:dir*(-1-(ex-128)*k),y:eye-ey*k};
+      if(ground[key]){
+        const [size,endWidth,foot]=ground[key],end=size/endWidth;
+        const t=ease(progress);
+        // Pull out around the starting eyes and land on the ring floor.
+        return {s:mix(k,end,t),x:upright.x*(1-t),y:mix(upright.y,310-foot*end,t)-sink};
+      }
+      if(key==='getup_ground'){
+        const [size]=ground[fall]||ground.kd_head_dazed;
+        const start=size/66,t=ease(progress);
+        return {s:mix(start,k,t),x:mix(dir*6*start,upright.x,t),
+          y:mix(310-351*start,upright.y,t)-sink};
+      }
+      return upright;
+    }
+    function apply(st,f){
+      const w=st.w*f.s,h=st.h*f.s,cx=st.left+st.w*(.5+f.x/SAK_W),top=st.top+f.y*st.h/SAK_H;
+      return {...st,left:cx-w/2,top,w,h,cx,cy:top+h/2,fit:f};
+    }
+    // Map a combat-space impact into the original cel before drawing its decal.
+    function uv(st,u,v){
+      const f=st.fit;
+      return [128+((u-.5)*SAK_W-f.x)/f.s,(v*SAK_H-f.y)/f.s];
+    }
+    function current(cel,held,spec,sink){
+      const key=held?spec.sheet:cel?.isUnifiedSmoothIdle?'idle8_loop':imageKeys.get(cel?.img);
+      let p=held?1:0;
+      if(!held&&sakuga.active&&(sakuga.kind==='kd'||sakuga.kind==='getup')){
+        const ms=sakuga.frameMs,span=sakuga.dur-ms[ms.length-1]/1000;
+        p=Math.min(1,sakuga.timer/Math.max(.001,span));
+      }
+      return fit(key,held?spec.flipX:cel?.flipX,p,spec?.sheet,sink*SAK_H/1080,cel?.idx??0);
+    }
+    return {fit,apply,uv,current,projectBody,bodyWeight,get enabled(){return enabled},set enabled(v){enabled=v}};
+  })();
+  const imageKeys=new WeakMap();
+  // Keep deliberate forward motion but ramp it in real time, including cancels.
+  const lunge={s:1,x:0,y:0};
+  function updateLunge(dt){
+    const pre=opp.state==='TELEGRAPH',strike=opp.state==='STRIKE';
+    const atk=OPP_ATTACKS[opp.currentAttack];
+    const x=strike&&atk?(atk.pos[0]<600?-16:atk.pos[0]>680?16:0):0;
+    const t=framing.enabled?1-Math.exp(-dt/.055):1;
+    lunge.s+=((pre ? .985 : strike ? 1.065 : 1)-lunge.s)*t;
+    lunge.x+=(x-lunge.x)*t;
+    lunge.y+=((pre?4:strike?-12:0)-lunge.y)*t;
+  }
+
+
   function getStageRect() {
     // Full abdomen (ribs -> solar plexus -> navel -> lower abdomen -> gold waistband) is ALWAYS 100% visible!
     // Top of hair crown may kiss/crop lightly near the top edge (prioritizing full torso/abdomen visibility).
-    const h = 1080;
-    const w = h * (SAK_W / SAK_H);
+    const h = 1080 * activeFighter.scale;
     const [hsTX, hsTY] = hs.tremorXY();
     const peakT = sakuga.isPeakTremor() ? 3.0 : 0;
     const ptX = peakT ? (Math.random() - 0.5) * peakT * 2 : 0;
@@ -877,10 +1328,12 @@ const RIG_META = __RIG_META_JSON__;
     }
 
     const drawH = h * atkScale;
-    const drawW = w * atkScale;
+    const drawW = drawH * (SAK_W / SAK_H);
     const cx = W * 0.5 + idleSwayX + atkOffX + stunOffX + recoilX + shivX + hsTX + ptX - player.bodyOffX * 0.14;
-    const top = H - drawH + 78 + idleBobY + atkOffY + stunOffY + kdSinkY + recoilY + hsTY + ptY;
-    return { cx, cy: top + drawH * 0.5, w: drawW, h: drawH, left: cx - drawW * 0.5, top };
+    // A forward step scales around the sternum, not the bottom of the sheet.
+    const pivot = framing.enabled ? .645 : 1;
+    const top = H - h + (h-drawH)*pivot + 78 + (h-1080)*.16 + idleBobY + atkOffY + stunOffY + kdSinkY + recoilY + hsTY + ptY;
+    return { kdSinkY, cx, cy: top + drawH * 0.5, w: drawW, h: drawH, left: cx - drawW * 0.5, top };
   }
 
   function celUVToScreen(u, v, st) {
@@ -889,12 +1342,14 @@ const RIG_META = __RIG_META_JSON__;
 
   function rebuildHitboxes(st) {
     liveHitboxes = [];
+    hasLiveGuard=false;
     const isHighGuard = !sakuga.active && opp.guardMode === 'HIGH' && opp.guardBroken <= 0 && opp.dizzy <= 0;
     for (const zk in ZONES) {
       const z = ZONES[zk];
       if (z.isGuard && (opp.guardBroken > 0 || opp.dizzy > 0 || opp.retchTimer > 0 || sakuga.active)) {
         continue;
       }
+      if(z.isGuard) hasLiveGuard=true;
       let zu = z.u, zv = z.v;
       if (z.isGuard && isHighGuard) {
         zu = zk === 'GUARD_RIGHT' ? 0.39 : 0.61;
@@ -909,23 +1364,110 @@ const RIG_META = __RIG_META_JSON__;
     }
   }
 
-  function queryHitbox(gx, gy) {
-    let best = null, bestPrio = -9999;
-    for (const hb of liveHitboxes) {
-      const nx = (gx - hb.x) / Math.max(1, hb.rx);
-      const ny = (gy - hb.y) / Math.max(1, hb.ry);
-      if (nx * nx + ny * ny <= 1.0 && hb.priority > bestPrio) { bestPrio = hb.priority; best = hb; }
+  // Reuse the post-projection, post-dissolve alpha buffer. Original Live2D
+  // UVs cannot be used directly with the 256 x 352 hand-drawn sheets.
+  let hitFrame=null,hasLiveGuard=false;
+  function silhouetteZone(u,v,guards) {
+    const right=u<.5, side=right?'RIGHT':'LEFT', d=Math.abs(u-.5);
+    if(v<.46) return d<.064?'FACE_CENTER':'TEMPLE_'+side;
+    if(v<.565 && d<.066) return 'CHIN';
+    if(guards && v<.805 && d>(v<.59 ? 0.121:v<.69 ? 0.19:.215)) return 'GUARD_'+side;
+    if(v<.606 && d>.09) return 'SHOULDER_'+side;
+    if(v<.71) return d<.055||v<.606?'CHEST_STERNUM':right?'CHEST_SOFT_R':'CHEST_SOFT_L';
+    if(v>=.875) return 'LOWER_ABDOMEN';
+    if(u<.435) return v<.834?'LIVER_FLANK':'LOWER_ABDOMEN';
+    if(u<.54) return v<.785?'UPPER_ABDOMEN':v<.84?'NAVEL_CENTER':'LOWER_ABDOMEN';
+    if(u<.604) return v<.812?'STOMACH':'OBLIQUE_LOW';
+    return v<.814?'SPLEEN_FLANK':'OBLIQUE_LOW';
+  }
+
+  function queryHitbox(gx,gy) {
+    if(!hitFrame||!liveHitboxes.length) return null;
+    const {stage,st,zoom,fx,fy,dx,dy}=hitFrame;
+    const x=(gx-W/2-dx)/zoom+fx, y=(gy-H/2-dy)/zoom+fy;
+    const ix=Math.floor((x-st.left)*SAK_W/st.w), iy=Math.floor((y-st.top)*SAK_H/st.h);
+    if(ix<0||ix>=SAK_W||iy<0||iy>=SAK_H||(_bridgePrev[(iy*SAK_W+ix)*4+3]<24&&!idleArmOpaque(ix,iy))) return null;
+    const u=(x-stage.left)/stage.w, v=(y-stage.top)/stage.h;
+    const fill=silhouetteZone(u,v,hasLiveGuard);
+    let best=null;
+    for(const hb of liveHitboxes){
+      if(best && best.priority>=hb.priority) continue;
+      const nx=(x-hb.x)/hb.rx, ny=(y-hb.y)/hb.ry;
+      if(nx*nx+ny*ny<=1) best=hb;
     }
-    if (best) return best;
-    let near = null, bestD2 = 1.65;
-    for (const hb of liveHitboxes) {
-      if (ZONES[hb.zone] && ZONES[hb.zone].isGuard) continue;
-      const nx = (gx - hb.x) / Math.max(1, hb.rx);
-      const ny = (gy - hb.y) / Math.max(1, hb.ry);
-      const d2 = nx * nx + ny * ny;
-      if (d2 < bestD2) { bestD2 = d2; near = hb; }
+    if(best && ZONES[best.zone].isGuard && !(v>.51&&v<.565&&Math.abs(u-.5)<.052)) return best;
+    if(fill==='CHIN' && v>.51) return liveHitboxes.find(h=>h.zone==='CHIN');
+    return best || liveHitboxes.find(h=>h.zone===fill) || null;
+  }
+
+  let armMask;
+  function idleArmOpaque(x,y){
+    if(!imgs.idle_layers || !_idleForearmOverlay.active)return false;
+    if(!armMask){
+      const c=document.createElement('canvas');
+      c.width=SAK_W*3;c.height=SAK_H;
+      const a=c.getContext('2d');
+      a.drawImage(imgs.idle_layers,0,0,c.width,c.height);
+      armMask=a.getImageData(0,0,c.width,c.height).data;
     }
-    return near;
+    const o=_idleForearmOverlay;
+    return ['L','R'].some((side,i)=>{
+      const pivot=i?204:52,dx=x-pivot-o['dx'+side],dy=y-260-o['elbowDy'+side];
+      const a=o['rot'+side],cs=Math.cos(a),sn=Math.sin(a);
+      const u=Math.round(pivot+dx*cs+dy*sn),v=Math.round(260+dy*cs-dx*sn);
+      return u>=0&&u<SAK_W&&v>=0&&v<SAK_H&&armMask[((3*v+i+1)*SAK_W+u)*4+3]>=24;
+    });
+  }
+  function fadeGloves(){
+    // Only fade red glove pixels, keeping hair, wraps and collision alpha intact.
+    const img=sakugaCtx.getImageData(0,0,SAK_W,SAK_H), p=img.data;
+    for(let y=148;y<239;y++) for(let x=0;x<SAK_W;x++){
+      const i=(y*SAK_W+x)*4;
+      if(Math.abs(x-128)>29 && p[i]>p[i+1]*1.65 && p[i]>p[i+2]*1.55) p[i+3]*=.48;
+    }
+    sakugaCtx.putImageData(img,0,0);
+  }
+
+  const coverageCanvas=document.createElement('canvas');
+  coverageCanvas.width=128; coverageCanvas.height=176;
+  const coverageRGB=Object.fromEntries(Object.entries(ZONES).map(([id,z])=>[id,parseInt(z.col.slice(1),16)]));
+  let coveragePixels=null;
+  function drawCoverage({st}){
+    // Display the same alpha-qualified routing used by the cursor, including
+    // the space between the original target ellipses.
+    const {zoom,fx,fy,dx,dy}=hitFrame;
+    const canvas=coverageCanvas, pen=canvas.getContext('2d');
+    const pixels=coveragePixels||(coveragePixels=pen.createImageData(canvas.width,canvas.height));
+    const data=pixels.data;
+    for(let y=0;y<canvas.height;y++){
+      const gy=(st.top+(y+.5)*st.h/canvas.height-fy)*zoom+H/2+dy;
+      for(let x=0;x<canvas.width;x++){
+        const gx=(st.left+(x+.5)*st.w/canvas.width-fx)*zoom+W/2+dx;
+        const target=queryHitbox(gx,gy), i=(y*canvas.width+x)*4;
+        if(!target){data[i+3]=0;continue}
+        const rgb=coverageRGB[target.zone];
+        data[i]=rgb>>16;data[i+1]=(rgb>>8)&255;data[i+2]=rgb&255;
+        data[i+3]=target.zone===hoveredHB?.zone?125:58;
+      }
+    }
+    pen.putImageData(pixels,0,0);
+    ctx.drawImage(canvas,st.left,st.top,st.w,st.h);
+  }
+
+  function drawPoseGuide(st){
+    ctx.save(); ctx.strokeStyle='#5fffe1';ctx.fillStyle='#fff';ctx.lineWidth=2;
+    for(const path of [
+      [[.5,.42],[.5,.56],[.5,.645],[.5,.758],[.5,.865]],
+      [[.355,.595],[.5,.56],[.645,.595]],
+      ...[-1,1].map(s=>[[.5+s*.145,.595],[.5+s*.29,.74],[.5+s*.2,.545]]),
+      [[.36,.86],[.5,.865],[.64,.86]]
+    ]){
+      ctx.beginPath();
+      for(const [u,v] of path)ctx.lineTo(...celUVToScreen(u,v,st));
+      ctx.stroke();
+      for(const [u,v] of path){ctx.beginPath();ctx.arc(...celUVToScreen(u,v,st),4,0,Math.PI*2);ctx.fill()}
+    }
+    ctx.restore();
   }
 
   // --- Physiology & Combat Triggers ---
@@ -968,7 +1510,7 @@ const RIG_META = __RIG_META_JSON__;
 
   function addRetchPressure(amount) {
     if (opp.isKO || opp.isDownCounting || opp.kdAnim || opp.retchTimer > 0) return false;
-    opp.retchMeter = Math.min(100, opp.retchMeter + amount);
+    opp.retchMeter = Math.min(100, opp.retchMeter + amount*getSubsystemModifiers(opp.subsystems).retchMult);
     if (opp.retchMeter >= 100) {
       opp.retchMeter = 36;
       opp.retchTimer = 1.65;
@@ -1027,6 +1569,54 @@ const RIG_META = __RIG_META_JSON__;
   }
 
   // --- Player Punch Execution: Stage 1 (APPROACH — Glove Launch + Pre-Impact Expression Lead) ---
+  function punchStartupTime(g) {
+    if (g.punchType === 'jab') return 0.08;
+    if (g.punchType === 'uppercut') return g.isHeavy ? 0.15 : 0.09;
+    if (g.punchType === 'straight') return 0.11;
+    return 0.14; // hooks
+  }
+  // How readable each punch is (fast jabs are hard to read, charged heavies are telegraphed).
+  const PUNCH_READABILITY = { jab: 0.55, straight: 0.85, hook_left: 0.75, hook_right: 0.75, uppercut: 0.80 };
+  function anticipationChance(g) {
+    const blind = opp.state === 'TELEGRAPH' || opp.state === 'STRIKE' || opp.state === 'RECOVER' || opp.state === 'RETCHING'
+      || opp.state === 'STUNNED' || opp.state === 'LIVER_AGONY' || opp.dizzy > 0 || opp.winded > 0 || opp.stagger > 0;
+    if (blind) return 0;
+    let read = PUNCH_READABILITY[g.punchType] || 0.7;
+    if (g.punchType === 'uppercut' && !g.isHeavy) read = 0.62;
+    read += (g.chargeT || 0) * 0.12;
+    return Math.max(0, Math.min(0.95, ((opp.focus / 100) - 0.15) / 0.75 * read));
+  }
+  function rollAnticipation(zone, g) {
+    const z = ZONES[zone];
+    if (!z || z.isGuard) return { kind: 'GUARD', reacted: false, p: 0 };
+    const p = anticipationChance(g);
+    return { kind: 'BODY', reacted: Math.random() < p, p };
+  }
+  function beginAnticipation(antic, startup) {
+    if (antic.kind === 'GUARD') return;
+    if (antic.reacted) {
+      opp.braceT = startup + 0.40; opp.slackT = 0;
+
+    } else {
+      opp.slackT = startup + 0.25; opp.braceT = 0;
+
+    }
+  }
+  const ANTIC_MULT = {
+    BRACED: { hp: 0.70, breath: 0.55, visceral: 0.45, stun: 0.75, balance: 0.80, dent: 0.55, focus: -6 },
+    BROKEN: { hp: 1.10, breath: 1.25, visceral: 1.25, stun: 1.10, balance: 1.10, dent: 1.15, focus: -30 },
+    OPEN:   { hp: 1.20, breath: 1.40, visceral: 1.55, stun: 1.25, balance: 1.20, dent: 1.30, focus: -18 },
+    NONE:   { hp: 1.00, breath: 1.00, visceral: 1.00, stun: 1.00, balance: 1.00, dent: 1.00, focus: 0 },
+  };
+  // Outcome is finalised at contact: a read punch can still smash through the clenched core.
+  function resolveAnticipation(antic, isCounter, punchForce) {
+    if (!antic || antic.kind === 'GUARD') return 'NONE';
+    if (isCounter || !antic.reacted) return 'OPEN';
+    const f = opp.focus / 100;
+    const braceCap = (0.9 + 1.1 * f) * (1 - (opp.wear || 0) * 0.35) * (0.6 + 0.4 * opp.lucidity / 100);
+    return punchForce > braceCap ? 'BROKEN' : 'BRACED';
+  }
+
   function applyPlayerPunch(gx, gy, isHeavy, gesture = null) {
     if (player.isKO || player.realignActive || opp.isKO || opp.isDownCounting || opp.kdAnim || opp.getupAnim) return;
     const hb = queryHitbox(gx, gy);
@@ -1042,11 +1632,24 @@ const RIG_META = __RIG_META_JSON__;
       sakuga.reset();
     }
 
-    const g = gesture ? { ...gesture } : {
+    let g = gesture ? { ...gesture } : {
       punchType: isHeavy ? 'straight' : 'jab', isHeavy,
       dirX: gx < 640 ? 0.25 : -0.25, dirY: -0.2,
       power: isHeavy ? 1.24 : 0.80, speed: isHeavy ? 1.0 : 1.25, useLeft: gx < 640,
     };
+    // Project the nose into pointer space. A swaying opponent can cross
+    // the viewport midpoint between jabs. Keep the glove and turn in sync.
+    if (g.punchType === 'jab' && ZONES[hb.zone].isHead && hb.zone !== 'CHIN') {
+      const nose = liveHitboxes.find(h => h.zone === 'FACE_CENTER');
+      if (nose) {
+        const {fx, zoom, dx} = hitFrame;
+        const center = W / 2 + (nose.x - fx) * zoom + dx;
+        if (Math.abs(gx - center) > .5) {
+          g.useLeft = gx < center;
+          g.dirX = g.useLeft ? .2 : -.2;
+        }
+      }
+    }
     // Attacking Lower Abdomen, Stomach, Navel, Solar Plexus, Chest Center, or Jaw (CHIN)
     // ALWAYS fires as a bottom-to-top rising Uppercut scooping upward from underneath!
     const isCenterlineUppercut = (
@@ -1055,7 +1658,7 @@ const RIG_META = __RIG_META_JSON__;
       hb.zone === 'NAVEL_CENTER' ||
       hb.zone === 'STOMACH' ||
       hb.zone === 'UPPER_ABDOMEN' ||
-      hb.zone === 'CHEST_CENTER'
+      hb.zone === 'CHEST_STERNUM'
     );
     if (isCenterlineUppercut) {
       g.punchType = 'uppercut';
@@ -1067,6 +1670,10 @@ const RIG_META = __RIG_META_JSON__;
       }
     }
 
+    if(hb.zone==='CHIN') {
+      g={...g, punchType:'uppercut', dirX:g.useLeft ? 0.14:-.14, dirY:-.99, chinLock:true};
+      gx=hb.x; gy=hb.y;
+    }
     const fat = Math.max(0, Math.min(1, (26 - player.stamina) / 26));
     const minCost = g.isHeavy ? 6 : 3;
     if (player.stamina < minCost) { spawnCallout('EXHAUSTED! 喘息恢復中...', '#93c5fd', false); return; }
@@ -1085,7 +1692,7 @@ const RIG_META = __RIG_META_JSON__;
     player.punchTarget = [gx, gy];
     player.punchLeft = g.useLeft;
     player.punchProg = 0;
-    // Stage 1 outbound contact occurs at punchProg = 0.18 (~52ms jab / ~78ms heavy cannonball flight)
+    // Startup time is gesture-specific. The return uses the normal punch duration.
     player.punchDur = ((g.isHeavy ? 0.42 : 0.29) / activeGlove.speedMult) / fatSpd;
     player.punchFatigueSnap = fat;
     player.punchInFlesh = false;
@@ -1100,7 +1707,10 @@ const RIG_META = __RIG_META_JSON__;
     punchTrails.push({ x0: originX, y0: originY, x1: gx, y1: gy, col: g.isHeavy ? '#ffbe0b' : '#ffffff', w: g.isHeavy ? 16 : 8, t: 0, dur: 0.22 });
 
     // Defer Stage 2 (Contact Spark, Dent, Sound, Hitstop, Damage, Impact/KD Clip) until fist physically reaches target!
-    player.pendingImpact = { gx, gy, g, zk: hb.zone, fatPow, fatSpd, wasHitstun, resolved: false };
+    const antic=rollAnticipation(hb.zone,g);
+    const startup=punchStartupTime(g)/activeGlove.speedMult/fatSpd;
+    beginAnticipation(antic,startup);
+    player.pendingImpact = { gx, gy, g, antic, startup, zk: hb.zone, fatPow, fatSpd, wasHitstun, resolved: false };
   }
 
   // --- Stage 2+ (CONTACT & HITSTOP -> PENETRATION SLOW-MO -> BRANCH A/B/C) ---
@@ -1111,10 +1721,14 @@ const RIG_META = __RIG_META_JSON__;
     const { gx, gy, g, zk, fatPow, wasHitstun } = imp;
     const z = ZONES[zk];
     if (!z) return;
+    contactTime=presentationTime; contactAimX=player.mouseX; contactAimY=player.mouseY;
+    const arm=getSubsystemModifiers(player.subsystems);
+    const force=g.useLeft?arm.leftArmMult:arm.rightArmMult;
 
     // --- GUARDED HIT (Disabled during Branch C Hitstun so player can chain combos!) ---
     if (z.isGuard && !wasHitstun) {
-      const gDmg = (g.isHeavy ? 26 : 12) * activeGlove.mass * g.power;
+      const gDmg = (g.isHeavy ? 26 : 12) * activeGlove.guardDmgMult * g.power * force;
+      applyZoneToSubsystems(opp.subsystems,zk,(g.isHeavy?18:10)*activeGlove.pressureMult*force,'櫻');
       opp.guardInt = Math.max(0, opp.guardInt - gDmg);
       opp.blockFlashTimer = g.isHeavy ? 0.42 : 0.32;
       playPunch(0.11, 120, 62, 0.36, 0.18);
@@ -1123,6 +1737,7 @@ const RIG_META = __RIG_META_JSON__;
       opp.springVRot += g.dirX * 0.35;
       opp.hairVX -= g.dirX * 4.0;
       shake = Math.max(shake, g.isHeavy ? 5 : 2.5);
+      opp.zoneHits[zk]=(opp.zoneHits[zk]||0)+1;
       opp.snesGuardHits++;
       if (opp.guardInt <= 0) {
         opp.guardBroken = 2.4;
@@ -1135,7 +1750,7 @@ const RIG_META = __RIG_META_JSON__;
         spawnCallout('GUARD BREAK!! 雙臂震開、門戶大開!!', '#38bdf8', true);
       } else {
         spawnCallout(`BLOCKED (${z.name}) · 護架剩 ${Math.round(opp.guardInt)}%`, '#93c5fd', false);
-        if (aiMode !== 'free' && opp.snesGuardHits >= 3 && opp.state === 'IDLE') {
+        if (aiMode !== 'free' && opp.snesGuardHits >= 2 && opp.state === 'IDLE') {
           opp.snesGuardHits = 0;
           triggerSnesRetaliation(false);
         }
@@ -1144,7 +1759,9 @@ const RIG_META = __RIG_META_JSON__;
     }
 
     // --- CLEAN ANATOMICAL HIT! ---
-    const syn = computeSynergy(g.punchType, zk);
+    let syn = computeSynergy(g.punchType, zk);
+    const lightUp=g.chinLock&&!g.isHeavy;
+    if(lightUp) syn={...syn,dmg:1.12,stun:1.30};
     const isCounter = (opp.state === 'TELEGRAPH' || opp.state === 'RECOVER' || opp.state === 'RETCHING');
     const wasSnesRetal = (opp.state === 'TELEGRAPH' && opp.snesRetaliation);
     opp.snesRetaliation = false; opp.snesGuardHits = 0;
@@ -1152,17 +1769,40 @@ const RIG_META = __RIG_META_JSON__;
     // Snapshot pre-hit 4-way abdominal expression BEFORE deducting this punch's damage/breath/combo:
     const abTier = z.isAb ? resolveAbExprTier(!!g.isHeavy, isCounter, z.abKey || '') : 'fatigue';
 
-    const inhalingAtk = (opp.state === 'TELEGRAPH' && opp.currentAttack === 'uppercut');
-    const momentum = activeGlove.mass * activeGlove.speedMult * g.power * fatPow;
+    const inhalingAtk = zk==='UPPER_ABDOMEN' && (Math.sin(opp.breathPhase)>.35 || (opp.state==='TELEGRAPH' && opp.currentAttack==='center_body'));
+    const momentum = activeGlove.mass * activeGlove.speedMult * g.power * fatPow * force;
+    const anticOutcome = resolveAnticipation(imp.antic, isCounter, momentum * (g.isHeavy ? 1.4 : 1.0));
+    const aM = { ...ANTIC_MULT[anticOutcome] };
+    if (anticOutcome === 'OPEN' && isCounter) aM.hp = 1.0; // counter bonus already applies
+    opp.lastAntic = anticOutcome;
+    if (anticOutcome !== 'NONE') {
+      opp.focus = Math.max(0, opp.focus + aM.focus);
+      if (anticOutcome === 'BROKEN') { opp.coreBrokenT = 1.2; opp.braceT = 0; }
+      else if (anticOutcome === 'OPEN') { opp.slackT = Math.max(opp.slackT, 0.35); opp.braceT = 0; }
+      else { opp.braceT = Math.max(opp.braceT, 0.35); }
+    }
+    syn = { ...syn, visceral: syn.visceral * aM.visceral };
+
     const cMult = isCounter ? 1.45 : 1.0;
     const vMult = (opp.winded > 0 || opp.stagger > 0 || opp.dizzy > 0 || opp.guardBroken > 0 || opp.retchTimer > 0 || opp.postRiseVuln > 0) ? 1.25 : 1.0;
-    const hpDmg = (g.isHeavy ? 10.5 : 5.8) * momentum * syn.dmg * cMult * vMult * (aiMode === 'free' ? 0.60 : 1.0);
+    const prevD=opp.zoneDamage[zk]||0;
+    const nextD=opp.zoneDamage[zk]=Math.min(100,prevD+(g.punchType==='jab'?14:25)*Math.min(1.45,momentum)*cMult*activeGlove.pressureMult);
+    opp.zoneHits[zk]=(opp.zoneHits[zk]||0)+1;
+    const vuln=nextD>=75?1.30:nextD>=40?1.15:1;
+    if(prevD<75&&nextD>=75) spawnCallout(z.name+' 重度瘀傷 Lv.3','#c084fc',true);
+    else if(prevD<40&&nextD>=40) spawnCallout(z.name+' 瘀傷 Lv.2','#ff7aa8');
+    const sub=getSubsystemModifiers(opp.subsystems);
+    const subBaseAmt = (g.punchType === 'jab' ? 11 : (g.isHeavy ? 21 : 15)) * Math.min(1.45, momentum) * cMult * activeGlove.pressureMult;
+    applyZoneToSubsystems(opp.subsystems, zk, subBaseAmt, '櫻');
+    const hpDmg = (inhalingAtk?1.2:1)*vuln*aM.hp*(g.isHeavy ? 10.5 : 5.8) * momentum * syn.dmg * cMult * vMult * (aiMode === 'free' ? 0.60 : 1.0);
 
     opp.hp = Math.max(0, opp.hp - hpDmg);
     opp.fastPain = Math.min(1, opp.fastPain + (g.isHeavy ? 0.50 : 0.24));
     opp.impactFlash = g.isHeavy ? 0.95 : 0.52;
-    opp.zoneDamage[zk] = Math.min(100, (opp.zoneDamage[zk] || 0) + (g.isHeavy ? 26 : 13) * activeGlove.pressureMult);
-    applyOrganTrauma(zk, g.power, isCounter);
+    applyOrganTrauma(zk,g.power*force*activeGlove.pressureMult*aM.visceral,isCounter);
+    const before={breath:opp.breath,balance:opp.balance};
+    if(z.isAb&&opp.postRiseVuln>0) addRetchPressure(g.isHeavy?42:24);
+    if((zk==='NAVEL_CENTER'||zk==='UPPER_ABDOMEN')&&(opp.breath<38||opp.organs.stomach>=30||opp.organs.diaphragm>=45)) addRetchPressure(g.isHeavy?32:18);
     combo++; comboTimer = 2.4;
 
     player.punchInFlesh = !!z.isAb;
@@ -1171,9 +1811,9 @@ const RIG_META = __RIG_META_JSON__;
     opp.flushes.push({
       u: z.u, v: z.v, ru: z.ru, rv: z.rv,
       age: 0, dur: g.isHeavy ? 4.4 : 2.6,
-      strength: g.isHeavy ? 1.0 : 0.72,
+      strength: (g.isHeavy ? 1.0 : 0.72)*aM.dent*activeFighter.softnessMult,
       dentDur: (g.isHeavy ? 0.74 : 0.38) * hitstopMult,
-      isAb: !!z.isAb,
+      isAb: !!z.isAb, isHead: !!z.isHead,
       dirX: g.dirX || 0,
       isUppercut: g.punchType === 'uppercut',
     });
@@ -1189,7 +1829,8 @@ const RIG_META = __RIG_META_JSON__;
     if (zk === 'UPPER_ABDOMEN') {
       const bLoss = (g.isHeavy ? 34 : 18) * syn.breath * (inhalingAtk ? 1.65 : 1.0) * cMult;
       opp.breath = Math.max(0, opp.breath - bLoss);
-      opp.breathFreeze = Math.max(opp.breathFreeze, g.isHeavy ? 2.0 : 1.1);
+      opp.lucidity=Math.max(0,opp.lucidity-(g.isHeavy?14:7)*syn.visceral*fatPow);
+      opp.breathFreeze = Math.max(opp.breathFreeze,(g.isHeavy?2.4:1.4)*syn.breath);
       opp.diaphragmSpasm = Math.max(opp.diaphragmSpasm, g.isHeavy ? 1.2 : 0.5);
       opp.winded = Math.max(opp.winded, g.isHeavy ? 2.4 : 1.2);
       spawnMist(640, 265, 6);
@@ -1197,13 +1838,16 @@ const RIG_META = __RIG_META_JSON__;
     } else if (zk === 'NAVEL_CENTER') {
       opp.breath = Math.max(0, opp.breath - (g.isHeavy ? 26 : 14) * syn.breath);
       opp.balance = Math.max(0, opp.balance - (g.isHeavy ? 24 : 12));
+      opp.breathFreeze=Math.max(opp.breathFreeze,(g.isHeavy?1.8:.9)*syn.breath);
+      opp.visceralPain=Math.min(1,opp.visceralPain+(g.isHeavy ? 0.32:.14)*syn.visceral*fatPow);
+      opp.lucidity=Math.max(0,opp.lucidity-(g.isHeavy?12:5)*syn.visceral*fatPow);
       opp.winded = Math.max(opp.winded, 1.5);
       calloutText = '肚臍腹中重擊! 核心塌陷!';
     } else if (zk === 'STOMACH') {
       opp.breath = Math.max(0, opp.breath - (g.isHeavy ? 20 : 10));
       opp.visceralPain = Math.min(1, opp.visceralPain + (g.isHeavy ? 0.35 : 0.16));
       if (g.isHeavy || isCounter) { opp.stomachPending = true; opp.stomachTimer = 0.25; opp.stomachIntensity = Math.min(1.6, momentum * syn.visceral); }
-      addRetchPressure((g.isHeavy ? 38 : 18) * syn.visceral * cMult);
+      addRetchPressure((g.isHeavy ? 38 : 22) * (1+opp.organs.stomach/120) * syn.visceral * cMult);
       calloutText = '胃區重擊! 強烈噁心翻湧!';
     } else if (zk === 'LIVER_FLANK') {
       opp.breath = Math.max(0, opp.breath - (g.isHeavy ? 22 : 11));
@@ -1212,10 +1856,13 @@ const RIG_META = __RIG_META_JSON__;
         opp.liverIntensity = Math.min(1.75, momentum * syn.visceral * cMult);
         calloutText = 'LIVER SHOT! 肝臟延遲休克觸發中...';
       } else calloutText = '右側腹肝臟擊中!';
-      addRetchPressure((g.isHeavy ? 24 : 10) * cMult);
+      addRetchPressure((opp.organs.liver>=50?(g.isHeavy?34:18):(g.isHeavy?24:10)) * cMult);
     } else if (zk === 'LOWER_ABDOMEN' || zk === 'OBLIQUE_LOW') {
       opp.balance = Math.max(0, opp.balance - (g.isHeavy ? 38 : 19) * cMult);
       if (opp.balance < 38 || g.isHeavy) opp.stagger = Math.max(opp.stagger, 1.9);
+      opp.visceralPain=Math.min(1,opp.visceralPain+(g.isHeavy ? 0.28:.14)*syn.visceral*fatPow);
+      if(zk==='OBLIQUE_LOW') opp.rightWeak=Math.max(opp.rightWeak,(g.isHeavy?3.5:1.8)*syn.visceral);
+      else opp.lucidity=Math.max(0,opp.lucidity-(g.isHeavy?9:4)*fatPow);
       addRetchPressure(g.isHeavy ? 18 : 8);
       calloutText = zk === 'OBLIQUE_LOW' ? '腹斜肌側擊! 軀幹失衡!' : '下腹丹田震盪! 雙膝發軟!';
     } else if (zk === 'SPLEEN_FLANK') {
@@ -1224,10 +1871,12 @@ const RIG_META = __RIG_META_JSON__;
       calloutText = '左側腹脾肋受創! 右重拳削弱!';
     } else if (z.isChest) {
       opp.breath = Math.max(0, opp.breath - (g.isHeavy ? 18 : 9));
+      if(zk==='CHEST_STERNUM') opp.breathFreeze=Math.max(opp.breathFreeze,g.isHeavy?1.1:.6);
+      else opp.fastPain=Math.min(1,opp.fastPain+(g.isHeavy ? 0.65:.42)*fatPow);
       calloutText = `${z.name}震盪!`;
     } else if (z.isHead) {
       const stunAdd = (zk === 'CHIN' ? 36 : (zk === 'FACE_CENTER' ? 22 : 32)) * (g.isHeavy ? 1 : 0.45) * activeGlove.stunMult * syn.stun * cMult;
-      opp.stun = Math.min(100, opp.stun + stunAdd);
+      opp.stun = Math.min(100, opp.stun + stunAdd*aM.stun*vuln*sub.stunTakenMult);
       opp.lucidity = Math.max(0, opp.lucidity - (g.isHeavy ? 22 : 9));
       if (zk === 'FACE_CENTER') { opp.visionBlur = Math.max(opp.visionBlur, 4.5); opp.tearGlint = 1.0; }
       if (zk.startsWith('TEMPLE')) opp.balance = Math.max(0, opp.balance - (g.isHeavy ? 30 : 14));
@@ -1241,6 +1890,9 @@ const RIG_META = __RIG_META_JSON__;
         : (zk === 'FACE_CENTER' ? '鼻樑命中! 淚目高護臉 (腹部空門!)' : `${z.name}命中! 腦震盪上升!`);
     }
 
+    opp.breath=Math.max(0,before.breath-(before.breath-opp.breath)*vuln*aM.breath);
+    opp.balance=Math.max(0,before.balance-(before.balance-opp.balance)*vuln*aM.balance);
+    if(g.chinLock) calloutText=lightUp?'輕下勾拳 ↑ 下巴命中':'重下勾拳 ↑ 下巴命中';
     if (wasSnesRetal) { calloutText = 'CROSS-COUNTER!! 雙重反擊截斷!!'; calloutCol = '#ffe040'; }
     else if (isCounter) { calloutText = `COUNTER!! ${calloutText}`; calloutCol = '#ffe040'; }
     else if (abTier === 'unguarded') { calloutText = `UNGUARDED!! ${calloutText}`; calloutCol = '#72efdd'; }
@@ -1248,7 +1900,7 @@ const RIG_META = __RIG_META_JSON__;
 
     if (opp.state !== 'RETCHING') {
       opp.state = 'HITSTUN';
-      opp.stateTimer = g.isHeavy ? 0.58 : 0.32;
+      opp.stateTimer = lightUp ? .46 : g.isHeavy ? 0.58 : 0.32;
     }
     if (opp.stun >= 100) {
       opp.stun = 35; opp.dizzy = 3.0; opp.state = 'STUNNED'; opp.stateTimer = 1.8;
@@ -1256,13 +1908,16 @@ const RIG_META = __RIG_META_JSON__;
       spawnCallout('DIZZY!! 暈眩大空門!!', '#ff4d6d', true);
     }
 
-    opp.springVX += recoilX; opp.springVY += recoilY; opp.springVRot += recoilRot;
-    spawnSpark(gx, gy, calloutCol, isCounter ? 1.45 : (g.isHeavy ? 1.22 : 1.05));
+    opp.springVX += recoilX/activeFighter.ribMassMult; opp.springVY += recoilY/activeFighter.ribMassMult; opp.springVRot += recoilRot;
+    spawnSpark(gx, gy, calloutCol, isCounter ? 1.45 : (g.isHeavy ? 1.22 : 1.05),
+      z.isHead ? (g.useLeft ? -1 : 1) : 0);
+    if(z.isHead) punchTrails.length=0;
     spawnSweat(gx, gy - (z.isAb ? 160 : 15), isCounter ? 18 : (g.isHeavy ? 13 : 5));
     playPunch(g.isHeavy ? 0.24 : 0.13, z.isAb ? 115 : 195, z.isAb ? 32 : 58, g.isHeavy ? 0.72 : 0.42, 0.32);
     shake = Math.max(shake, isCounter ? 15 : (g.isHeavy ? 10 : 4));
 
-    if (isCounter) hs.trigger('counter');
+    if (lightUp) hs.trigger('light');
+    else if (isCounter) hs.trigger('counter');
     else if (g.isHeavy) hs.trigger(z.isHead ? 'heavy_head' : 'heavy_body');
     else hs.trigger('light');
 
@@ -1337,12 +1992,23 @@ const RIG_META = __RIG_META_JSON__;
 
   // --- 60fps Main Update ---
   function update(realDt) {
+    presentationTime+=realDt;
     hs.step(realDt);
     sakuga.step(realDt);
     cam.step(realDt);
     const ws = hs.worldScale();
     const dt = realDt * ws;
     tNow += dt;
+    stepSubsystems(opp.subsystems,realDt);
+    stepSubsystems(player.subsystems,realDt);
+    const oppSubMod=getSubsystemModifiers(opp.subsystems);
+    const plSubMod=getSubsystemModifiers(player.subsystems);
+    for(const key of ['braceT','slackT','coreBrokenT']) opp[key]=Math.max(0,opp[key]-dt);
+    if(!opp.isKO&&!opp.isDownCounting&&!opp.kdAnim){
+      const focusCap = Math.max(0, Math.min(100, opp.lucidity * (1 - opp.stun / 160) * (0.55 + 0.45 * opp.breath / 100)));
+      if (opp.focus > focusCap) opp.focus = Math.max(focusCap, opp.focus - 40 * dt);
+      else opp.focus = Math.min(focusCap, opp.focus + (opp.state === 'IDLE' ? 14 : 5) * dt);
+    }
 
     if (!hs.isFrozen() && hs.bufPunch) {
       const bp = hs.bufPunch; hs.bufPunch = null;
@@ -1467,10 +2133,10 @@ const RIG_META = __RIG_META_JSON__;
       opp.flushes[i].age += realDt;
       if (opp.flushes[i].age >= opp.flushes[i].dur) opp.flushes.splice(i, 1);
     }
-    const vfxScale = sakuga.isInHitstopFreeze() ? 0.0 : (sakuga.isInSlowMoClimax() ? 0.15 : 1.0);
-    for (let i = sparks.length - 1; i >= 0; i--) { sparks[i].t += realDt * (sakuga.isInHitstopFreeze() ? 0.0 : 1.0); if (sparks[i].t >= sparks[i].dur) sparks.splice(i, 1); }
+    const vfxScale = sakuga.isInSlowMoClimax() ? .7 : 1;
+    for (let i = sparks.length - 1; i >= 0; i--) { sparks[i].t += realDt; if (sparks[i].t >= sparks[i].dur) sparks.splice(i, 1); }
     for (let i = dustRings.length - 1; i >= 0; i--) { dustRings[i].t += realDt; if (dustRings[i].t >= dustRings[i].dur) dustRings.splice(i, 1); }
-    for (let i = sfxStamps.length - 1; i >= 0; i--) { sfxStamps[i].t += realDt * (sakuga.isInHitstopFreeze() ? 0.0 : 1.0); if (sfxStamps[i].t >= sfxStamps[i].dur) sfxStamps.splice(i, 1); }
+    for (let i = sfxStamps.length - 1; i >= 0; i--) { sfxStamps[i].t += realDt; if (sfxStamps[i].t >= sfxStamps[i].dur) sfxStamps.splice(i, 1); }
     for (let i = sweatDrops.length - 1; i >= 0; i--) {
       const s = sweatDrops[i]; s.t += realDt * 0.85 * vfxScale;
       s.x += s.vx * realDt * 0.65 * vfxScale; s.y += s.vy * realDt * 0.65 * vfxScale; s.vy += 680 * realDt * 0.65 * vfxScale;
@@ -1535,10 +2201,10 @@ const RIG_META = __RIG_META_JSON__;
       } else {
         opp.breathPhase = (opp.breathPhase + dt * (opp.winded > 0 ? 6.2 : 2.9)) % (Math.PI * 2);
         if (opp.breathFreeze > 0) opp.breathFreeze = Math.max(0, opp.breathFreeze - dt);
-        else opp.breath = Math.min(100, opp.breath + dt * (opp.winded > 0 ? 7.5 : 13.0));
-        opp.balance = Math.min(100, opp.balance + dt * 11.0);
+        else opp.breath = Math.min(100, opp.breath + dt * (opp.winded > 0 ? 7.5 : 13.0)*oppSubMod.breathRegenMult);
+        opp.balance = Math.min(100, opp.balance + dt * 11.0*oppSubMod.balanceRegenMult);
         opp.stun = Math.max(0, opp.stun - dt * 6.5);
-        opp.guardInt = Math.min(100, opp.guardInt + dt * (opp.guardBroken > 0 ? 0 : 9.0));
+        opp.guardInt = Math.min(100, opp.guardInt + dt * (opp.guardBroken > 0 ? 0 : 9.0)*oppSubMod.guardRegenMult);
         opp.fastPain = Math.max(0, opp.fastPain - dt * 0.45);
         opp.visceralPain = Math.max(0, opp.visceralPain - dt * 0.14);
         opp.retchMeter = Math.max(0, opp.retchMeter - dt * 3.5);
@@ -1559,7 +2225,7 @@ const RIG_META = __RIG_META_JSON__;
           if (opp.liverTimer < 0.16) opp.facePallor = Math.max(opp.facePallor, 0.72);
           if (opp.liverTimer <= 0) {
             opp.liverPending = false;
-            const inten = opp.liverIntensity; opp.liverIntensity = 0;
+            const inten = opp.liverIntensity*oppSubMod.liverShockMult; applySubsystemDamage(opp.subsystems,'liver',10*inten,'櫻'); opp.liverIntensity = 0;
             opp.hp = Math.max(0, opp.hp - (aiMode === 'free' ? 8 : 12) * inten);
             opp.breath = Math.max(0, opp.breath - 30 * inten);
             opp.balance = Math.max(0, opp.balance - 38 * inten);
@@ -1589,7 +2255,7 @@ const RIG_META = __RIG_META_JSON__;
           opp.stomachTimer -= dt;
           if (opp.stomachTimer <= 0) {
             opp.stomachPending = false;
-            const inten = opp.stomachIntensity; opp.stomachIntensity = 0;
+            const inten = opp.stomachIntensity; applySubsystemDamage(opp.subsystems,'stomach',8*inten,'櫻'); opp.stomachIntensity = 0;
             opp.hp = Math.max(0, opp.hp - 6 * inten);
             opp.breath = Math.max(0, opp.breath - 18 * inten);
             opp.nausea = Math.max(opp.nausea, 2.6 * inten);
@@ -1634,7 +2300,7 @@ const RIG_META = __RIG_META_JSON__;
             if (opp.breathMistTimer <= 0) { opp.breathMistTimer = opp.winded > 0 ? 0.62 : 0.98; spawnMist(640, 265, 4); }
           }
           if (aiEnabled && opp.guardBroken <= 0 && !player.realignActive) {
-            opp.attackCd -= dt * (opp.winded > 0 || opp.stagger > 0 ? 0.55 : 1.0);
+            opp.attackCd -= dt * oppSubMod.cadenceMult * (opp.winded > 0 || opp.stagger > 0 ? 0.55 : 1.0);
             if (opp.attackCd <= 0) {
               const pick = OPP_ATTACK_KEYS[Math.floor(Math.random() * OPP_ATTACK_KEYS.length)];
               startOppAttack(pick, false);
@@ -1645,7 +2311,7 @@ const RIG_META = __RIG_META_JSON__;
           if (opp.stateTimer <= 0) {
             opp.snesRetaliation = false; opp.state = 'STRIKE'; opp.stateTimer = 0.28;
             const atk = OPP_ATTACKS[opp.currentAttack] || OPP_ATTACKS.center_head;
-            let dmg = atk.dmg;
+            let dmg = atk.dmg*(atk.isRightHand?oppSubMod.rightArmMult:oppSubMod.leftArmMult);
             if (opp.rightWeak > 0 && atk.isRightHand) dmg *= 0.62;
             if (opp.visionBlur > 0) dmg *= 0.82;
             opp.attackCd = 1.45 + Math.random() * 0.85;
@@ -1655,10 +2321,17 @@ const RIG_META = __RIG_META_JSON__;
               playChime(0.20, 1100, 1680, 0.18);
               spawnCallout('NICE DODGE!! 完美閃避反擊機會!', '#4ade80', true);
             } else if (player.defState === 'BLOCK') {
+              applySubsystemDamage(player.subsystems, 'arm_left', dmg * 0.65, '我方', true);
+              applySubsystemDamage(player.subsystems, 'arm_right', dmg * 0.65, '我方', true);
+              applySubsystemDamage(player.subsystems, 'chest', dmg * 0.22, '我方', false);
               player.hp = Math.max(0, player.hp - dmg * 0.25); player.stamina = Math.max(0, player.stamina - 10);
               player.hurtFlash = 0.35; shake = 6; playPunch(0.12, 110, 70, 0.32, 0.2);
               spawnCallout('GUARDED 格擋成功', '#60a5fa', false);
             } else {
+              const target=opp.currentAttack.endsWith('_head')?'head':
+                ({left_body:'stomach',right_body:'liver',center_body:'solar_plexus'})[opp.currentAttack]||'lower_gut';
+              applySubsystemDamage(player.subsystems,target,dmg*1.45,'我方');
+              applySubsystemDamage(player.subsystems,target==='solar_plexus'?'lower_gut':'chest',dmg*.4,'我方',false);
               player.hp = Math.max(0, player.hp - dmg); player.hurtFlash = 0.85; shake = 15; combo = 0;
               playPunch(0.22, 130, 42, 0.65, 0.28);
               spawnCallout(`HIT! 被擊中 -${Math.round(dmg)}`, '#ff4d6d', true);
@@ -1681,14 +2354,14 @@ const RIG_META = __RIG_META_JSON__;
 
     // Player Update
     if (player.exhaustedTimer > 0) player.exhaustedTimer = Math.max(0, player.exhaustedTimer - realDt);
-    const recRate = player.defState === 'BLOCK' ? 12 : (player.exhaustedTimer > 0 ? 15 : 30);
+    const recRate = (player.defState === 'BLOCK' ? 12 : (player.exhaustedTimer > 0 ? 15 : 30))*plSubMod.staminaRegenMult;
     if (!player.punchActive) player.stamina = Math.min(100, player.stamina + realDt * recRate);
     if (player.defTimer > 0) { player.defTimer -= realDt; if (player.defTimer <= 0 && player.defState !== 'BLOCK') player.defState = 'NEUTRAL'; }
     if (player.punchActive) {
       const penP = hs.penetrationProgress();
       if (player.pendingImpact && !player.pendingImpact.resolved) {
         // Stage 1 (APPROACH): Fist rockets from guard toward target; NO hit/dent/hitstop until reach === 1.0!
-        player.punchProg += realDt / player.punchDur;
+        player.punchProg += .18 * realDt / player.pendingImpact.startup;
         if (player.punchProg >= 0.18) {
           player.punchProg = 0.18;
           resolvePendingImpact(player.pendingImpact);
@@ -1854,6 +2527,14 @@ const RIG_META = __RIG_META_JSON__;
     return t * t * (3 - 2 * t);
   }
 
+  // Keep the inner edge of the arm motion outside the chest silhouette.
+  // Upper gloves can reach further in; below the armpit only forearms move.
+  function armBoundary(y){
+    return 100-26*smoothstep(181,221,y)+7*smoothstep(252,278,y);
+  }
+  function armWeight(x,boundary){
+    return smoothstep(boundary,boundary-16,Math.min(x,SAK_W-1-x));
+  }
   // Asymmetric physiological female boxing breathing state (ready for future abdominal injury/bruise layers!)
   // - Calm/healthy: ~3.1s controlled cycle (38% inhale -> 50% taut exhale -> 12% brief end-exhale pause), frames B0..B2
   // - Fatigued/winded/damaged: faster ~1.45s..2.3s labored heaving reaching B3 + guarded diaphragm micro-hitch on abdominal trauma
@@ -1968,12 +2649,68 @@ const RIG_META = __RIG_META_JSON__;
   let _bridgeStart = -10;
   let _bridgeDur = 0;
   const _idleForearmOverlay = { active: false, elbowDyL: 0, dxL: 0, rotL: 0, elbowDyR: 0, dxR: 0, rotR: 0 };
+  let bridgeFit=null;
+  const bridgeBuffer=document.createElement('canvas');
+  bridgeBuffer.width=SAK_W; bridgeBuffer.height=SAK_H;
+  const bridgeCtx=bridgeBuffer.getContext('2d',{willReadFrequently:true});
+  function registerPrevious(next,curBridgeCel){
+    const old=bridgeFit;
+    if(!old||(old.s===next.s&&old.x===next.x&&old.y===next.y)){
+      _bridgeFrom.set(_bridgePrev);return;
+    }
+    // Convert the previous cel to the new local space before the existing fade.
+    // The two images keep their own scale throughout the blend.
+    const ratio=old.s/next.s;
+    bridgeCtx.putImageData(new ImageData(_bridgePrev,SAK_W,SAK_H),0,0);
+    sakugaCtx.clearRect(0,0,SAK_W,SAK_H);
+    sakugaCtx.drawImage(bridgeBuffer,128*(1-ratio)+(old.x-next.x)/next.s,
+      (old.y-next.y)/next.s,SAK_W*ratio,SAK_H*ratio);
+    _bridgeFrom.set(sakugaCtx.getImageData(0,0,SAK_W,SAK_H).data);
+    sakugaCtx.putImageData(curBridgeCel,0,0);
+  }
 
-  function renderPureCelSakura() {
+  function jabTilt(hit) {
+    if (!hit.active || hit.phase !== 'IMPACT' || hit.kind !== 'head16' || hit.isHeavy) return 0;
+    const t = hit.timer / hit.dur;
+    return (hit.flipX ? -1 : 1) * 0.125 * smoothstep(0, .21, t) * smoothstep(.95, .33, t);
+  }
+
+  // Rotate the already mirrored face about the neck. Fade out above the
+  // gloves and across the neck so the shoulders remain stationary.
+  const jabSource = new Uint8ClampedArray(256 * 194 * 4);
+  function tiltJabHead(data, angle) {
+    jabSource.set(data.subarray(0, jabSource.length));
+    for (let y=64; y<193; y++) {
+      const neck = smoothstep(193, 170, y);
+      const guard = smoothstep(138, 168, y);
+      for (let x=4; x<252; x++) {
+        const dx=x-127.5, dy=y-184;
+        const a=angle*neck*(1-guard*smoothstep(22, 40, Math.abs(dx)));
+        if (!a) continue;
+        const c=Math.cos(a), s=Math.sin(a);
+        const u=x+(c-1)*dx+s*dy, v=y-s*dx+(c-1)*dy;
+        const ix=Math.floor(u), iy=Math.floor(v);
+        const out=(y*256+x)*4;
+        if (ix<0 || ix>=255 || iy<0 || iy>=193) {
+          data.fill(0,out,out+4);
+          continue;
+        }
+        const i=(iy*256+ix)*4, fx=u-ix, fy=v-iy, src=jabSource;
+        // Alpha-weighted sampling keeps the hair edges clean.
+        const p=(1-fx)*(1-fy)*src[i+3], q=fx*(1-fy)*src[i+7];
+        const r=(1-fx)*fy*src[i+1027], b=fx*fy*src[i+1031];
+        const alpha=p+q+r+b;
+        data[out+3]=alpha;
+        for(let k=0;k<3;k++) data[out+k]=alpha ?
+          (p*src[i+k]+q*src[i+4+k]+r*src[i+1024+k]+b*src[i+1028+k])/alpha : 0;
+      }
+    }
+  }
+
+  function renderPureCelSakura(st,cel) {
     sakugaCtx.clearRect(0, 0, SAK_W, SAK_H);
     _idleForearmOverlay.active = false;
     if (!assetsReady) return false;
-    const cel = getActiveCelFrame();
     if (!cel) return false;
 
     if (cel.isUnifiedSmoothIdle && imgs.idle_layers && ensureIdleBaseCache()) {
@@ -2058,7 +2795,7 @@ const RIG_META = __RIG_META_JSON__;
       // Layer 0.5: Extensible abdominal redness/sweat overlay channel (moves in sync with breathing, behind foreground gloves)
       drawAbdomenDamageOverlay(sakugaCtx, breathState);
 
-      const isDissolvingToIdle = (_bridgeHasPrev && _bridgeKey !== 'IDLE') || (_bridgeDur > 0 && (tNow - _bridgeStart) < _bridgeDur);
+      const isDissolvingToIdle = (_bridgeHasPrev && _bridgeKey !== 'IDLE') || (_bridgeDur > 0 && (presentationTime - _bridgeStart) < _bridgeDur);
       if (isDissolvingToIdle) {
         // Composite forearms onto sakugaCtx during the 145ms dissolve bridge back to Idle
         const sheet = imgs.idle_layers;
@@ -2173,11 +2910,26 @@ const RIG_META = __RIG_META_JSON__;
     const isKdOrGetup = sakuga.active && (sakuga.kind === 'kd' || sakuga.kind === 'getup');
     const celKey = cel.isUnifiedSmoothIdle
       ? 'IDLE'
-      : `${sakuga.active ? sakuga.sheetKey : 'PRE'}:${cel.idx}:${cel.flipX ? 1 : 0}:${cel.img ? cel.img.width : 0}`;
+      : `${imageKeys.get(cel.img)}:${cel.idx}:${cel.flipX ? 1 : 0}:${cel.img ? cel.img.width : 0}`;
     if (!_bridgeOut) _bridgeOut = sakugaCtx.createImageData(SAK_W, SAK_H);
     const curImg = sakugaCtx.getImageData(0, 0, SAK_W, SAK_H);
     const curData = curImg.data;
-    if (_bridgeHasPrev && celKey !== _bridgeKey) {
+    const tilt = !imgs.head_jaw_uppercut && cel.img === imgs.head_light_hit ? jabTilt(sakuga) : 0;
+    if (tilt) {
+      tiltJabHead(curData, tilt);
+      sakugaCtx.putImageData(curImg,0,0,0,64,SAK_W,129);
+    }
+    // Register each cel before blending. Previous frames are already
+    // projected, so a change of body width never resizes the previous head.
+    if(st.fit.bodyX && st.fit.bodyX!==1){
+      framing.projectBody(curData,st.fit.bodyX);
+      sakugaCtx.putImageData(curImg,0,0,0,193,SAK_W,SAK_H-193);
+    }
+    // Make the first original contact drawing visible on the exact hit
+    // tick, including repeated punches that share a sheet and frame index.
+    if (showContactCel(sakuga)) {
+      _bridgeDur=0;
+    } else if (_bridgeHasPrev && celKey !== _bridgeKey) {
       const wasIdle = (_bridgeKey === 'IDLE');
       const toIdle = (celKey === 'IDLE');
       const isImpactSnap = (sakuga.active && (sakuga.abTier === 'unguarded' || sakuga.abTier === 'heavy_gag' || sakuga.abTier === 'flank') && !toIdle)
@@ -2192,15 +2944,16 @@ const RIG_META = __RIG_META_JSON__;
         _bridgeDur = 0;
       }
       if (_bridgeDur > 0) {
-        _bridgeFrom.set(_bridgePrev);
-        _bridgeStart = tNow;
+        registerPrevious(st.fit,curImg);
+        _bridgeStart = presentationTime;
       }
     }
+    bridgeFit=st.fit;
     if (hs.isFrozen()) _bridgeDur = 0;
     _bridgeKey = celKey;
 
     if (_bridgeHasPrev && _bridgeDur > 0) {
-      const elapsed = tNow - _bridgeStart;
+      const elapsed = presentationTime - _bridgeStart;
       if (elapsed >= 0 && elapsed < _bridgeDur) {
         const a = smoothstep(0, 1, elapsed / _bridgeDur);
         const outD = _bridgeOut.data;
@@ -2215,10 +2968,9 @@ const RIG_META = __RIG_META_JSON__;
           const rowStart = y * SAK_W * 4;
           const rowEnd = rowStart + SAK_W * 4;
           for (let i = rowStart; i < rowEnd; i += 4) {
-            outD[i]     = _bridgeFrom[i]     * inv + curData[i]     * effA;
-            outD[i + 1] = _bridgeFrom[i + 1] * inv + curData[i + 1] * effA;
-            outD[i + 2] = _bridgeFrom[i + 2] * inv + curData[i + 2] * effA;
-            outD[i + 3] = _bridgeFrom[i + 3] * inv + curData[i + 3] * effA;
+            const left=_bridgeFrom[i+3]*inv, right=curData[i+3]*effA, alpha=left+right;
+            outD[i+3]=alpha;
+            for(let c=0;c<3;c++)outD[i+c]=alpha?(_bridgeFrom[i+c]*left+curData[i+c]*right)/alpha:0;
           }
         }
         sakugaCtx.putImageData(_bridgeOut, 0, 0);
@@ -2231,6 +2983,7 @@ const RIG_META = __RIG_META_JSON__;
       _bridgePrev.set(curData);
     }
     _bridgeHasPrev = true;
+    if(translucentGuard && !_idleForearmOverlay.active && !opp.kdAnim && !opp.getupAnim) fadeGloves();
 
     // Universal 3D Heightfield Abdominal Muscle-Cavity Indentation (Ref: docs/references/ab_muscle_indent_ref.png)
     // Strictly masked to exposed abdominal skin (y: 270..309) so gold bra band (<=269), gold waistband (>=310), and red gloves NEVER warp!
@@ -2446,9 +3199,9 @@ const RIG_META = __RIG_META_JSON__;
     }
 
     for (const fl of opp.flushes) {
-      const px = fl.u * SAK_W, py = fl.v * SAK_H;
+      const [px,py] = framing.uv(st,fl.u,fl.v);
       const baseR = Math.max(fl.ru * SAK_W, fl.rv * SAK_H) * 1.15;
-      if (fl.age < 0.14) {
+      if (!fl.isHead && fl.age < 0.14) {
         const ba = (1 - fl.age / 0.14) * 0.42 * fl.strength;
         const bg = sakugaCtx.createRadialGradient(px, py, 2, px, py, baseR * 0.68);
         bg.addColorStop(0, `rgba(255, 248, 242, ${ba})`);
@@ -2459,7 +3212,7 @@ const RIG_META = __RIG_META_JSON__;
       if (fl.age >= 0.06) {
         const rise = Math.min(1, (fl.age - 0.06) / 0.24);
         const fade = Math.max(0, 1 - Math.max(0, fl.age - 0.5) / Math.max(0.2, fl.dur - 0.5));
-        const fa = rise * fade * 0.42 * fl.strength;
+        const fa = rise * fade * (fl.isHead ? .107 : .42) * fl.strength;
         if (fa > 0.01) {
           const fg = sakugaCtx.createRadialGradient(px, py, 2, px, py, baseR * 1.15);
           fg.addColorStop(0, `rgba(196, 28, 72, ${fa})`);
@@ -2485,7 +3238,7 @@ const RIG_META = __RIG_META_JSON__;
       const rCol = Math.round(244 - 38 * t);
       const gCol = Math.round(86 - 52 * t);
       const bCol = Math.round(98 - 46 * t);
-      const alpha = 0.14 + 0.42 * Math.pow(t, 0.85);
+      const alpha = (z.isHead ? .35 : 1) * (0.14 + 0.42 * Math.pow(t, 0.85));
 
       sakugaCtx.save();
       if (z.isAb) {
@@ -2647,8 +3400,10 @@ const RIG_META = __RIG_META_JSON__;
         if (isLodging) { alpha = player.punchHeavy ? 0.48 : 0.52; lodgeTremor = sakuga.isPeakTremor() ? 3.2 : 2.0; }
         else alpha = 0.42 + reach * 0.12;
 
-        // Cannonball launch speed-cone streaks & 3 trailing perspective ghost fists along exact curve!
-        if (u < 0.38 && reach > 0.10) {
+        // Cannonball launch speed-cone streaks & 3 trailing perspective ghost fists!
+        const headContact=player.pendingImpact?.resolved && ZONES[player.pendingImpact.zk]?.isHead;
+        if(headContact) alpha *= .17+.83*smoothstep(.055,.19,presentationTime-contactTime);
+        if (!headContact && u < 0.38 && reach > 0.10) {
           const gSprite = activePunchSprite;
           ctx.save();
           ctx.globalAlpha = Math.max(0, (1 - u / 0.38) * 0.36);
@@ -2792,7 +3547,191 @@ const RIG_META = __RIG_META_JSON__;
     if (valText) { ctx.textAlign = 'right'; ctx.fillStyle = '#e2e8f0'; ctx.fillText(valText, x + w - 5, y + h - 3); }
   }
 
+  function subsystemColor(dmg, flash, nowSec) {
+    let r, g, b;
+    if (dmg < 15) {
+      const t = dmg / 15;
+      r = Math.round(52 + (235 - 52) * t * 0.35);
+      g = Math.round(186 + (175 - 186) * t * 0.35);
+      b = Math.round(158 + (65 - 158) * t * 0.35);
+    } else if (dmg < 40) {
+      const t = (dmg - 15) / 25;
+      r = Math.round(185 + (246 - 185) * t);
+      g = Math.round(190 + (160 - 190) * t);
+      b = Math.round(70 + (34 - 70) * t);
+    } else if (dmg < 75) {
+      const t = (dmg - 40) / 35;
+      r = Math.round(246 + (236 - 246) * t);
+      g = Math.round(154 + (54 - 154) * t);
+      b = Math.round(34 + (54 - 34) * t);
+    } else {
+      const pulse = 0.5 + 0.5 * Math.sin(nowSec * 9.5);
+      r = Math.round(215 + 40 * pulse);
+      g = Math.round(22 + 32 * pulse);
+      b = Math.round(62 + 46 * pulse);
+    }
+    if (flash > 0.01) {
+      const f = Math.min(1, flash);
+      r = Math.round(r + (255 - r) * f * 0.85);
+      g = Math.round(g + (245 - g) * f * 0.85);
+      b = Math.round(b + (220 - b) * f * 0.75);
+    }
+    return `rgb(${r},${g},${b})`;
+  }
+
+  function drawTorsoPanel(x, y, w, h, sys, title, accentCol, hoveredSubId, nowSec) {
+    if (!sys) return;
+    const mod = getSubsystemModifiers(sys);
+    ctx.save();
+
+    ctx.fillStyle = 'rgba(10, 12, 26, 0.86)';
+    ctx.beginPath(); ctx.roundRect(x, y, w, h, 8); ctx.fill();
+
+    ctx.save();
+    ctx.beginPath(); ctx.roundRect(x + 2, y + 2, w - 4, h - 4, 6); ctx.clip();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.028)';
+    for (let sy = y + 24; sy < y + h; sy += 4) ctx.fillRect(x, sy, w, 1);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+    ctx.fillRect(x, y, w, 22);
+    ctx.restore();
+
+    ctx.strokeStyle = accentCol; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.roundRect(x, y, w, h, 8); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.roundRect(x + 2.5, y + 2.5, w - 5, h - 5, 6); ctx.stroke();
+
+    ctx.font = 'bold 11px "Noto Sans TC", sans-serif';
+    ctx.textAlign = 'left'; ctx.fillStyle = accentCol;
+    ctx.fillText(title, x + 8, y + 15);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = mod.overallIntegrity >= 75 ? '#5be8c4' : (mod.overallIntegrity >= 45 ? '#fbbf24' : '#ff4d6d');
+    ctx.fillText(`完整度 ${mod.overallIntegrity}%`, x + w - 8, y + 15);
+
+    // Front view. The fighter's anatomical right is on the viewer's left.
+    // The navel and belt are landmarks, not extra damage regions.
+    ctx.save();
+    ctx.translate(x+56,y+30);
+    ctx.lineJoin='round'; ctx.lineCap='round';
+    function region(id,path){
+      const hot=id===hoveredSubId, flash=sys.flash[id]||0;
+      ctx.beginPath(); path(); ctx.closePath();
+      ctx.fillStyle=subsystemColor(sys.dmg[id]||0,flash,nowSec);
+      ctx.globalAlpha=hot||flash>.1?1:.83;
+      ctx.fill();ctx.globalAlpha=1;
+      ctx.strokeStyle=hot?'#fff49c':flash>.1?'#ffffff':'#101d32';
+      ctx.lineWidth=hot?2.4:1.5;ctx.stroke();
+    }
+    function line(coords,col='#17283b',width=1.4){
+      ctx.beginPath();ctx.moveTo(...coords[0]);
+      for(const p of coords.slice(1))ctx.lineTo(...p);
+      ctx.lineWidth=width;ctx.strokeStyle=col;ctx.stroke();
+    }
+    // Head and neck, with a small face guide to make orientation unambiguous.
+    region('head',()=>{
+      ctx.moveTo(-9,48);ctx.lineTo(-8,34);
+      ctx.bezierCurveTo(-15,28,-16,19,-15,12);
+      ctx.bezierCurveTo(-14,-4,14,-4,15,12);
+      ctx.bezierCurveTo(16,19,15,28,8,34);
+      ctx.lineTo(9,48);
+    });
+    line([[-8,34],[0,38],[8,34]]);
+    line([[-10,17],[-5,18]]);line([[10,17],[5,18]]);line([[-3,28],[3,28]]);
+    for(const s of [-1,1]){
+      ctx.save();ctx.scale(s,1);
+      region(s<0?'arm_right':'arm_left',()=>{
+        ctx.moveTo(27,51);ctx.bezierCurveTo(46,51,43,85,46,99);
+        ctx.lineTo(49,129);ctx.quadraticCurveTo(49,139,39,137);
+        ctx.lineTo(34,106);ctx.lineTo(26,81);
+      });
+      line([[38,126],[48,124]]);ctx.restore();
+    }
+    region('chest',()=>{
+      ctx.moveTo(-9,42);ctx.lineTo(0,47);ctx.lineTo(9,42);
+      ctx.lineTo(30,51);ctx.quadraticCurveTo(25,63,30,74);
+      ctx.quadraticCurveTo(31,84,25,91);ctx.lineTo(-25,91);
+      ctx.quadraticCurveTo(-31,84,-30,74);
+      ctx.quadraticCurveTo(-25,63,-30,51);
+    });
+    line([[-20,54],[-5,58],[0,61],[5,58],[20,54]]);
+    line([[-27,84],[27,84]]);
+    region('liver',()=>{
+      ctx.moveTo(-25,91);ctx.lineTo(0,91);ctx.lineTo(0,128);
+      ctx.lineTo(-21,128);ctx.quadraticCurveTo(-19,108,-25,91);
+    });
+    region('stomach',()=>{
+      ctx.moveTo(25,91);ctx.lineTo(0,91);ctx.lineTo(0,128);
+      ctx.lineTo(21,128);ctx.quadraticCurveTo(19,108,25,91);
+    });
+    region('solar_plexus',()=>{
+      ctx.moveTo(-12,91);ctx.lineTo(12,91);ctx.lineTo(9,108);
+      ctx.quadraticCurveTo(0,116,-9,108);
+    });
+    region('lower_gut',()=>{
+      ctx.moveTo(-21,128);ctx.lineTo(21,128);
+      ctx.lineTo(23,150);ctx.lineTo(-23,150);
+    });
+    ctx.fillStyle='#142035';ctx.beginPath();ctx.arc(0,123,2.7,0,2*Math.PI);ctx.fill();
+    ctx.strokeStyle='#dce9fb';ctx.lineWidth=1;ctx.stroke();
+    ctx.fillStyle='#34445e';ctx.fillRect(-24,152,48,9);
+    line([[-24,152],[24,152]],'#a0b6cf');
+    ctx.fillStyle='#c6d7e8';ctx.fillRect(-6,153,12,7);
+    ctx.restore();
+
+    // Right half: 8-row compact telemetry bars
+    const listX = x + 112, listW = w - 120;
+    let rowY = y + 32;
+    for (const id of SUBSYSTEM_IDS) {
+      const dmg = Math.round(sys.dmg[id] || 0);
+      const fl = sys.flash[id] || 0;
+      const isHov = hoveredSubId === id;
+      const col = subsystemColor(dmg, fl, nowSec);
+      const meta = SUBSYSTEM_META[id];
+      if (isHov || fl > 0.1) {
+        ctx.fillStyle = isHov ? 'rgba(255, 240, 150, 0.14)' : `rgba(255, 255, 255, ${fl * 0.16})`;
+        ctx.fillRect(listX - 3, rowY - 10, listW + 6, 17);
+      }
+      ctx.font = (isHov || dmg >= 75) ? 'bold 11px "Noto Sans TC", sans-serif' : '11px "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = isHov ? '#fff49c' : (dmg >= 75 ? '#ff7092' : (dmg >= 40 ? '#ffb85c' : 'rgba(225,235,250,0.86)'));
+      ctx.fillText(meta.zh, listX, rowY + 2);
+      const barX = listX + 27, barW = listW - 54;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.12)'; ctx.fillRect(barX, rowY - 6, barW, 8);
+      if (dmg > 0) { ctx.fillStyle = col; ctx.fillRect(barX, rowY - 6, Math.max(2, barW * (dmg / 100)), 8); }
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+      ctx.fillRect(barX + barW * 0.40, rowY - 6, 1, 8);
+      ctx.fillRect(barX + barW * 0.75, rowY - 6, 1, 8);
+      ctx.textAlign = 'right'; ctx.font = 'bold 10px monospace';
+      ctx.fillStyle = dmg >= 75 ? '#ff4d6d' : (dmg >= 40 ? '#ffb84d' : 'rgba(180,210,235,0.72)');
+      ctx.fillText(`${dmg}%`, listX + listW, rowY + 2);
+      rowY += 20.5;
+    }
+
+    // Footer status banner
+    let worstId = '', worstVal = 39.999;
+    for (const id of SUBSYSTEM_IDS) {
+      if ((sys.dmg[id] || 0) > worstVal) { worstVal = sys.dmg[id]; worstId = id; }
+    }
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+    ctx.fillRect(x + 4, y + h - 22, w - 8, 18);
+    ctx.font = 'bold 10.5px "Noto Sans TC", sans-serif'; ctx.textAlign = 'center';
+    if (worstId) {
+      const m = SUBSYSTEM_META[worstId];
+      ctx.fillStyle = worstVal >= 75 ? '#ff4d6d' : '#ffb84d';
+      ctx.fillText(worstVal >= 75 ? `☠ ${m.zh}重創: ${m.critZh}` : `⚠ ${m.zh}受損: ${m.impairZh}`, x + w * 0.5, y + h - 9);
+    } else {
+      ctx.fillStyle = 'rgba(95, 220, 185, 0.85)';
+      ctx.fillText('正面 · 腰帶以上', x + w * 0.5, y + h - 9);
+    }
+    ctx.restore();
+  }
   function drawHUD() {
+    // Bottom-Left (Sakura) & Bottom-Right (Challenger) front-facing damage maps
+    const nowSec = performance.now() * 0.001;
+    const panelY = opp.kdAnim ? 426 : 474;
+    const hoveredSubId = hoveredHB && ZONE_TO_SUBSYSTEM[hoveredHB.zone] ? ZONE_TO_SUBSYSTEM[hoveredHB.zone].primary : '';
+    drawTorsoPanel(14, panelY, 218, 232, opp.subsystems, '櫻 · 部位損傷', '#ff7aa8', hoveredSubId, nowSec);
+    drawTorsoPanel(W - 14 - 218, panelY, 218, 232, player.subsystems, '玩家 · 部位損傷', '#6cc8ff', '', nowSec);
+
     ctx.save();
     // Ultra-slim Left Strip: Sakura Status
     const lx = 14;
@@ -2942,7 +3881,7 @@ const RIG_META = __RIG_META_JSON__;
     if (hoveredHB) {
       const hz = ZONES[hoveredHB.zone];
       ctx.fillStyle = hz.col;
-      ctx.fillText(`瞄準：${hz.name} (${hz.tag})`, rx + 103, 86);
+      ctx.fillText(`${hoveredHB.zone==='CHIN'?'下巴鎖定 ↑ 下勾拳':hz.name} · ${opp.zoneHits[hoveredHB.zone]||0} 次`, rx + 103, 86);
     } else {
       ctx.fillStyle = '#64748b';
       ctx.fillText('空白處點擊＝單手左右閃避', rx + 103, 86);
@@ -2954,7 +3893,9 @@ const RIG_META = __RIG_META_JSON__;
     }
 
     // Compact Callout Feed (below left strip)
-    let cy = 218;
+    const status=opp.coreBrokenT>0?'BROKEN 破防':opp.braceT>0?'BRACED 繃緊':opp.slackT>0?'OPEN 空門':'';
+    drawBar(lx,202,206,12,opp.focus/100,'#4be3c8','集中力 '+status,Math.round(opp.focus)+'%');
+    let cy = 222;
     for (const c of callouts) {
       const a = Math.max(0, Math.min(1, (c.dur - c.t) / 0.45));
       ctx.globalAlpha = a;
@@ -2998,11 +3939,18 @@ const RIG_META = __RIG_META_JSON__;
     if (player.leftDown) {
       const dsx = player.dragStart[0], dsy = player.dragStart[1];
       const ddx = mx - dsx, ddy = my - dsy;
+      if(Math.hypot(ddx,ddy)<24){
+        ctx.save();ctx.fillStyle='#fde68a';ctx.textAlign='center';ctx.font='bold 13px sans-serif';
+        const locking=queryHitbox(dsx,dsy)?.zone==='CHIN';
+        ctx.fillText((player.leftHold>=.2?'蓄力下勾拳 ↑':locking?'輕下勾拳 ↑':'刺拳')+' · '+Math.min(100,Math.round(player.leftHold/.75*100))+'%',rx+100,143);
+        ctx.restore();
+      }
       if (Math.hypot(ddx, ddy) >= 24) {
         let pLabel = 'STRAIGHT ✦', pCol = '#38bdf8';
         if (ddy < -36 && Math.abs(ddy) >= Math.abs(ddx) * 0.72) { pLabel = 'UPPERCUT ↑'; pCol = '#ffd166'; }
         else if (ddx > 36) { pLabel = 'LEFT HOOK →'; pCol = '#ff4d6d'; }
         else if (ddx < -36) { pLabel = 'RIGHT HOOK ←'; pCol = '#4cc9f0'; }
+        if(hoveredHB?.zone==='CHIN') pLabel='下勾拳 ↑';
         const ang = Math.atan2(ddy, ddx);
         ctx.save(); ctx.strokeStyle = pCol; ctx.lineWidth = 3.5; ctx.setLineDash([8, 5]);
         ctx.beginPath(); ctx.moveTo(dsx, dsy); ctx.lineTo(mx, my); ctx.stroke(); ctx.setLineDash([]);
@@ -3019,6 +3967,14 @@ const RIG_META = __RIG_META_JSON__;
       }
     }
 
+    // Keep aim available for the next punch, but hide a stationary
+    // reticle during the reaction. Movement or a new press restores aim.
+    const moved=Math.hypot(mx-contactAimX,my-contactAimY)>24;
+    if(!showXray && !player.leftDown && (opp.kdAnim || opp.isDownCounting || opp.isKO ||
+      (!moved && (presentationTime-contactTime<.26 ||
+      (sakuga.active && hoveredHB && ZONES[hoveredHB.zone].isHead))))) {
+      ctx.restore();return;
+    }
     // Precision Reticle & Charge Ring
     const retCol = hoveredHB ? ZONES[hoveredHB.zone].col : '#94a3b8';
     ctx.strokeStyle = retCol; ctx.lineWidth = 2;
@@ -3037,6 +3993,30 @@ const RIG_META = __RIG_META_JSON__;
   }
 
   // --- Main Windowless 60fps Render Pipeline ---
+  function drawHeldCel(st,spec,opacity) {
+    const kdSheet = imgs[spec.sheet] || imgs.kd16_clutch;
+    if (kdSheet) {
+      const cols = spec.cols || 4, rows = spec.rows || 4;
+      const fw = kdSheet.width / cols, fh = kdSheet.height / rows;
+      const lastIdx = (spec.frames || (cols * rows)) - 1;
+      const col = lastIdx % cols, row = Math.floor(lastIdx / cols);
+      const breatheY = Math.sin(tNow * 3.8) * 2.5;
+      const drawY = st.top + (spec.sinkY || 90) + breatheY;
+      ctx.save();
+      ctx.globalAlpha*=opacity;
+      if (spec.flipX) {
+        ctx.translate(st.left + st.w * 0.5, 0);
+        ctx.scale(-1, 1);
+        ctx.drawImage(kdSheet, col * fw, row * fh, fw, fh, -st.w * 0.5, drawY, st.w, st.h);
+      } else {
+        ctx.drawImage(kdSheet, col * fw, row * fh, fw, fh, st.left, drawY, st.w, st.h);
+      }
+      ctx.restore();
+      return true;
+    }
+    return false;
+  }
+
   function render() {
     const shX = shake > 0.1 ? (Math.random() - 0.5) * shake * 2 : 0;
     const shY = shake > 0.1 ? (Math.random() - 0.5) * shake * 2 : 0;
@@ -3045,14 +4025,17 @@ const RIG_META = __RIG_META_JSON__;
     ctx.clearRect(0, 0, W, H);
 
     // Whole-Stage Cinematic Camera Push-In (NO Pop-Up Windows!)
-    ctx.translate(W * 0.5 + shX, H * 0.5 + shY);
-    ctx.scale(cam.zoom, cam.zoom);
-    ctx.translate(-cam.fx, -cam.fy);
+    if (!fixedCamera) {
+      ctx.translate(W * 0.5 + shX, H * 0.5 + shY);
+      ctx.scale(cam.zoom, cam.zoom);
+      ctx.translate(-cam.fx, -cam.fy);
+    }
 
+    let face=null;
     // 1. Pure 2D Anime Boxing Ring Backdrop
     if (imgs.arena_bg) {
-      const bgOffX = -player.bodyOffX * 0.10;
-      const bgOffY = -player.bodyOffY * 0.06;
+      const bgOffX = fixedCamera ? 0 : -player.bodyOffX * 0.10;
+      const bgOffY = fixedCamera ? 0 : -player.bodyOffY * 0.06;
       ctx.drawImage(imgs.arena_bg, -24 + bgOffX, -14 + bgOffY, W + 48, H + 28);
     } else {
       ctx.fillStyle = '#110f1f'; ctx.fillRect(0, 0, W, H);
@@ -3066,9 +4049,15 @@ const RIG_META = __RIG_META_JSON__;
 
     // 2. Sakura — ONE Unbroken Living Fighter in the Ring!
     if (assetsReady) {
-      const st = getStageRect();
-      rebuildHitboxes(st);
-      hoveredHB = queryHitbox(player.mouseX, player.mouseY);
+      const stage=getStageRect(), held=opp.isDownCounting||opp.isKO;
+      face={x:stage.cx,y:stage.top+stage.h*.444,rx:stage.w*.15,ry:stage.h*.1};
+      const spec=opp.lastKdSpec||KD_PROFILES.ab_stomach;
+      const cel=held?null:getActiveCelFrame();
+      const sink=held?(spec.sinkY||90):stage.kdSinkY;
+      const st=framing.apply(stage,framing.current(cel,held,spec,sink));
+      sizeInspector.observe(st);
+      // Zones are authored in idle space, independently of source sheet framing.
+      hitFrame=null;
 
       // Knockdown Mat Dust Shockwave Rings
       for (const dr of dustRings) {
@@ -3084,25 +4073,7 @@ const RIG_META = __RIG_META_JSON__;
 
       if (opp.isDownCounting || opp.isKO) {
         // Hold seamlessly on the EXACT final frame of whichever knockdown animation just finished (zero visual pop!)
-        const spec = opp.lastKdSpec || { ...KD_PROFILES.ab_stomach, flipX: false };
-        const kdSheet = imgs[spec.sheet] || imgs.kd16_clutch;
-        if (kdSheet) {
-          const cols = spec.cols || 4, rows = spec.rows || 4;
-          const fw = kdSheet.width / cols, fh = kdSheet.height / rows;
-          const lastIdx = (spec.frames || (cols * rows)) - 1;
-          const col = lastIdx % cols, row = Math.floor(lastIdx / cols);
-          const breatheY = Math.sin(tNow * 3.8) * 2.5;
-          const drawY = st.top + (spec.sinkY || 90) + breatheY;
-          ctx.save();
-          if (spec.flipX) {
-            ctx.translate(st.left + st.w * 0.5, 0);
-            ctx.scale(-1, 1);
-            ctx.drawImage(kdSheet, col * fw, row * fh, fw, fh, -st.w * 0.5, drawY, st.w, st.h);
-          } else {
-            ctx.drawImage(kdSheet, col * fw, row * fh, fw, fh, st.left, drawY, st.w, st.h);
-          }
-          ctx.restore();
-        } else if (imgs.pose_knockdown) {
+        if (!drawHeldCel(st,spec,1) && imgs.pose_knockdown) {
           const kdIm = imgs.pose_knockdown;
           const kdH = 620, kdW = kdH * (kdIm.width / kdIm.height);
           ctx.save();
@@ -3112,15 +4083,30 @@ const RIG_META = __RIG_META_JSON__;
           ctx.restore();
         }
       } else {
-        // 100% Pure 2D Cel Renderer (All 8 evolved hit sheets natively match idle8 1:1 — zero scale jump!)
-        if (renderPureCelSakura()) {
+        // Hold and recovery sprites use their own projection even during a dissolve.
+        if (renderPureCelSakura(st,cel)) {
+          if(!opp.kdAnim&&!opp.getupAnim){
+            rebuildHitboxes(stage);
+            hitFrame={stage,st,zoom:fixedCamera?1:cam.zoom,
+              fx:fixedCamera?W/2:cam.fx,fy:fixedCamera?H/2:cam.fy,
+              dx:fixedCamera?0:shX,dy:fixedCamera?0:shY};
+          }
+          const rising=framing.enabled&&sakuga.active&&sakuga.sheetKey==='getup_ground'&&sakuga.timer<.14;
+          const blend=rising?smoothstep(0,.14,sakuga.timer):1;
+          if(rising){
+            const holdStage={...stage,top:stage.top-stage.kdSinkY};
+            const holdFit=framing.fit(spec.sheet,spec.flipX,1,spec.sheet,(spec.sinkY||90)*SAK_H/1080);
+            drawHeldCel(framing.apply(holdStage,holdFit),spec,1-blend);
+          }
           ctx.save();
+          ctx.globalAlpha=blend;
           ctx.drawImage(sakugaCanvas, st.left, st.top, st.w, st.h);
           if (_idleForearmOverlay.active && imgs.idle_layers) {
             const sheet = imgs.idle_layers;
             const fw = sheet.width / 3, fh = sheet.height;
             const sx = st.w / SAK_W, sy = st.h / SAK_H;
             ctx.save();
+            if(translucentGuard)ctx.globalAlpha*=.52;
             ctx.translate(st.left, st.top);
             ctx.scale(sx, sy);
             // Left forearm + red glove pinned directly at full stage resolution (zero double-bilinear blur!)
@@ -3139,7 +4125,7 @@ const RIG_META = __RIG_META_JSON__;
           }
           if (opp.impactFlash > 0.06) {
             ctx.globalCompositeOperation = 'lighter';
-            ctx.globalAlpha = opp.impactFlash * 0.20;
+            ctx.globalAlpha = opp.impactFlash * 0.085;
             ctx.drawImage(sakugaCanvas, st.left, st.top, st.w, st.h);
           }
           ctx.restore();
@@ -3147,7 +4133,7 @@ const RIG_META = __RIG_META_JSON__;
           // Crisp White Radiating Kinetic Shock-Spikes (Ref: ab_impact_ref_01.png) for all 7 abdominal hit zones!
           for (const fl of opp.flushes) {
             if (!fl.isAb || fl.age >= 0.22) continue;
-            const [sx, sy] = celUVToScreen(fl.u, fl.v, st);
+            const [sx, sy] = celUVToScreen(fl.u, fl.v, stage);
             const u = fl.age / 0.22;
             const alpha = Math.max(0, (1 - u) * (1 - u * 0.35)) * 0.88 * Math.min(1.15, fl.strength + 0.15);
             const innerR = 16 + u * 18;
@@ -3174,7 +4160,7 @@ const RIG_META = __RIG_META_JSON__;
       }
 
       // Telegraph Gleam Star
-      if (opp.teleFlash > 0.02) {
+      if (opp.teleFlash > 0.02 && presentationTime-contactTime>.22 && !opp.kdAnim) {
         const r = 24 + (1 - opp.teleFlash) * 58;
         ctx.save(); ctx.translate(opp.telePos[0], opp.telePos[1]);
         ctx.fillStyle = opp.teleColor; ctx.globalAlpha = opp.teleFlash;
@@ -3187,8 +4173,12 @@ const RIG_META = __RIG_META_JSON__;
         ctx.closePath(); ctx.fill(); ctx.restore();
       }
 
+      hoveredHB=queryHitbox(player.mouseX,player.mouseY);
+      if(!hitFrame) liveHitboxes=[];
+      if(showBones && hitFrame) drawPoseGuide(stage);
       // Optional X-Ray Live Hitboxes (Press H)
-      if (showXray) {
+      if (showXray && hitFrame) {
+        drawCoverage(hitFrame);
         ctx.save();
         for (const hb of liveHitboxes) {
           const z = ZONES[hb.zone];
@@ -3205,6 +4195,13 @@ const RIG_META = __RIG_META_JSON__;
     }
 
     // 3. Punch Wind Trails, 12-Point Manga Burst Sparks, Velocity Sweat Streaks, Breath Mist & Floating SFX
+    ctx.save();
+    if(face){
+      ctx.beginPath();ctx.rect(-W,-H,W*3,H*3);
+      ctx.moveTo(face.x+face.rx,face.y);
+      ctx.ellipse(face.x,face.y,face.rx,face.ry,0,0,Math.PI*2);
+      ctx.clip('evenodd');
+    }
     for (const pt of punchTrails) {
       const a = Math.max(0, 1 - pt.t / pt.dur);
       ctx.save(); ctx.strokeStyle = pt.col; ctx.globalAlpha = a * 0.62;
@@ -3213,6 +4210,20 @@ const RIG_META = __RIG_META_JSON__;
     }
     for (const sp of sparks) {
       const u = sp.t / sp.dur, ease = 1 - Math.pow(1 - u, 2.5);
+      if(sp.headSide && face){
+        // Short outward streaks on the struck side, clear of eyes and lips.
+        ctx.save();
+        ctx.translate(face.x+sp.headSide*face.rx,sp.y);
+        ctx.scale(sp.headSide,1);
+        ctx.globalAlpha=(1-u)*.95;
+        for(let j=-3;j<=3;j++){
+          const angle=j*.33, len=(j%2===0?46:26)*sp.scale;
+          ctx.strokeStyle=j%2===0?sp.col:'#fff';ctx.lineWidth=1+3*(1-u);
+          ctx.beginPath();ctx.moveTo(4+ease*26,Math.sin(angle)*ease*36);
+          ctx.lineTo(6+ease*32+Math.cos(angle)*len,Math.sin(angle)*(len+ease*48));ctx.stroke();
+        }
+        ctx.restore();continue;
+      }
       const r = (24 + ease * 88) * sp.scale, alpha = Math.max(0, 1 - u);
       ctx.save(); ctx.translate(sp.x, sp.y); ctx.globalAlpha = alpha;
       ctx.strokeStyle = sp.col; ctx.lineWidth = 4.2 * (1 - u) + 1;
@@ -3242,6 +4253,8 @@ const RIG_META = __RIG_META_JSON__;
       ctx.save(); ctx.fillStyle = `rgba(226, 242, 255, ${a})`;
       ctx.beginPath(); ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
     }
+    ctx.restore(); // face exclusion
+    ctx.restore(); // end cinematic camera transform
     for (const sf of sfxStamps) {
       const u = sf.t / sf.dur;
       const sc = u < 0.15 ? (0.65 + (u / 0.15) * 0.45) : (1.10 - (u - 0.15) * 0.12);
@@ -3250,11 +4263,11 @@ const RIG_META = __RIG_META_JSON__;
       ctx.globalAlpha = a;
       ctx.font = 'italic 900 40px "Noto Sans JP", "Noto Sans TC", sans-serif';
       ctx.textAlign = 'center'; ctx.lineWidth = 7; ctx.strokeStyle = '#09060f';
-      ctx.strokeText(sf.text, 0, 0); ctx.fillStyle = sf.col; ctx.fillText(sf.text, 0, 0);
+      ctx.strokeText(sf.text, 0, 0, 130); ctx.fillStyle = sf.col; ctx.fillText(sf.text, 0, 0, 130);
       ctx.restore();
     }
 
-    ctx.restore(); // end cinematic camera transform!
+
 
     // 4. Screen-Edge Anime Speedlines during Heavy Camera Push-In (Windowless Action Feel!)
     if (cam.speedLines > 0.03) {
@@ -3278,7 +4291,7 @@ const RIG_META = __RIG_META_JSON__;
 
     // 6. Impact Flash & Player Hurt Vignette
     const fa = hs.flashAlpha();
-    if (fa > 0.01) { ctx.fillStyle = hs.flashCol; ctx.globalAlpha = 0.24 * fa; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
+    if (fa > 0.01) { ctx.fillStyle = hs.flashCol; ctx.globalAlpha = 0.12 * fa; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
     if (player.hurtFlash > 0.01) { ctx.fillStyle = `rgba(239, 68, 68, ${player.hurtFlash * 0.30})`; ctx.fillRect(0, 0, W, H); }
 
     // 7. Ultra-Clean Minimalist Edge HUD & Reticle
@@ -3337,6 +4350,7 @@ const RIG_META = __RIG_META_JSON__;
   };
   window.addEventListener('keydown', (e) => {
     const k = e.key.toLowerCase();
+    if (k === 'k') bonesBtn.click();
     if (k === 'p') cyclePacing();
     if (k === 'a' || e.key === 'ArrowLeft')  { player.defState = 'DODGE_LEFT';  player.defTimer = 0.38; }
     if (k === 'd' || e.key === 'ArrowRight') { player.defState = 'DODGE_RIGHT'; player.defTimer = 0.38; }
@@ -3353,7 +4367,20 @@ const RIG_META = __RIG_META_JSON__;
   });
   window.addEventListener('keyup', (e) => { if (e.code === 'Space' && player.defState === 'BLOCK') player.defState = 'NEUTRAL'; });
 
+  const btnCamera=document.getElementById('btnCamera');
+  function setCameraLock(value){
+    fixedCamera=value;
+    cam.reset();
+    shake=0;
+    btnCamera.textContent=value?'固定鏡頭 ×1':'動態鏡頭';
+    btnCamera.setAttribute('aria-pressed',String(value));
+  }
+  setCameraLock(fixedCamera);
+  btnCamera.onclick=()=>setCameraLock(!fixedCamera);
   btnPacing.addEventListener('click', cyclePacing);
+  if (new URLSearchParams(location.search).get('practice')==='free'){
+    aiMode='free';aiEnabled=false;btnMode.textContent=AI_MODE_LABELS.free;
+  }
   btnMode.addEventListener('click', () => {
     aiMode = AI_MODE_ORDER[(AI_MODE_ORDER.indexOf(aiMode) + 1) % AI_MODE_ORDER.length];
     aiEnabled = (aiMode === 'combat'); btnMode.textContent = AI_MODE_LABELS[aiMode];
@@ -3371,11 +4398,16 @@ const RIG_META = __RIG_META_JSON__;
   btnReset.addEventListener('click', resetMatch);
 
   let lastT = performance.now();
+  __SIZE_INSPECTOR_JS__
   function frame(now) {
     const dt = Math.min(0.05, (now - lastT) / 1000);
     lastT = now;
-    update(dt);
-    render();
+    if (!sizeInspector.pause()) {
+      update(dt);
+      updateLunge(dt);
+      render();
+      sizeInspector.hud();
+    }
     requestAnimationFrame(frame);
   }
   resetMatch();
