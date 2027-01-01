@@ -1,4 +1,13 @@
-# Boxer — 精準解構系美少女拳擊 (Godot 4)
+# Boxer — 32 格慢動作＋Hitstop
+
+## HTML 遊戲版本
+
+- **main** 是 Live2D 主版本。開啟 `demo/index.html` 即可遊玩。需要重建時，請從專案根目錄執行 `python scripts/tools/build_live2d_demo.py`。
+- **[pure-2d](https://github.com/KowlooniaTaiwan/Boxer/tree/pure-2d)** 保留純 2D 雙鏡位版本、模板與建置腳本。請在該分支開發這個版本。
+
+兩個版本都使用 `demo/index.html`。若要共用功能，請移植需要的程式碼，在各自的分支重建 HTML，避免直接合併另一個版本的輸出檔。
+
+## Godot 4 原型
 
 以 *Punch-Out!!* 街機戲劇感為藍本，結合**滑鼠精準點擊身體部位**與**細膩生理反應模擬**的 2D 美少女拳擊遊戲原型。
 

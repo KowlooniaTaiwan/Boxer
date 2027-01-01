@@ -50,6 +50,15 @@ var is_ko: bool = false
 var hitstop_frozen: bool = false
 var _jitter_phase: float = 0.0
 
+var subsystem_damage: Dictionary = {
+	"head": 0.0, "chest": 0.0, "solar_plexus": 0.0, "liver": 0.0,
+	"stomach": 0.0, "lower_gut": 0.0, "arm_left": 0.0, "arm_right": 0.0,
+}
+var subsystem_flash: Dictionary = {
+	"head": 0.0, "chest": 0.0, "solar_plexus": 0.0, "liver": 0.0,
+	"stomach": 0.0, "lower_gut": 0.0, "arm_left": 0.0, "arm_right": 0.0,
+}
+
 func reset_player() -> void:
 	hp = MAX_HP
 	stamina = MAX_STAMINA
@@ -68,7 +77,23 @@ func reset_player() -> void:
 	_hurt_flash = 0.0
 	is_ko = false
 	hitstop_frozen = false
+	for sub_id in PhysiologyState.SUBSYSTEM_IDS:
+		subsystem_damage[sub_id] = 0.0
+		subsystem_flash[sub_id] = 0.0
 	queue_redraw()
+
+func apply_subsystem_damage(sub_id: String, amount: float) -> float:
+	if not subsystem_damage.has(sub_id) or amount <= 0.0:
+		return 0.0
+	var next_val := clampf(float(subsystem_damage[sub_id]) + amount, 0.0, 100.0)
+	subsystem_damage[sub_id] = next_val
+	subsystem_flash[sub_id] = 1.0
+	return next_val
+
+func get_stamina_regen_mult() -> float:
+	var ch := float(subsystem_damage.get("chest", 0.0)) / 100.0
+	var sp := float(subsystem_damage.get("solar_plexus", 0.0)) / 100.0
+	return maxf(0.48, 1.0 - ch * 0.26 - sp * 0.26)
 
 func get_fatigue_factor() -> float:
 	# 0.0 = fresh snappy hands, 1.0 = Phantom Melee exhausted heavy lagging gloves!
@@ -188,11 +213,35 @@ func receive_enemy_strike(attack_type: String, damage: float) -> String:
 	if defense_state == DefenseState.BLOCK:
 		hp = maxf(0.0, hp - damage * 0.25)
 		stamina = maxf(0.0, stamina - 10.0)
+		apply_subsystem_damage("arm_left", damage * 0.65)
+		apply_subsystem_damage("arm_right", damage * 0.65)
+		apply_subsystem_damage("chest", damage * 0.22)
 		_hurt_flash = 0.35
 		return "blocked"
 
 	hp = maxf(0.0, hp - damage)
 	_hurt_flash = 0.85
+	match attack_type:
+		"jab":
+			apply_subsystem_damage("head", damage * 1.45)
+			apply_subsystem_damage("chest", damage * 0.45)
+		"hook":
+			var hr := randf()
+			if hr < 0.42:
+				apply_subsystem_damage("liver", damage * 1.45)
+			elif hr < 0.72:
+				apply_subsystem_damage("head", damage * 1.35)
+			else:
+				apply_subsystem_damage("stomach", damage * 1.40)
+			apply_subsystem_damage("chest", damage * 0.35)
+		_:
+			var ur := randf()
+			if ur < 0.48:
+				apply_subsystem_damage("solar_plexus", damage * 1.45)
+			elif ur < 0.78:
+				apply_subsystem_damage("lower_gut", damage * 1.35)
+			else:
+				apply_subsystem_damage("head", damage * 1.40)
 	if hp <= 0.0:
 		player_knockdowns += 1
 		if player_knockdowns >= 3:
@@ -204,11 +253,16 @@ func receive_enemy_strike(attack_type: String, damage: float) -> String:
 	return "hit"
 
 func _process(delta: float) -> void:
+	for sub_id in PhysiologyState.SUBSYSTEM_IDS:
+		var fl := float(subsystem_flash.get(sub_id, 0.0))
+		if fl > 0.0:
+			subsystem_flash[sub_id] = maxf(0.0, fl - delta * 2.8)
+
 	if exhausted_timer > 0.0:
 		exhausted_timer = maxf(0.0, exhausted_timer - delta)
 
-	# Stamina recovery (slower while blocking or exhausted)
-	var rec_rate := 12.0 if defense_state == DefenseState.BLOCK else (16.0 if exhausted_timer > 0.0 else 28.0)
+	# Stamina recovery (slower while blocking, exhausted, or chest/solar plexus damaged)
+	var rec_rate := (12.0 if defense_state == DefenseState.BLOCK else (16.0 if exhausted_timer > 0.0 else 28.0)) * get_stamina_regen_mult()
 	if not _punch_active:
 		stamina = minf(MAX_STAMINA, stamina + delta * rec_rate)
 
