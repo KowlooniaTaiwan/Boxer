@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boxer Skeleton Editor</title>
+<link rel="stylesheet" href="style.css">
+<header><b class="logo">B<span>×</span></b><strong>BOXER</strong><i></i>Skeleton Editor
+<small id="status" role="status">本機工作區</small>
+<button id="browse">表情庫 · 192</button><button id="undo" title="Ctrl + Z">↶ 復原</button><button id="redo" title="Ctrl + Y">↷ 重做</button>
+<button id="load">匯入 JSON</button><input hidden type="file" accept=".json" id="file"><button class="primary" id="save">↓ 匯出 JSON</button></header>
+<div id="tabs"><button data-panel="library">動畫與人偶</button><button data-panel="controls">關節與比例</button></div><main>
+<aside id="library"><h2>拳手模板 <small>RIG 01</small></h2><input id="fighter" maxlength="40" aria-label="拳手名稱" style="width:100%"><div class="row"><button id="template">匯出母版</button><button id="derive">衍生角色</button></div><button class="wide" id="model">編輯基礎人偶</button><p id="hint">母版僅含骨架。Sakura 原畫供參考。</p><h2>人偶表情 <small>逐格</small></h2><select id="emotion" style="width:100%"></select><details id="facelib"><summary>表情來源與微調</summary><select id="source" aria-label="原畫表情參考"></select><img id="facepic" hidden alt="原畫表情對照"><div id="channels"></div><p>參考圖不會覆蓋角色。將表情數值記錄到本格，再勾選「人偶」預覽。</p></details><button class="wide" id="bind">記錄表情到本格</button><label style="display:block;margin-top:8px">虹膜色 <input id="iris" type="color" style="padding:1px;vertical-align:middle"></label><label style="display:block;margin-top:10px;font-size:12px"><input id="overlay" type="checkbox">試貼抱腹 KO 原臉</label><hr><h2>動畫庫 <small>SAKURA 參考</small></h2>
+<input type="search" placeholder="搜尋動作或檔名" id="filter" aria-label="搜尋動畫">
+<nav id="list"></nav></aside>
+<section>
+<div class="toolbar"><b id="title"></b><small id="num"></small><span class="grow"></span>
+<label><input id="dummy" type="checkbox">人偶</label><label><input id="bones" type="checkbox" checked>骨架</label><label><input id="ghost" type="checkbox">母版</label><label><input id="onion" type="checkbox">前格</label>
+<label><input id="raw" type="checkbox">原圖</label>
+<select id="zoom" aria-label="預覽倍率"><option value="1">適應</option><option value="1.4">140%</option><option value="2">200%</option><option value="3">300%</option></select></div>
+<div id="stage"><canvas id="view" tabindex="0"></canvas><span class="tag">FRONT · 正交</span>
+<div id="sidebox">SIDE · 側視<canvas id="side" width="220" height="300"></canvas></div>
+<div id="tip">拖曳關節定位 · 拖曳空白處平移 · 雙擊置中</div></div>
+<footer><div class="row"><button id="prev" title="上一格（←）">◀</button><button id="play" class="primary">▶ 播放</button><button id="next" title="下一格（→）">▶</button>
+<select id="fps" aria-label="原畫播放速率"><option>4 fps</option><option selected>8 fps</option><option>12 fps</option><option>24 fps</option></select>
+<span id="key"></span><span class="grow"></span><button id="copy">沿用前格</button><button id="tween">補中間格</button></div><div id="strip"></div></footer>
+</section>
+<aside id="controls" class="right"><h2>關節定位 <small>PX</small></h2>
+<select id="joint" aria-label="關節"></select>
+<div class="row coords" id="coords"></div>
+<p>XY 對準原畫，Z 為相對深度，正值朝向鏡頭。側視圖顯示深度。</p>
+<hr><h2>比例比較 <small>校準後 / 母版</small></h2>
+<div id="ref"></div><div id="metrics"></div>
+<button class="wide" id="setref">將目前格設為母版</button>
+<hr><h2>原畫校準 <small>等比縮放</small></h2>
+<div id="adjust"></div>
+<div class="row"><select id="basis" aria-label="校準基準"></select><button class="primary" id="fit">對齊母版</button></div>
+<p>先標關節，再依選定長度縮放並對齊頸部。彎腰或轉身時請選擇透視變化較小的部位。</p>
+<button class="wide" id="all">套用本格縮放與位移至整段</button>
+<div class="row"><button id="clear">清除校準</button><button id="reset">重設本格</button></div>
+<hr><p>← → 切格　空白鍵播放<br>選取畫布後用 WASD 微調關節<br>本機暫存不取代 JSON 備份</p>
+</aside></main>
+<dialog id="gallery">
+<div class="row"><h2>表情庫</h2><small id="count"></small><span class="grow"></span><button id="close">關閉 ✕</button></div>
+<div class="row filters"><button class="primary" id="ko">★ 抱腹倒地</button><select id="action" aria-label="來源動作"></select><select id="mood" aria-label="表情分類"></select><button id="favorites">☆ 收藏</button><button id="everything">全部</button></div>
+<div class="galleryBody"><div id="cards"></div>
+<div id="inspect"><img alt="表情原畫" id="detail"><b id="desc"></b><p id="meta"></p>
+<button class="primary wide" id="use">套用到目前格</button><button class="wide" id="star">☆ 收藏</button>
+<button id="locate" class="wide">前往來源格</button>
+<a id="download" download>下載原始 PNG ↓</a>
+<p id="instructions"></p>
+</div></div></dialog>
+<script src="rig.js"></script><script src="clutch.js"></script><script src="cuts.js"></script><script src="app.js"></script><script src="gallery.js"></script><script src="stage.js"></script></html>
