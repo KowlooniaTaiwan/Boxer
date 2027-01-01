@@ -133,7 +133,7 @@ const RIG_META = __RIG_META_JSON__;
 
   // --- 18 Anatomical Zones (Unified 256x352 pixel-aligned space shared by idle8 + all hit sheets: cx=0.500, eyes=0.420, waist=0.858) ---
   const ZONES = {
-    CHIN:           { name: '下巴尖',     tag: 'Chin',         col: '#ff4d6d', u: 0.500, v: 0.494, ru: 0.048, rv: 0.026, prio: 40, isHead: true },
+    CHIN:           { name: '下巴 / Jaw',  tag: 'Jaw',         col: '#ff4d6d', u: 0.500, v: 0.494, ru: 0.048, rv: 0.026, prio: 40, isHead: true },
     FACE_CENTER:    { name: '鼻樑 / 眉心', tag: 'Nose',        col: '#ff758f', u: 0.500, v: 0.425, ru: 0.064, rv: 0.040, prio: 38, isHead: true },
     TEMPLE_RIGHT:   { name: '右太陽穴',   tag: 'R-Temple',     col: '#ff9e64', u: 0.422, v: 0.415, ru: 0.044, rv: 0.038, prio: 36, isHead: true },
     TEMPLE_LEFT:    { name: '左太陽穴',   tag: 'L-Temple',     col: '#ff9e64', u: 0.578, v: 0.415, ru: 0.044, rv: 0.038, prio: 36, isHead: true },
@@ -252,12 +252,16 @@ const RIG_META = __RIG_META_JSON__;
 
   // Unified 8-Frame Idle-Evolved Expression-Led Arc (4x2 grid, pixel-matched to idle8):
   // F0=Normal Guard, F1=Pre-Impact Anticipation (Expression Leads Body!), F2=Contact Gasp (no breath puffs),
-  // Stage 1 (Approach) plays F1 (Pre-Impact Expression Lead) BEFORE fist contact;
-  // Stage 2 (Contact) starts directly at F2 -> F3 (Compression) -> F4 (Peak) -> F5 (Hitstun Hold) -> F6..F7 (Recover)!
-  const EVOLVED8_SEQ = { impact: [2, 3, 4, 5], light: [2, 2, 1], hitstun: [4, 5], recover: [6, 7] };
+  // Per-Zone Verified Monotonic Facial Transition Arcs (0% Idle -> 25% Approach -> 55% Contact -> 100% Peak -> 55% Recover -> 0% Idle):
+  // Eliminates 0%->100% expression snaps (e.g. solar/liver/spleen step cleanly through half-intensity F6 before full peak F2..F4!)
   const AB32_ZONE_SEQS = {
-    solar: EVOLVED8_SEQ, liver: EVOLVED8_SEQ, lower: EVOLVED8_SEQ,
-    navel: EVOLVED8_SEQ, oblique: EVOLVED8_SEQ, spleen: EVOLVED8_SEQ, stomach: EVOLVED8_SEQ,
+    solar:   { approach: 1, impact: [2, 3, 4, 5], light: [2, 2, 1], hitstun: [4], recover: [6, 7] },
+    liver:   { approach: 1, impact: [2, 3, 4, 5], light: [2, 2, 1], hitstun: [4], recover: [6, 7] },
+    stomach: { approach: 1, impact: [2, 3, 4, 5], light: [2, 2, 1], hitstun: [4], recover: [6, 7] },
+    navel:   { approach: 1, impact: [2, 3, 4, 5], light: [2, 2, 1], hitstun: [4], recover: [6, 7] },
+    lower:   { approach: 1, impact: [2, 3, 4, 5], light: [2, 2, 1], hitstun: [4], recover: [6, 7] },
+    spleen:  { approach: 1, impact: [2, 3, 4, 5], light: [2, 2, 1], hitstun: [4], recover: [6, 7] },
+    oblique: { approach: 1, impact: [2, 3, 4, 5], light: [2, 2, 1], hitstun: [4], recover: [6, 7] },
   };
   function makeCurveMs(len, totalMs, apexBias = 0.55) {
     const weights = [];
@@ -272,9 +276,9 @@ const RIG_META = __RIG_META_JSON__;
   }
 
   const HEAD16_IMPACT_HEAVY_SEQ = [2, 3, 4, 5];
-  const HEAD16_IMPACT_HEAVY_MS  = [110, 155, 180, 160]; // ~0.60s slow-mo head whip & turn after F1 approach
-  const HEAD16_IMPACT_LIGHT_SEQ = [2, 3, 2, 1];
-  const HEAD16_IMPACT_LIGHT_MS  = [105, 125, 80, 60];   // ~0.37s forward-facing cheek wince (no head turn!)
+  const HEAD16_IMPACT_HEAVY_MS  = [110, 155, 180, 160]; // ~0.60s slow-mo full 70-deg head whip & turn
+  const HEAD16_IMPACT_LIGHT_SEQ = [2, 3, 5, 6];
+  const HEAD16_IMPACT_LIGHT_MS  = [95, 110, 85, 70];    // ~0.36s crisp 35-deg directional jab turn (F2->F3 peak) & fast recovery
   const HEAD16_HITSTUN_LOOP_SEQ = [4, 5];
   const HEAD16_RECOVER_SEQ      = [6, 7];
   const HEAD16_RECOVER_MS       = [180, 180]; // ~0.36s smooth return to calm guard
@@ -378,8 +382,24 @@ const RIG_META = __RIG_META_JSON__;
       for (let i = 0; i < this.frameMs.length; i++) tot += this.frameMs[i];
       this.dur = Math.max(0.12, tot / 1000.0);
     },
-    triggerAb16(abKey, isHeavy = true, isCounterOrSpecial = false, startFrame = 0, sfxText = '', sfxCol = '#ffd166', zoneKey = '') {
-      const sk = `ab32_${abKey}`;
+    resolveAbSheetKey(abKey, abTier = 'fatigue') {
+      const dir = (abKey === 'liver') ? 'liver'
+        : ((abKey === 'stomach' || abKey === 'spleen' || abKey === 'oblique') ? 'stomach' : 'center');
+      if (abTier === 'unguarded') {
+        const uk = `ab_unguarded_${dir}`;
+        if (imgs[uk]) return uk;
+      } else if (abTier === 'flank') {
+        const fk = (abKey === 'liver') ? 'ab_flank_liver' : 'ab_flank_spleen';
+        if (imgs[fk]) return fk;
+      } else if (abTier === 'heavy_gag') {
+        const hk = (abKey === 'stomach') ? 'ab_heavy_gag_stomach' : 'ab_heavy_gag_center';
+        if (imgs[hk]) return hk;
+      }
+      return `ab32_${abKey}`;
+    },
+    triggerAb16(abKey, isHeavy = true, isCounterOrSpecial = false, startFrame = 0, sfxText = '', sfxCol = '#ffd166', zoneKey = '', abTier = 'fatigue') {
+      const effTier = (typeof abTier === 'string') ? abTier : (abTier ? 'unguarded' : 'fatigue');
+      const sk = this.resolveAbSheetKey(abKey, effTier);
       if (!imgs[sk]) return;
       const zseq = AB32_ZONE_SEQS[abKey] || AB32_ZONE_SEQS.solar;
       this.active = true;
@@ -392,6 +412,8 @@ const RIG_META = __RIG_META_JSON__;
       this.cols = 4; this.rows = 2; this.totalFrames = 8;
       this.climaxThudPlayed = false;
       this.isCounter = !!isCounterOrSpecial;
+      this.abTier = effTier;
+      this.isUnguarded = (effTier === 'unguarded');
       this.sfxText = sfxText;
       this.sfxCol = sfxCol;
       this.zoneKey = zoneKey;
@@ -406,16 +428,18 @@ const RIG_META = __RIG_META_JSON__;
       }
       this.hitstunTimer = 0;
     },
-    triggerHead8(isHeavy = true, isCounter = false, sfxText = 'バシッ!!', sfxCol = '#ff4d6d', flipX = false) {
+    triggerHead8(isHeavy = true, isCounter = false, sfxText = 'バシッ!!', sfxCol = '#ff4d6d', flipX = false, isJawUppercut = false) {
       const heavyHit = !!(isHeavy || isCounter);
-      const sk = heavyHit
-        ? (imgs.head_heavy_turn ? 'head_heavy_turn' : 'head16_hit')
-        : (imgs.head_light_hit ? 'head_light_hit' : 'head16_hit');
+      const sk = (isJawUppercut && imgs.head_jaw_uppercut)
+        ? 'head_jaw_uppercut'
+        : (heavyHit
+          ? (imgs.head_heavy_turn ? 'head_heavy_turn' : 'head16_hit')
+          : (imgs.head_light_hit ? 'head_light_hit' : 'head16_hit'));
       if (!imgs[sk]) return;
       this.active = true;
       this.phase = 'IMPACT';
       this.kind = 'head16';
-      this.flipX = !!flipX;
+      this.flipX = isJawUppercut ? false : !!flipX;
       this.isHeavy = heavyHit;
       this.sheetKey = sk;
       this.cols = 4; this.rows = 2; this.totalFrames = 8;
@@ -646,7 +670,8 @@ const RIG_META = __RIG_META_JSON__;
     if (dist < 42) {
       if (durS >= 0.20) {
         const chargeT = Math.max(0, Math.min(1, (durS - 0.20) / 0.55));
-        return { punchType: 'uppercut', isHeavy: true, target: [sx, sy], dirX: 0, dirY: -1, power: 1.08 + chargeT * 0.57, speed: 1.05, useLeft: sx < 640 };
+        // Stationary heavy hold fires as a heavy straight (CHIN and centerline abdomen still auto-upgrade to uppercut in applyPlayerPunch!)
+        return { punchType: 'straight', isHeavy: true, target: [sx, sy], dirX: (sx < 640 ? 0.35 : -0.35), dirY: -0.15, power: 1.08 + chargeT * 0.57, speed: 1.05, useLeft: sx < 640 };
       }
       return { punchType: 'jab', isHeavy: false, target: [sx, sy], dirX: (sx < 640 ? 0.2 : -0.2), dirY: -0.2, power: 0.78 + Math.min(0.22, durS), speed: 1.25, useLeft: sx < 640 };
     }
@@ -764,27 +789,9 @@ const RIG_META = __RIG_META_JSON__;
   // --- VFX Spawners ---
   function spawnSpark(x, y, col, scale = 1.0) {
     sparks.push({ x, y, col, scale, t: 0, dur: 0.30 });
-    for (let i = 0; i < Math.round(9 * scale); i++) {
-      const a = Math.random() * Math.PI * 2;
-      const sp = (150 + Math.random() * 270) * scale;
-      sweatDrops.push({
-        x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 85,
-        r: 2.2 + Math.random() * 2.5, col: i % 3 === 0 ? col : '#e0f2fe',
-        t: 0, dur: 0.45 + Math.random() * 0.25,
-      });
-    }
   }
-  function spawnSweat(x, y, count = 10) {
-    for (let i = 0; i < count; i++) {
-      const a = -Math.PI * 0.85 + Math.random() * Math.PI * 0.7;
-      const sp = 130 + Math.random() * 260;
-      sweatDrops.push({
-        x: x + (Math.random() - 0.5) * 35, y: y + (Math.random() - 0.5) * 20,
-        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 45,
-        r: 2.0 + Math.random() * 2.6, col: '#e0f7ff',
-        t: 0, dur: 0.48 + Math.random() * 0.28,
-      });
-    }
+  function spawnSweat() {
+    // Removed flying white droplet/spit spray particles on impact for clean visual presentation.
   }
   function spawnMist() {
     // Breath exhalation is expressed purely via mouth & facial animation (no drawn breath clouds).
@@ -836,16 +843,16 @@ const RIG_META = __RIG_META_JSON__;
     const idleBobY = opp.curIdleBobY;
     const idleSwayX = opp.curIdleSwayX;
 
-    // Enemy attack forward-lunge readability: lunge subtly toward camera on STRIKE!
-    let atkScale = 1.0, atkOffX = 0, atkOffY = 0;
+    // Unified 1:1 enemy scale across ALL states (Idle / Guard / Telegraph / Strike / Hit / KD / Getup):
+    // Keep atkScale strictly 1.0 so face, fists, shoulders, chest, and abdomen never artificially shrink or zoom!
+    const atkScale = 1.0;
+    let atkOffX = 0, atkOffY = 0;
     if (opp.state === 'TELEGRAPH') {
-      atkScale = 0.985;
       atkOffY = 4;
     } else if (opp.state === 'STRIKE') {
       const atk = OPP_ATTACKS[opp.currentAttack];
-      atkScale = 1.065;
       atkOffX = atk ? (atk.pos[0] < 600 ? -16 : (atk.pos[0] > 680 ? 16 : 0)) : 0;
-      atkOffY = -12;
+      atkOffY = -10;
     }
     // 60fps Physiological Hitstun Motion (smooth ease-in/out — ZERO electric random jitter!):
     // - Abdominal Hitstun: gravity sink (+16px) + breathless chest/ab heave + subtle pained sway
@@ -858,9 +865,14 @@ const RIG_META = __RIG_META_JSON__;
         stunOffY = env * (16.0 + Math.sin(ht * 7.2) * 3.6 + Math.sin(ht * 14.4) * 1.1);
         stunOffX = env * (Math.sin(ht * 3.4) * 3.2);
       } else if (sakuga.kind === 'head16') {
-        const dir = sakuga.flipX ? -1 : 1;
-        stunOffX = env * (dir * 5.0 + Math.sin(ht * 4.4) * 10.5);
-        stunOffY = env * (8.5 + Math.cos(ht * 8.8) * 2.4);
+        if (sakuga.sheetKey === 'head_jaw_uppercut') {
+          stunOffX = env * (Math.sin(ht * 4.2) * 5.5);
+          stunOffY = env * (6.0 + Math.cos(ht * 8.4) * 3.0);
+        } else {
+          const dir = sakuga.flipX ? -1 : 1;
+          stunOffX = env * (dir * 5.0 + Math.sin(ht * 4.4) * 10.5);
+          stunOffY = env * (8.5 + Math.cos(ht * 8.8) * 2.4);
+        }
       }
     }
 
@@ -917,6 +929,31 @@ const RIG_META = __RIG_META_JSON__;
   }
 
   // --- Physiology & Combat Triggers ---
+  // 4-Way Combat-State & Anatomical Abdominal Expression Selector:
+  // 1) 'unguarded' (無防備驚愕：睜眼縮瞳＋藍灰陰影＋張口吐舌): Counter / Guard-Broken / High-Guard open belly / Dizzy / Post-Rise opening
+  // 2) 'flank'     (側腹劇痛：大睜縮瞳＋藍灰陰影＋咬緊牙關／護齒痛楚): Liver / Spleen / Oblique side-flank heavy punches
+  // 3) 'heavy_gag' (正中重擊悶嘔：大睜縮瞳淚眼＋藍灰陰影＋閉口憋氣鼓腮): Solar / Navel / Lower / Stomach heavy punches
+  // 4) 'fatigue'   (疲勞脫力：半闔淚眼＋上臉陰影＋虛弱微張嘴): Low breath/HP, WINDED/STAGGER/RETCHING, combo follow-up, or accumulated organ trauma
+  function resolveAbExprTier(isHeavy, isCounter, abKey = '') {
+    if (!isHeavy && !isCounter) return 'fatigue';
+    const o = opp.organs;
+    const preOrganTrauma = (o.diaphragm || 0) + (o.liver || 0) + (o.stomach || 0) + (o.spleenCore || 0);
+    const isUnguardedOpening = !!isCounter || opp.guardBroken > 0 || opp.guardMode === 'HIGH' || opp.dizzy > 0 || opp.postRiseVuln > 0;
+    if (isUnguardedOpening && opp.hp > 25 && opp.breath > 18) return 'unguarded';
+    const isAbFatigued = (
+      opp.breath < 58 ||
+      opp.hp < 68 ||
+      opp.winded > 0 ||
+      opp.stagger > 0 ||
+      opp.retchTimer > 0 ||
+      preOrganTrauma >= 34 ||
+      combo >= 2
+    );
+    if (isAbFatigued) return 'fatigue';
+    if (abKey === 'liver' || abKey === 'spleen' || abKey === 'oblique') return 'flank';
+    return 'heavy_gag';
+  }
+
   function applyOrganTrauma(zk, power, isCounter) {
     const base = 18.5 * Math.max(0.5, Math.min(1.5, power)) * (isCounter ? 1.3 : 1.0);
     const o = opp.organs;
@@ -1005,11 +1042,30 @@ const RIG_META = __RIG_META_JSON__;
       sakuga.reset();
     }
 
-    const g = gesture || {
+    const g = gesture ? { ...gesture } : {
       punchType: isHeavy ? 'straight' : 'jab', isHeavy,
       dirX: gx < 640 ? 0.25 : -0.25, dirY: -0.2,
       power: isHeavy ? 1.24 : 0.80, speed: isHeavy ? 1.0 : 1.25, useLeft: gx < 640,
     };
+    // Attacking Lower Abdomen, Stomach, Navel, Solar Plexus, Chest Center, or Jaw (CHIN)
+    // ALWAYS fires as a bottom-to-top rising Uppercut scooping upward from underneath!
+    const isCenterlineUppercut = (
+      hb.zone === 'CHIN' ||
+      hb.zone === 'LOWER_ABDOMEN' ||
+      hb.zone === 'NAVEL_CENTER' ||
+      hb.zone === 'STOMACH' ||
+      hb.zone === 'UPPER_ABDOMEN' ||
+      hb.zone === 'CHEST_CENTER'
+    );
+    if (isCenterlineUppercut) {
+      g.punchType = 'uppercut';
+      g.dirX = 0;
+      g.dirY = -1;
+      // Near dead center, naturally alternate left/right inside uppercuts on rapid combos!
+      if (!gesture && Math.abs(gx - 640) < 18) {
+        g.useLeft = !player.punchLeft;
+      }
+    }
 
     const fat = Math.max(0, Math.min(1, (26 - player.stamina) / 26));
     const minCost = g.isHeavy ? 6 : 3;
@@ -1035,8 +1091,12 @@ const RIG_META = __RIG_META_JSON__;
     player.punchInFlesh = false;
     player.punchLodge = 0;
 
-    const originX = g.useLeft ? 248 : 1032;
-    const originY = g.punchType === 'uppercut' ? 700 : 608;
+    const originX = g.punchType === 'uppercut'
+      ? (gx + (g.useLeft ? -56 : 56))
+      : (g.useLeft ? 248 : 1032);
+    const originY = g.punchType === 'uppercut'
+      ? Math.max(745, gy + 175)
+      : 608;
     punchTrails.push({ x0: originX, y0: originY, x1: gx, y1: gy, col: g.isHeavy ? '#ffbe0b' : '#ffffff', w: g.isHeavy ? 16 : 8, t: 0, dur: 0.22 });
 
     // Defer Stage 2 (Contact Spark, Dent, Sound, Hitstop, Damage, Impact/KD Clip) until fist physically reaches target!
@@ -1089,6 +1149,9 @@ const RIG_META = __RIG_META_JSON__;
     const wasSnesRetal = (opp.state === 'TELEGRAPH' && opp.snesRetaliation);
     opp.snesRetaliation = false; opp.snesGuardHits = 0;
 
+    // Snapshot pre-hit 4-way abdominal expression BEFORE deducting this punch's damage/breath/combo:
+    const abTier = z.isAb ? resolveAbExprTier(!!g.isHeavy, isCounter, z.abKey || '') : 'fatigue';
+
     const inhalingAtk = (opp.state === 'TELEGRAPH' && opp.currentAttack === 'uppercut');
     const momentum = activeGlove.mass * activeGlove.speedMult * g.power * fatPow;
     const cMult = isCounter ? 1.45 : 1.0;
@@ -1103,14 +1166,16 @@ const RIG_META = __RIG_META_JSON__;
     combo++; comboTimer = 2.4;
 
     player.punchInFlesh = !!z.isAb;
-    player.punchLodge = z.isAb ? ((g.isHeavy || isCounter) ? 0.14 : 0.085) : 0;
+    player.punchLodge = z.isAb ? ((g.isHeavy || isCounter) ? 0.22 : 0.12) : 0;
 
     opp.flushes.push({
       u: z.u, v: z.v, ru: z.ru, rv: z.rv,
       age: 0, dur: g.isHeavy ? 4.4 : 2.6,
       strength: g.isHeavy ? 1.0 : 0.72,
-      dentDur: (g.isHeavy ? 0.54 : 0.30) * hitstopMult,
+      dentDur: (g.isHeavy ? 0.74 : 0.38) * hitstopMult,
       isAb: !!z.isAb,
+      dirX: g.dirX || 0,
+      isUppercut: g.punchType === 'uppercut',
     });
     if (opp.flushes.length > 5) opp.flushes.shift();
 
@@ -1167,13 +1232,19 @@ const RIG_META = __RIG_META_JSON__;
       if (zk === 'FACE_CENTER') { opp.visionBlur = Math.max(opp.visionBlur, 4.5); opp.tearGlint = 1.0; }
       if (zk.startsWith('TEMPLE')) opp.balance = Math.max(0, opp.balance - (g.isHeavy ? 30 : 14));
       opp.guardMode = 'HIGH'; opp.guardShiftTimer = 2.6;
-      const headDir = g.useLeft ? 1 : -1;
-      recoilY = g.isHeavy ? -140 : -45; recoilX = headDir * (g.isHeavy ? 260 : 48);
-      calloutText = zk === 'FACE_CENTER' ? '鼻樑命中! 淚目高護臉 (腹部空門!)' : `${z.name}命中! 腦震盪上升!`;
+      const isJawUp = (zk === 'CHIN' || g.punchType === 'uppercut');
+      const headDir = isJawUp ? 0 : (g.useLeft ? 1 : -1);
+      recoilY = isJawUp ? (g.isHeavy ? -190 : -80) : (g.isHeavy ? -140 : -45);
+      recoilX = headDir * (g.isHeavy ? 260 : 48);
+      calloutText = isJawUp
+        ? (g.isHeavy ? 'JAW UPPERCUT!! 下巴上勾重拳轟飛!!' : 'JAW UPPERCUT! 下巴輕上勾拳!')
+        : (zk === 'FACE_CENTER' ? '鼻樑命中! 淚目高護臉 (腹部空門!)' : `${z.name}命中! 腦震盪上升!`);
     }
 
     if (wasSnesRetal) { calloutText = 'CROSS-COUNTER!! 雙重反擊截斷!!'; calloutCol = '#ffe040'; }
     else if (isCounter) { calloutText = `COUNTER!! ${calloutText}`; calloutCol = '#ffe040'; }
+    else if (abTier === 'unguarded') { calloutText = `UNGUARDED!! ${calloutText}`; calloutCol = '#72efdd'; }
+    else if (abTier === 'heavy_gag') { calloutText = `HEAVY GUT!! ${calloutText}`; }
 
     if (opp.state !== 'RETCHING') {
       opp.state = 'HITSTUN';
@@ -1202,19 +1273,18 @@ const RIG_META = __RIG_META_JSON__;
     }
 
     // 100% Pure Mode 1 Hand-Drawn Cel Routing (ZERO 2D mesh squashing!):
-    // Heavy/Counter -> Full 16-Frame / 8-Frame Slow-Motion; Light Jabs -> Snappy Fast Hand-Drawn Cel Flinch!
+    // Heavy/Counter -> 3-Tier Slow-Motion (Unguarded Shock / Heavy Puffed-Cheek Gag / Fatigued Exhaustion)
     if (opp.hp > 0) {
       const heavyHit = !!(g.isHeavy || isCounter);
       if (z.isAb && z.abKey) {
-        sakuga.triggerAb16(z.abKey, heavyHit, isCounter, 0, z.sfx || '', calloutCol, zk);
+        sakuga.triggerAb16(z.abKey, heavyHit, isCounter, 0, z.sfx || '', calloutCol, zk, abTier);
       } else if (z.isHead) {
-        // Strictly driven by punching hand:
-        // Left punch (useLeft=true)  -> flipX=false (head turns viewer-RIGHT ->, left cheek winces)
-        // Right punch (useLeft=false) -> flipX=true  (head turns viewer-LEFT  <-, right cheek winces)
-        const headFlipX = !g.useLeft;
-        sakuga.triggerHead8(heavyHit, isCounter, 'バシッ!!', calloutCol, headFlipX);
+        const isJawUppercut = (zk === 'CHIN' || g.punchType === 'uppercut');
+        // Strictly driven by punching hand (for cheek/temple hits) or symmetric upward snap (for Jaw Uppercut):
+        const headFlipX = isJawUppercut ? false : !g.useLeft;
+        sakuga.triggerHead8(heavyHit, isCounter, isJawUppercut ? 'ガッ!!' : 'バシッ!!', calloutCol, headFlipX, isJawUppercut);
       } else if (z.isChest) {
-        sakuga.triggerAb16('solar', false, false, 0, '', calloutCol, zk);
+        sakuga.triggerAb16('solar', false, false, 0, '', calloutCol, zk, 'fatigue');
       }
     }
 
@@ -1508,7 +1578,8 @@ const RIG_META = __RIG_META_JSON__;
             spawnSweat(640, 290, 16);
             spawnSfxStamp('グハッ!!', 500, 320, '#ff2e4c');
             spawnCallout('LIVER SHOT!! 0.38s 迷走神經休克爆發!!', '#ff2e4c', true);
-            sakuga.triggerAb16('liver', true, true, 3, 'グハッ!!', '#ff2e4c', 'LIVER_FLANK');
+            const keepTier = (sakuga.active && sakuga.abTier) ? sakuga.abTier : 'fatigue';
+            sakuga.triggerAb16('liver', true, true, 3, 'グハッ!!', '#ff2e4c', 'LIVER_FLANK', keepTier);
             if (opp.hp <= 0) triggerOppKnockdown('肝臟延遲休克倒地!', 'LIVER_FLANK');
           }
         }
@@ -1623,13 +1694,13 @@ const RIG_META = __RIG_META_JSON__;
           resolvePendingImpact(player.pendingImpact);
         }
       } else if (penP >= 0) {
-        // Stage 2 (CONTACT & HITSTOP): Fist buries into flesh during hitstop freeze!
+        // Stage 2 (CONTACT & HITSTOP): Fist drives deeply INTO the body during hitstop freeze!
         const ease = 1 - Math.pow(1 - penP, 3);
-        player.punchProg = 0.18 + ease * 0.12;
+        player.punchProg = 0.18 + ease * 0.14;
       } else if (player.punchProg >= 0.18 && player.punchLodge > 0) {
-        // Stage 3 (PENETRATION LODGE): Fist stays lodged briefly in abdominal cavity!
+        // Stage 3 (PENETRATION LODGE): Hold fist buried deeply inside abdominal cavity (never pull back early!)
         player.punchLodge = Math.max(0, player.punchLodge - realDt);
-        player.punchProg = 0.24;
+        player.punchProg = 0.32;
       } else {
         // Stage 5 (RETRACT): Smoothly pull glove back to translucent guard!
         player.punchProg += realDt / player.punchDur;
@@ -1678,16 +1749,25 @@ const RIG_META = __RIG_META_JSON__;
       if (z && !z.isGuard) {
         let preKey = '';
         let preFlipX = false;
-        if (z.isAb && z.abKey && imgs[`ab32_${z.abKey}`]) {
-          preKey = `ab32_${z.abKey}`;
+        let preIdx = 1;
+        if (z.isAb && z.abKey) {
+          const preCounter = (opp.state === 'TELEGRAPH' || opp.state === 'RECOVER' || opp.state === 'RETCHING');
+          const preTier = resolveAbExprTier(!!imp.g.isHeavy, preCounter, z.abKey);
+          preKey = sakuga.resolveAbSheetKey(z.abKey, preTier);
+          preIdx = (AB32_ZONE_SEQS[z.abKey] && AB32_ZONE_SEQS[z.abKey].approach !== undefined) ? AB32_ZONE_SEQS[z.abKey].approach : 1;
         } else if (z.isHead) {
-          preKey = (imp.g.isHeavy && imgs.head_heavy_turn) ? 'head_heavy_turn' : 'head_light_hit';
-          preFlipX = !imp.g.useLeft;
+          const isJawUp = (imp.zk === 'CHIN' || imp.g.punchType === 'uppercut');
+          preKey = (isJawUp && imgs.head_jaw_uppercut)
+            ? 'head_jaw_uppercut'
+            : ((imp.g.isHeavy && imgs.head_heavy_turn) ? 'head_heavy_turn' : 'head_light_hit');
+          preFlipX = isJawUp ? false : !imp.g.useLeft;
+          preIdx = 1;
         } else if (z.isChest && imgs.ab32_solar) {
           preKey = 'ab32_solar';
+          preIdx = AB32_ZONE_SEQS.solar.approach;
         }
         if (preKey && imgs[preKey]) {
-          return { img: imgs[preKey], cols: 4, rows: 2, idx: 1, prevIdx: 0, elapsedMs: 999, allowCrossfade: false, flipX: preFlipX };
+          return { img: imgs[preKey], cols: 4, rows: 2, idx: preIdx, prevIdx: 0, elapsedMs: 999, allowCrossfade: false, flipX: preFlipX };
         }
       }
     }
@@ -1700,7 +1780,7 @@ const RIG_META = __RIG_META_JSON__;
         idx: sakuga.frameIdx,
         prevIdx: sakuga.prevFrameIdx,
         elapsedMs: sakuga.frameElapsedMs,
-        allowCrossfade: sakuga.kind !== 'kd' && sakuga.kind !== 'getup',
+        allowCrossfade: false,
         flipX: !!sakuga.flipX,
       };
     }
@@ -1724,9 +1804,15 @@ const RIG_META = __RIG_META_JSON__;
     return null;
   }
 
-  // Cached single-piece idle F0 pixel buffer for zero-allocation 60fps soft arm displacement
+  // Cached idle_layers torso-base & 4-frame anatomical breathing buffers for zero-allocation 60fps rendering
   let _idleF0Src = null;
   let _idleF0Dst = null;
+  let _idleBaseSrc = null;
+  let _idleBaseDst = null;
+  let _idleBreathFrames = null; // [B0 Exhale Taut, B1 Neutral, B2 Calm Inhale, B3 Deep Winded Inhale]
+  let _idleBreathPhase = 0;
+  let _idleBreathLastT = -1;
+
   function ensureIdleF0Cache() {
     if (_idleF0Src || !imgs.idle8_loop) return !!_idleF0Src;
     const tmp = document.createElement('canvas');
@@ -1738,9 +1824,139 @@ const RIG_META = __RIG_META_JSON__;
     _idleF0Dst = tctx.createImageData(SAK_W, SAK_H);
     return true;
   }
+  function ensureIdleBaseCache() {
+    if (_idleBaseSrc || !imgs.idle_layers) return !!_idleBaseSrc;
+    const tmp = document.createElement('canvas');
+    tmp.width = SAK_W; tmp.height = SAK_H;
+    const tctx = tmp.getContext('2d');
+    const fw = imgs.idle_layers.width / 3, fh = imgs.idle_layers.height;
+    tctx.drawImage(imgs.idle_layers, 0, 0, fw, fh, 0, 0, SAK_W, SAK_H);
+    _idleBaseSrc = tctx.getImageData(0, 0, SAK_W, SAK_H);
+    _idleBaseDst = tctx.createImageData(SAK_W, SAK_H);
+    return true;
+  }
+  function ensureIdleBreathCache() {
+    if (_idleBreathFrames || !imgs.idle_breath) return !!_idleBreathFrames;
+    const tmp = document.createElement('canvas');
+    tmp.width = SAK_W; tmp.height = SAK_H;
+    const tctx = tmp.getContext('2d');
+    const fw = imgs.idle_breath.width / 4, fh = imgs.idle_breath.height;
+    _idleBreathFrames = [];
+    for (let k = 0; k < 4; k++) {
+      tctx.clearRect(0, 0, SAK_W, SAK_H);
+      tctx.drawImage(imgs.idle_breath, fw * k, 0, fw, fh, 0, 0, SAK_W, SAK_H);
+      _idleBreathFrames.push(tctx.getImageData(0, 0, SAK_W, SAK_H).data);
+    }
+    return true;
+  }
   function smoothstep(e0, e1, x) {
     const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
     return t * t * (3 - 2 * t);
+  }
+
+  // Asymmetric physiological female boxing breathing state (ready for future abdominal injury/bruise layers!)
+  // - Calm/healthy: ~3.1s controlled cycle (38% inhale -> 50% taut exhale -> 12% brief end-exhale pause), frames B0..B2
+  // - Fatigued/winded/damaged: faster ~1.45s..2.3s labored heaving reaching B3 + guarded diaphragm micro-hitch on abdominal trauma
+  function computeIdleBreathState(nowSec) {
+    const dt = (_idleBreathLastT < 0) ? 0.016 : Math.max(0, Math.min(0.1, nowSec - _idleBreathLastT));
+    _idleBreathLastT = nowSec;
+    const organTotal = (opp.organs.diaphragm || 0) + (opp.organs.stomach || 0) + (opp.organs.liver || 0) + (opp.organs.spleenCore || 0);
+    const organStress = Math.min(1, organTotal / 130);
+    const breathFatigue = Math.min(1, Math.max(0, (100 - opp.breath) / 65));
+    const windedFactor = opp.winded > 0 ? Math.min(1, 0.55 + opp.winded * 0.25) : 0;
+    const exertion = Math.min(1, Math.max(breathFatigue, windedFactor, opp.wear * 0.75, organStress * 0.85));
+
+    // Breathing frequency: 0.32 Hz (~3.1s calm) -> 0.68 Hz (~1.47s heavy panting)
+    const hz = 0.32 + exertion * 0.36;
+    _idleBreathPhase = (_idleBreathPhase + dt * hz) % 1.0;
+    const p = _idleBreathPhase;
+
+    // Asymmetric athletic breathing waveform (NOT a simple sine wave!):
+    // Inhale (0..inEnd): smooth diaphragmatic expansion
+    // Exhale (inEnd..exEnd): controlled abdominal wall tightening
+    // Pause  (exEnd..1.0): brief natural rest at taut exhale (shortens when winded)
+    const inEnd = 0.38 - exertion * 0.06;   // 0.38 calm -> 0.32 sharp inhale when winded
+    const exEnd = 0.88 + exertion * 0.09;   // 0.88 calm -> 0.97 minimal pause when panting
+    let norm = 0;
+    if (p < inEnd) {
+      const u = p / inEnd;
+      norm = u * u * (3 - 2 * u);
+    } else if (p < exEnd) {
+      const u = (p - inEnd) / (exEnd - inEnd);
+      // Slightly faster initial recoil then controlled abdominal brace
+      norm = 1 - Math.pow(u, 0.82);
+    } else {
+      norm = 0;
+    }
+
+    // Abdominal trauma guarded hitch: when diaphragm/organs are bruised, peak inhale catches slightly
+    const guardIntensity = Math.min(1, organStress * 0.85 + Math.min(1, opp.diaphragmSpasm || 0) * 0.6);
+    if (guardIntensity > 0.15 && p > inEnd * 0.72 && p < inEnd * 1.18) {
+      const h = Math.sin((p - inEnd * 0.72) / (inEnd * 0.46) * Math.PI * 2);
+      norm = Math.max(0, Math.min(1, norm - guardIntensity * 0.11 * Math.max(0, h)));
+    }
+
+    // Map norm [0..1] onto 4 hand-drawn frames:
+    // Calm: B0 (0.0) <-> B2 (2.0); Labored/Winded/Injured: unlocks B3 (up to 3.0)
+    const maxFrame = 2.0 + smoothstep(0.22, 0.85, exertion) * 1.0;
+    const framePos = norm * maxFrame;
+    return { norm, framePos, exertion, organStress, phase: p };
+  }
+
+  // Abdominal injury visuals (泛紅為主 — skin-masked natural erythema/redness synced to abdominal breathing!)
+  // Draws strictly onto exposed abdominal skin pixels (never bleeds onto sports bra, gold trim, or waistband)
+  // and sits behind foreground gloves so red gloves never get tinted.
+  function drawAbdomenDamageOverlay(ctx2d, breathState) {
+    // Collect active abdominal zone redness + mild diffuse flush from overall organ stress
+    const spots = [];
+    for (const zk in opp.zoneDamage) {
+      const dmg = opp.zoneDamage[zk];
+      const z = ZONES[zk];
+      if (dmg < 10 || !z || !z.isAb) continue;
+      // Map zone UV into 256x352 abdominal skin coordinates (clamped safely inside y=265..308 skin band)
+      const liftY = (z.v < 0.80) ? (-0.55 * breathState.framePos) : (-0.20 * breathState.framePos);
+      const cx = z.u * SAK_W;
+      const cy = Math.max(266, Math.min(307, z.v * SAK_H + liftY));
+      const rx = Math.max(14, z.ru * SAK_W * (1.05 + 0.04 * breathState.norm));
+      const ry = Math.max(11, z.rv * SAK_H * 1.35);
+      // Smooth progressive redness intensity (light pink -> rich crimson flush, zero purple/yellow bruise)
+      const t = Math.min(1, (dmg - 8) / 72);
+      const pulse = 1.0 + 0.08 * breathState.norm * (0.4 + 0.6 * breathState.exertion);
+      spots.push({ cx, cy, rx, ry, t: Math.min(1, t * pulse) });
+    }
+    if (spots.length === 0) return;
+
+    // Directly tint warm skin pixels in _idleBaseDst (zero extra canvas allocation, 100% crisp abs shading!)
+    // Since _idleBaseDst was just drawn via putImageData, we composite with multiply clipped strictly to exposed skin!
+    ctx2d.save();
+    // Clip strictly to the exposed abdominal skin region below gold sports-bra band (y=270) and above gold waistband (y=309)
+    ctx2d.beginPath();
+    ctx2d.rect(78, 270, 100, 40);
+    ctx2d.clip();
+    ctx2d.globalCompositeOperation = 'source-atop';
+
+    for (let i = 0; i < spots.length; i++) {
+      const s = spots[i];
+      // Richer natural crimson-rose erythema as damage climbs (keeps all hand-drawn abs muscle shadows crisp!)
+      const rCol = Math.round(244 - 38 * s.t); // 244 -> 206
+      const gCol = Math.round(86 - 52 * s.t);  //  86 ->  34
+      const bCol = Math.round(98 - 46 * s.t);  //  98 ->  52
+      const alpha = 0.14 + 0.44 * Math.pow(s.t, 0.85); // Subtle rosy 0.14 -> deep flushed 0.58
+
+      ctx2d.save();
+      ctx2d.translate(s.cx, s.cy);
+      ctx2d.scale(1, s.ry / s.rx);
+      const grad = ctx2d.createRadialGradient(0, 0, 1.5, 0, 0, s.rx);
+      grad.addColorStop(0, `rgba(${rCol}, ${gCol}, ${bCol}, ${alpha})`);
+      grad.addColorStop(0.55, `rgba(${rCol}, ${Math.min(255, gCol + 20)}, ${Math.min(255, bCol + 18)}, ${alpha * 0.52})`);
+      grad.addColorStop(1, `rgba(${rCol}, ${gCol + 30}, ${bCol + 28}, 0)`);
+      ctx2d.fillStyle = grad;
+      ctx2d.beginPath();
+      ctx2d.arc(0, 0, s.rx, 0, Math.PI * 2);
+      ctx2d.fill();
+      ctx2d.restore();
+    }
+    ctx2d.restore();
   }
 
   // Zero-bleed RGBA pixel cross-dissolve bridge (eliminates Idle <-> Hit & sheet-swap frame pops!)
@@ -1751,61 +1967,125 @@ const RIG_META = __RIG_META_JSON__;
   let _bridgeKey = '';
   let _bridgeStart = -10;
   let _bridgeDur = 0;
+  const _idleForearmOverlay = { active: false, elbowDyL: 0, dxL: 0, rotL: 0, elbowDyR: 0, dxR: 0, rotR: 0 };
 
   function renderPureCelSakura() {
     sakugaCtx.clearRect(0, 0, SAK_W, SAK_H);
+    _idleForearmOverlay.active = false;
     if (!assetsReady) return false;
     const cel = getActiveCelFrame();
     if (!cel) return false;
 
-    if (cel.isUnifiedSmoothIdle && ensureIdleF0Cache()) {
-      // Plan B: Unified 1-piece idle sprite with 60fps bilinear smoothstep vertical displacement on left & right arms!
-      // Shoulders stay 100% seamlessly connected to torso; head/face/bra/abdomen stay 100% undistorted!
+    if (cel.isUnifiedSmoothIdle && imgs.idle_layers && ensureIdleBaseCache()) {
+      // Plan B (2-Bone Coupled Dual-Layer) + Plan A (4-Frame Hand-Drawn Anatomical Female Breathing):
+      // 1) Head, hair, eyes, neck, shoulders, cleavage & shorts stay 100.0% LOCKED (zero mesh/wave!).
+      // 2) Abdomen & lower ribcage breathe smoothly across 4 hand-drawn cel frames (B0 Exhale Taut -> B1 -> B2 -> B3 Deep Winded)
+      //    driven by an asymmetric physiological breathing curve coupled to breath/winded/organ damage.
+      // 3) Upper arms (strictly outside sports bra, shoulder=0% -> elbow=100%) track elbowDy 1:1;
+      //    foreground forearms + red gloves draw in a single crisp full-resolution stage pass (zero double-bilinear blur!).
       const rate = opp.winded > 0 ? 4.4 : (opp.wear > 0.4 ? 2.6 : 3.2);
       const ph = tNow * rate;
-      const dyL = Math.sin(ph) * 4.8;          // Viewer-left arm (~15 screen px smooth 1px-by-1px bob)
-      const dyR = Math.sin(ph + 0.65) * 4.8;   // Viewer-right arm (phase-offset alternating boxing rhythm)
+      const elbowDyL = Math.sin(ph) * 2.2;          // Shared left elbow vertical motion (upper arm + forearm locked 1:1!)
+      const dxL = Math.cos(ph) * 0.4;
+      const rotL = Math.sin(ph) * 0.036;            // Natural elbow-hinge swing
+      const elbowDyR = Math.sin(ph + 0.65) * 2.2;   // Shared right elbow vertical motion
+      const dxR = -Math.cos(ph + 0.65) * 0.4;
+      const rotR = -Math.sin(ph + 0.65) * 0.036;
 
-      const sd = _idleF0Src.data;
-      const dd = _idleF0Dst.data;
+      const sd = _idleBaseSrc.data;
+      const dd = _idleBaseDst.data;
       dd.set(sd);
 
-      // Process ONLY the left arm (x: 20..100) and right arm (x: 156..236) bands in y: 158..304
-      for (let y = 158; y <= 304; y++) {
-        const vMask = smoothstep(158, 178, y) * smoothstep(304, 286, y);
-        if (vMask <= 0.001) continue;
-        // Left arm band (viewer-left, x: 20..100)
-        for (let x = 20; x <= 100; x++) {
-          const w = smoothstep(100, 76, x) * vMask;
+      // Step 1: Anatomical 4-frame hand-drawn abdominal & lower-rib breathing (strictly y=270..310, x=74..182)
+      const breathState = computeIdleBreathState(tNow);
+      if (ensureIdleBreathCache()) {
+        const fp = Math.max(0, Math.min(2.999, breathState.framePos));
+        const idxA = Math.floor(fp);
+        const idxB = Math.min(3, idxA + 1);
+        const tB = fp - idxA;
+        const invB = 1 - tB;
+        const fA = _idleBreathFrames[idxA];
+        const fB = _idleBreathFrames[idxB];
+        for (let y = 270; y <= 310; y++) {
+          const row = y * SAK_W;
+          for (let x = 74; x <= 182; x++) {
+            const o = (row + x) * 4;
+            dd[o]     = fA[o]     * invB + fB[o]     * tB;
+            dd[o + 1] = fA[o + 1] * invB + fB[o + 1] * tB;
+            dd[o + 2] = fA[o + 2] * invB + fB[o + 2] * tB;
+            dd[o + 3] = fA[o + 3] * invB + fB[o + 3] * tB;
+          }
+        }
+      }
+
+      // Step 2: Couple ONLY upper-arm pixels strictly OUTSIDE the sports bra contour (x <= 76..82 left, x >= 173..179 right)
+      for (let y = 198; y <= 270; y++) {
+        const vW = smoothstep(198, 248, y);
+        if (vW <= 0.001) continue;
+        const braT = smoothstep(205, 232, y);
+        const xInL = 82 - 6 * braT;     // 82 at shoulder -> 76 strictly outside left sports bra
+        const xFullL = xInL - 8;
+        for (let x = 44; x <= Math.ceil(xInL); x++) {
+          const w = smoothstep(xInL, xFullL, x) * vW;
           if (w <= 0.001) continue;
-          const sy = y - dyL * w;
+          const sy = y - elbowDyL * w;
           const y0 = Math.max(0, Math.min(SAK_H - 2, Math.floor(sy)));
           const f = sy - y0;
-          const i0 = (y0 * SAK_W + x) * 4;
-          const i1 = ((y0 + 1) * SAK_W + x) * 4;
-          const o = (y * SAK_W + x) * 4;
+          const i0 = (y0 * SAK_W + x) * 4, i1 = ((y0 + 1) * SAK_W + x) * 4, o = (y * SAK_W + x) * 4;
           dd[o]     = sd[i0]     + (sd[i1]     - sd[i0])     * f;
           dd[o + 1] = sd[i0 + 1] + (sd[i1 + 1] - sd[i0 + 1]) * f;
           dd[o + 2] = sd[i0 + 2] + (sd[i1 + 2] - sd[i0 + 2]) * f;
           dd[o + 3] = sd[i0 + 3] + (sd[i1 + 3] - sd[i0 + 3]) * f;
         }
-        // Right arm band (viewer-right, x: 156..236)
-        for (let x = 156; x <= 236; x++) {
-          const w = smoothstep(156, 180, x) * vMask;
+        const xInR = 173 + 6 * braT;    // 173 at shoulder -> 179 strictly outside right sports bra
+        const xFullR = xInR + 8;
+        for (let x = Math.floor(xInR); x <= 212; x++) {
+          const w = smoothstep(xInR, xFullR, x) * vW;
           if (w <= 0.001) continue;
-          const sy = y - dyR * w;
+          const sy = y - elbowDyR * w;
           const y0 = Math.max(0, Math.min(SAK_H - 2, Math.floor(sy)));
           const f = sy - y0;
-          const i0 = (y0 * SAK_W + x) * 4;
-          const i1 = ((y0 + 1) * SAK_W + x) * 4;
-          const o = (y * SAK_W + x) * 4;
+          const i0 = (y0 * SAK_W + x) * 4, i1 = ((y0 + 1) * SAK_W + x) * 4, o = (y * SAK_W + x) * 4;
           dd[o]     = sd[i0]     + (sd[i1]     - sd[i0])     * f;
           dd[o + 1] = sd[i0 + 1] + (sd[i1 + 1] - sd[i0 + 1]) * f;
           dd[o + 2] = sd[i0 + 2] + (sd[i1 + 2] - sd[i0 + 2]) * f;
           dd[o + 3] = sd[i0 + 3] + (sd[i1 + 3] - sd[i0 + 3]) * f;
         }
       }
-      sakugaCtx.putImageData(_idleF0Dst, 0, 0);
+      // Layer 0: Breathing anatomical torso + coupled clean upper arms
+      sakugaCtx.putImageData(_idleBaseDst, 0, 0);
+
+      // Layer 0.5: Extensible abdominal redness/sweat overlay channel (moves in sync with breathing, behind foreground gloves)
+      drawAbdomenDamageOverlay(sakugaCtx, breathState);
+
+      const isDissolvingToIdle = (_bridgeHasPrev && _bridgeKey !== 'IDLE') || (_bridgeDur > 0 && (tNow - _bridgeStart) < _bridgeDur);
+      if (isDissolvingToIdle) {
+        // Composite forearms onto sakugaCtx during the 145ms dissolve bridge back to Idle
+        const sheet = imgs.idle_layers;
+        const fw = sheet.width / 3, fh = sheet.height;
+        sakugaCtx.save();
+        sakugaCtx.translate(52 + dxL, 260 + elbowDyL);
+        sakugaCtx.rotate(rotL);
+        sakugaCtx.drawImage(sheet, fw, 0, fw, fh, -52, -260, SAK_W, SAK_H);
+        sakugaCtx.restore();
+        sakugaCtx.save();
+        sakugaCtx.translate(204 + dxR, 260 + elbowDyR);
+        sakugaCtx.rotate(rotR);
+        sakugaCtx.drawImage(sheet, fw * 2, 0, fw, fh, -204, -260, SAK_W, SAK_H);
+        sakugaCtx.restore();
+      } else {
+        // Steady Idle: draw forearms & gloves in ONE crisp full-res stage GPU pass (zero 256x352 rotation blur!)
+        _idleForearmOverlay.active = true;
+        _idleForearmOverlay.elbowDyL = elbowDyL;
+        _idleForearmOverlay.dxL = dxL;
+        _idleForearmOverlay.rotL = rotL;
+        _idleForearmOverlay.elbowDyR = elbowDyR;
+        _idleForearmOverlay.dxR = dxR;
+        _idleForearmOverlay.rotR = rotR;
+      }
+    } else if (cel.isUnifiedSmoothIdle && ensureIdleF0Cache()) {
+      // Fallback single-piece idle
+      sakugaCtx.putImageData(_idleF0Src, 0, 0);
     } else {
       if (!cel.img) return false;
       const fw = cel.img.width / cel.cols;
@@ -1835,25 +2115,31 @@ const RIG_META = __RIG_META_JSON__;
       }
       sakugaCtx.restore();
 
-      // Hitstun Body Language (Plan B-style Seamless Arm Droop — zero shoulder seams!):
+      // Hitstun Body Language (Anatomical Arm-Only Droop — chest/bra/waist stay 100% undistorted!):
       // Gloves visibly sag downward during Branch C so player immediately reads "guard dropped / wide open!"
       if (sakuga.isInHitstun() && (sakuga.kind === 'ab32' || sakuga.kind === 'head16')) {
         const env = sakuga.hitstunEnvelope();
         if (env > 0.01) {
           const ht = sakuga.hitstunTimer;
           const isAb = sakuga.kind === 'ab32';
-          const droopBase = isAb ? 9.5 : 6.2;
-          const dyL = env * (droopBase + Math.sin(ht * (isAb ? 7.2 : 4.4)) * (isAb ? 1.8 : 1.5));
-          const dyR = env * (droopBase + Math.sin(ht * (isAb ? 7.2 : 4.4) + 0.55) * (isAb ? 1.8 : 1.5));
+          const droopBase = isAb ? 8.5 : 5.8;
+          const dyL = env * (droopBase + Math.sin(ht * (isAb ? 7.2 : 4.4)) * (isAb ? 1.6 : 1.4));
+          const dyR = env * (droopBase + Math.sin(ht * (isAb ? 7.2 : 4.4) + 0.55) * (isAb ? 1.6 : 1.4));
           const srcImg = sakugaCtx.getImageData(0, 0, SAK_W, SAK_H);
           const dstImg = sakugaCtx.createImageData(SAK_W, SAK_H);
           const sd = srcImg.data, dd = dstImg.data;
           dd.set(sd);
-          for (let y = 158; y <= 316; y++) {
-            const vMask = smoothstep(158, 178, y) * smoothstep(316, 294, y);
+          for (let y = 158; y <= 278; y++) {
+            const vMask = smoothstep(158, 176, y) * smoothstep(278, 260, y);
             if (vMask <= 0.001) continue;
-            for (let x = 20; x <= 100; x++) {
-              const w = smoothstep(100, 76, x) * vMask;
+            // Contour boundary hugs outside the sports bra (x<=74 / x>=182 at chest) while covering raised gloves (y<212)
+            const chestT = smoothstep(206, 224, y);
+            const xInL = 94 - 20 * chestT;      // 94 at gloves -> 74 strictly outside left chest
+            const xFullL = xInL - 12;
+            const xInR = 162 + 20 * chestT;     // 162 at gloves -> 182 strictly outside right chest
+            const xFullR = xInR + 12;
+            for (let x = 20; x <= Math.ceil(xInL); x++) {
+              const w = smoothstep(xInL, xFullL, x) * vMask;
               if (w <= 0.001) continue;
               const sy2 = y - dyL * w;
               const y0 = Math.max(0, Math.min(SAK_H - 2, Math.floor(sy2)));
@@ -1864,8 +2150,8 @@ const RIG_META = __RIG_META_JSON__;
               dd[o + 2] = sd[i0 + 2] + (sd[i1 + 2] - sd[i0 + 2]) * f;
               dd[o + 3] = sd[i0 + 3] + (sd[i1 + 3] - sd[i0 + 3]) * f;
             }
-            for (let x = 156; x <= 236; x++) {
-              const w = smoothstep(156, 180, x) * vMask;
+            for (let x = Math.floor(xInR); x <= 236; x++) {
+              const w = smoothstep(xInR, xFullR, x) * vMask;
               if (w <= 0.001) continue;
               const sy2 = y - dyR * w;
               const y0 = Math.max(0, Math.min(SAK_H - 2, Math.floor(sy2)));
@@ -1894,10 +2180,12 @@ const RIG_META = __RIG_META_JSON__;
     if (_bridgeHasPrev && celKey !== _bridgeKey) {
       const wasIdle = (_bridgeKey === 'IDLE');
       const toIdle = (celKey === 'IDLE');
+      const isImpactSnap = (sakuga.active && (sakuga.abTier === 'unguarded' || sakuga.abTier === 'heavy_gag' || sakuga.abTier === 'flank') && !toIdle)
+        || _bridgeKey.startsWith('ab_unguarded_') || _bridgeKey.startsWith('ab_heavy_gag_') || _bridgeKey.startsWith('ab_flank_');
       if (toIdle) {
         _bridgeDur = 0.145;      // Silky 145ms return to 60fps Plan B Idle
-      } else if (wasIdle) {
-        _bridgeDur = isKdOrGetup ? 0.055 : 0.068; // Smooth 68ms entry from Idle (eliminates 15px arm snap!)
+      } else if (wasIdle || hs.isFrozen() || isImpactSnap) {
+        _bridgeDur = 0;          // Crisp instant handoff from steady Idle / Hitstop / explosive impact (zero ghost or faded gloves!)
       } else if (!isKdOrGetup) {
         _bridgeDur = 0.048;      // Crisp 48ms inter-cel dissolve across hit frames
       } else {
@@ -1908,20 +2196,30 @@ const RIG_META = __RIG_META_JSON__;
         _bridgeStart = tNow;
       }
     }
+    if (hs.isFrozen()) _bridgeDur = 0;
     _bridgeKey = celKey;
 
     if (_bridgeHasPrev && _bridgeDur > 0) {
       const elapsed = tNow - _bridgeStart;
       if (elapsed >= 0 && elapsed < _bridgeDur) {
         const a = smoothstep(0, 1, elapsed / _bridgeDur);
-        const inv = 1 - a;
         const outD = _bridgeOut.data;
-        const len = curData.length;
-        for (let i = 0; i < len; i += 4) {
-          outD[i]     = _bridgeFrom[i]     * inv + curData[i]     * a;
-          outD[i + 1] = _bridgeFrom[i + 1] * inv + curData[i + 1] * a;
-          outD[i + 2] = _bridgeFrom[i + 2] * inv + curData[i + 2] * a;
-          outD[i + 3] = _bridgeFrom[i + 3] * inv + curData[i + 3] * a;
+        // Keep FACE/EYES/MOUTH (y < 174) 100% CRISP cel-switched (zero double-exposure ghosting!)
+        // Feather cleanly over y=174..194 into smooth RGBA torso/arm dissolve (y >= 194) so twintails have ZERO horizontal seam!
+        const crispBytes = 174 * SAK_W * 4;
+        outD.set(curData.subarray(0, crispBytes), 0);
+        for (let y = 174; y < SAK_H; y++) {
+          const blendW = y < 194 ? smoothstep(174, 194, y) : 1.0;
+          const effA = 1 - (1 - a) * blendW;
+          const inv = 1 - effA;
+          const rowStart = y * SAK_W * 4;
+          const rowEnd = rowStart + SAK_W * 4;
+          for (let i = rowStart; i < rowEnd; i += 4) {
+            outD[i]     = _bridgeFrom[i]     * inv + curData[i]     * effA;
+            outD[i + 1] = _bridgeFrom[i + 1] * inv + curData[i + 1] * effA;
+            outD[i + 2] = _bridgeFrom[i + 2] * inv + curData[i + 2] * effA;
+            outD[i + 3] = _bridgeFrom[i + 3] * inv + curData[i + 3] * effA;
+          }
         }
         sakugaCtx.putImageData(_bridgeOut, 0, 0);
         _bridgePrev.set(outD);
@@ -1934,54 +2232,140 @@ const RIG_META = __RIG_META_JSON__;
     }
     _bridgeHasPrev = true;
 
-    // Universal Physical Abdominal Fist-Cavity Indentation (Ref: docs/ABDOMINAL_IMPACT_REFERENCE.md)
-    // Strictly clamped inside the exposed midriff band (y: 246..308) so head/chest/gloves/waistband never distort!
+    // Universal 3D Heightfield Abdominal Muscle-Cavity Indentation (Ref: docs/references/ab_muscle_indent_ref.png)
+    // Strictly masked to exposed abdominal skin (y: 270..309) so gold bra band (<=269), gold waistband (>=310), and red gloves NEVER warp!
     const activeAbDents = [];
+    const penPGlobal = hs.penetrationProgress();
     for (const fl of opp.flushes) {
       if (!fl.isAb || fl.age >= fl.dentDur) continue;
       const u = fl.age / Math.max(0.05, fl.dentDur);
-      // Fast sink-in -> deep hold during hitstop/lodge -> elastic muscular rebound
-      const env = u < 0.16 ? (u / 0.16) : Math.pow(1 - (u - 0.16) / 0.84, 1.55);
-      const rebound = 1.0 + Math.sin(u * Math.PI * 2.2) * 0.08 * (1 - u);
-      const depth = Math.max(0, Math.min(1.15, env * rebound * fl.strength));
-      if (depth > 0.04) activeAbDents.push({ fl, depth });
+      // Instant deep sink-in during Hitstop & lodge -> deep sustained pocket -> elastic muscular rebound!
+      let env;
+      if (penPGlobal >= 0 && fl.age < 0.14) {
+        env = Math.min(1.0, 0.45 + 0.65 * penPGlobal);
+      } else if (u < 0.14) {
+        env = 0.35 + 0.65 * (u / 0.14);
+      } else if (u < 0.36) {
+        env = 1.0; // Deep sunken pocket held cleanly while fist buries and begins withdrawing
+      } else {
+        env = Math.pow(Math.max(0, 1 - (u - 0.36) / 0.64), 1.45);
+      }
+      const rebound = 1.0 + Math.sin(u * Math.PI * 2.4) * 0.07 * (1 - u);
+      const depth = Math.max(0, Math.min(1.18, env * rebound * fl.strength));
+      if (depth > 0.03) activeAbDents.push({ fl, depth });
     }
+    const isAbSkinPx = (r, g, b, a) => (
+      a > 120 && r > 132 && g > 74 && r > b + 14 && !(r > 168 && g < 86 && b < 86) && !(r > 165 && g > 130 && b < 72)
+    );
     if (activeAbDents.length > 0) {
       for (const { fl, depth } of activeAbDents) {
-        const cx = fl.u * SAK_W, cy = fl.v * SAK_H;
-        const rad = Math.max(22, Math.max(fl.ru * SAK_W, fl.rv * SAK_H) * 1.45);
-        const x0 = Math.max(0, Math.floor(cx - rad));
-        const x1 = Math.min(SAK_W - 1, Math.ceil(cx + rad));
-        const y0 = Math.max(246, Math.floor(cy - rad));
-        const y1 = Math.min(308, Math.ceil(cy + rad));
+        // Clamp pocket center inside exposed abdominal muscle (y: 277..301, x: 94..158)
+        const cx = Math.max(94, Math.min(158, fl.u * SAK_W));
+        const cy = Math.max(277, Math.min(301, fl.v * SAK_H));
+        const radX = Math.max(24, Math.max(fl.ru * SAK_W, fl.rv * SAK_H) * 1.62);
+        const radY = Math.max(19, radX * 0.80);
+        const x0 = Math.max(76, Math.floor(cx - radX - 2));
+        const x1 = Math.min(176, Math.ceil(cx + radX + 2));
+        const y0 = Math.max(270, Math.floor(cy - radY - 2));
+        const y1 = Math.min(309, Math.ceil(cy + radY + 2));
         const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
         if (bw > 4 && bh > 4) {
           const srcImg = sakugaCtx.getImageData(x0, y0, bw, bh);
           const dstImg = sakugaCtx.createImageData(bw, bh);
           const sd = srcImg.data, dd = dstImg.data;
-          const pullPx = (4.8 + 4.4 * depth); // Localized inward flesh/muscle pull (4.8..9.2 cel px = ~15..28 screen px)
+          const pullPx = (6.2 + 5.8 * depth); // Deep muscular funnel pull (up to ~12 cel px = ~38 screen px!)
+          const bulgePx = 2.2 * depth;        // Outer displaced muscle-wall swelling around the rim
+          const foldPhase = (fl.dirX || 0) * 0.8 + (fl.isUppercut ? 0.55 : 0.15);
+
           for (let j = 0; j < bh; j++) {
             const gy = y0 + j;
             const dy = gy - cy;
-            // Smooth vertical mask fading softly near sports bra (246) and gold waistband (308)
-            const vMask = Math.min(1, (gy - 246) / 8.0, (308 - gy) / 8.0);
+            // Smooth vertical mask strictly inside exposed abs (270..309) -> zero warp on gold bra band or waistband!
+            const vMask = Math.min(1, (gy - 269.5) / 5.0, (309.5 - gy) / 4.5);
             for (let i = 0; i < bw; i++) {
+              const oIdx = (j * bw + i) * 4;
+              const sr0 = sd[oIdx], sg0 = sd[oIdx + 1], sb0 = sd[oIdx + 2], sa0 = sd[oIdx + 3];
+              // Protect non-skin pixels (dark navy shorts/bra, gold trim, red gloves, transparent bg)
+              if (vMask <= 0 || !isAbSkinPx(sr0, sg0, sb0, sa0)) {
+                dd[oIdx] = sr0; dd[oIdx + 1] = sg0; dd[oIdx + 2] = sb0; dd[oIdx + 3] = sa0;
+                continue;
+              }
               const gx = x0 + i;
               const dx = gx - cx;
-              const dist = Math.hypot(dx, dy * 1.12);
-              const oIdx = (j * bw + i) * 4;
-              if (dist < rad && dist > 0.001 && vMask > 0) {
-                const t = 1 - dist / rad;
-                // Sample outward along radial vector -> pulls surrounding abdominal skin & linea alba INWARD into fist cavity!
-                const disp = t * t * (3 - 2 * t) * pullPx * vMask;
-                const sxp = i + (dx / dist) * disp;
-                const syp = j + (dy / dist) * disp * 0.92;
-                const xi = Math.max(0, Math.min(bw - 1, Math.round(sxp)));
-                const yi = Math.max(0, Math.min(bh - 1, Math.round(syp)));
-                const sIdx = (yi * bw + xi) * 4;
-                dd[oIdx] = sd[sIdx]; dd[oIdx + 1] = sd[sIdx + 1]; dd[oIdx + 2] = sd[sIdx + 2]; dd[oIdx + 3] = sd[sIdx + 3];
+              const ex = dx / radX, ey = dy / radY;
+              const rn = Math.hypot(ex, ey);
+              if (rn < 1.0 && rn > 0.001) {
+                const ang = Math.atan2(ey, ex);
+                // 5 organic converging muscle-fold lobes pinching inward into the fist pocket
+                const foldWave = Math.cos(ang * 5.0 + foldPhase);
+                const foldCrease = Math.pow(Math.max(0, foldWave), 2.2);
+
+                // Radial displacement: strong inward funnel inside core (rn < 0.72), subtle outward muscle bulge on rim (0.72..1.0)
+                let disp;
+                if (rn < 0.72) {
+                  const t = 1.0 - rn / 0.72;
+                  disp = (t * t * (3 - 2 * t)) * pullPx * (1.0 + 0.16 * foldWave) * vMask;
+                } else {
+                  const bt = (rn - 0.72) / 0.28;
+                  disp = -Math.sin(bt * Math.PI) * bulgePx * vMask;
+                }
+
+                // Bilinear sample for crisp smooth warped abdominal muscle contours (never blocky!)
+                const invR = 1.0 / rn;
+                const sxp = Math.max(0, Math.min(bw - 1.001, i + (ex * invR) * disp));
+                const syp = Math.max(0, Math.min(bh - 1.001, j + (ey * invR) * disp * 0.85));
+                const ix = Math.floor(sxp), iy = Math.floor(syp);
+                const fx = sxp - ix, fy = syp - iy;
+                const i00 = (iy * bw + ix) * 4;
+                const i10 = i00 + 4;
+                const i01 = ((iy + 1) * bw + ix) * 4;
+                const i11 = i01 + 4;
+
+                // Only accept warped sample if source is also skin (prevents pulling gold bra/red glove into abs!)
+                let r, g, b, a;
+                if (isAbSkinPx(sd[i00], sd[i00 + 1], sd[i00 + 2], sd[i00 + 3])) {
+                  const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+                  r = sd[i00] * w00 + sd[i10] * w10 + sd[i01] * w01 + sd[i11] * w11;
+                  g = sd[i00 + 1] * w00 + sd[i10 + 1] * w10 + sd[i01 + 1] * w01 + sd[i11 + 1] * w11;
+                  b = sd[i00 + 2] * w00 + sd[i10 + 2] * w10 + sd[i01 + 2] * w01 + sd[i11 + 2] * w11;
+                  a = sa0;
+                } else {
+                  r = sr0; g = sg0; b = sb0; a = sa0;
+                }
+
+                // 3D Concave Heightfield Directional Cel Lighting (Overhead spotlight L = (-0.22, -0.84))
+                // Steep inner crater slope (-dH/dr > 0 for rn < 0.72), bulging outer muscle lip (dH/dr < 0 for rn > 0.76)
+                const slope = rn < 0.72
+                  ? Math.sin((rn / 0.72) * Math.PI) * 1.15
+                  : -Math.sin(((rn - 0.72) / 0.28) * Math.PI) * 0.55;
+                const nx = ex * invR * slope;
+                const ny = ey * invR * slope;
+                // Positive lightDot => surface faces overhead light (raised glowing muscle rim); Negative => shadowed cavity wall!
+                const lightDot = (nx * -0.22 + ny * -0.86) * depth * vMask;
+
+                // Deep warm-umber core cavity occlusion (deepest shadow right inside the sunken knuckle pocket!)
+                const coreSink = Math.pow(Math.max(0, 1.0 - rn / 0.62), 1.65) * depth * vMask;
+                // Converging radial crease groove shading between bunched muscle pads
+                const creaseShade = foldCrease * Math.sin(Math.min(1, rn) * Math.PI) * 0.36 * depth * vMask;
+
+                // Warm cel-shaded multiplicative shadow (shifts toward rich warm sepia-umber, NEVER muddy gray!)
+                const shAmt = Math.min(0.84, coreSink * 0.76 + Math.max(0, -lightDot) * 0.44 + creaseShade);
+                r = r * (1.0 - shAmt * 0.70) + 28 * (shAmt * 0.26);
+                g = g * (1.0 - shAmt * 0.84) + 10 * (shAmt * 0.14);
+                b = b * (1.0 - shAmt * 0.86) + 12 * (shAmt * 0.14);
+
+                // Raised compressed muscle-rim warm peach specular highlight!
+                const rimBand = Math.exp(-Math.pow((rn - 0.76) / 0.17, 2)) * depth * vMask;
+                const hiAmt = Math.max(0, lightDot) * 0.32 + rimBand * 0.20 * (1.0 - foldCrease * 0.5);
+                if (hiAmt > 0.01) {
+                  r = Math.min(255, r + (255 - r) * hiAmt * 0.72);
+                  g = Math.min(255, g + (236 - g) * hiAmt * 0.62);
+                  b = Math.min(255, b + (220 - b) * hiAmt * 0.54);
+                }
+
+                dd[oIdx] = r; dd[oIdx + 1] = g; dd[oIdx + 2] = b; dd[oIdx + 3] = a;
               } else {
-                dd[oIdx] = sd[oIdx]; dd[oIdx + 1] = sd[oIdx + 1]; dd[oIdx + 2] = sd[oIdx + 2]; dd[oIdx + 3] = sd[oIdx + 3];
+                dd[oIdx] = sr0; dd[oIdx + 1] = sg0; dd[oIdx + 2] = sb0; dd[oIdx + 3] = sa0;
               }
             }
           }
@@ -1990,38 +2374,75 @@ const RIG_META = __RIG_META_JSON__;
       }
     }
 
-    // Source-Atop Skin-Masked Battle-Wear, 3D Sunken Pocket Shading, Skin-Fold Rims, Bruises & Pallor!
+    // Source-Atop Skin-Masked Battle-Wear, Crisp Anime Muscle-Fold Creases, Sweat Beads & Redness!
     sakugaCtx.save();
     sakugaCtx.globalCompositeOperation = 'source-atop';
 
     for (const { fl, depth } of activeAbDents) {
-      const px = fl.u * SAK_W, py = fl.v * SAK_H;
-      const rad = Math.max(18, Math.max(fl.ru * SAK_W, fl.rv * SAK_H) * 1.18);
-      // 1. Deep 3D sunken fist cavity bowl shadow + crimson-plum pressure ring
-      const cg = sakugaCtx.createRadialGradient(px, py, 1.5, px, py, rad);
-      cg.addColorStop(0.00, `rgba(42, 8, 24, ${0.68 * depth})`);
-      cg.addColorStop(0.45, `rgba(118, 18, 48, ${0.46 * depth})`);
-      cg.addColorStop(0.78, `rgba(176, 36, 68, ${0.24 * depth})`);
-      cg.addColorStop(1.00, 'rgba(176, 36, 68, 0)');
+      const px = Math.max(94, Math.min(158, fl.u * SAK_W));
+      const py = Math.max(277, Math.min(301, fl.v * SAK_H));
+      const rad = Math.max(20, Math.max(fl.ru * SAK_W, fl.rv * SAK_H) * 1.42);
+      const foldPhase = (fl.dirX || 0) * 0.8 + (fl.isUppercut ? 0.55 : 0.15);
+
+      // Strictly clip vector muscle-fold ink & sweat glints inside exposed abdominal skin (y: 270..309)
+      sakugaCtx.save();
+      sakugaCtx.beginPath();
+      sakugaCtx.rect(76, 270, 102, 39);
+      sakugaCtx.clip();
+
+      // 1. Deep razor-dark warm-umber contact cleft inside the sunken cavity core
+      const cg = sakugaCtx.createRadialGradient(px, py, 1.0, px, py, rad * 0.92);
+      cg.addColorStop(0.00, `rgba(26, 6, 9, ${0.78 * depth})`);
+      cg.addColorStop(0.38, `rgba(74, 22, 22, ${0.52 * depth})`);
+      cg.addColorStop(0.72, `rgba(142, 54, 46, ${0.22 * depth})`);
+      cg.addColorStop(1.00, 'rgba(142, 54, 46, 0)');
       sakugaCtx.fillStyle = cg;
-      sakugaCtx.beginPath(); sakugaCtx.ellipse(px, py, rad, rad * 0.84, 0, 0, Math.PI * 2); sakugaCtx.fill();
+      sakugaCtx.beginPath(); sakugaCtx.ellipse(px, py, rad * 0.92, rad * 0.72, 0, 0, Math.PI * 2); sakugaCtx.fill();
 
-      // 2. Upper & lower compressed skin-fold rim creases around the fist pocket
-      sakugaCtx.strokeStyle = `rgba(68, 18, 34, ${0.52 * depth})`;
-      sakugaCtx.lineWidth = 1.6;
+      // 2. Crisp converging anime muscle-fold crease lines radiating into the sunken pocket (Ref: ab_muscle_indent_ref.png)
+      const foldAngles = [0.22, 1.05, 2.08, 2.96, 4.18, 5.24];
+      sakugaCtx.lineCap = 'round';
+      for (let fi = 0; fi < foldAngles.length; fi++) {
+        const a = foldAngles[fi] + foldPhase * 0.35;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const rIn = rad * 0.22, rOut = rad * (0.76 + (fi % 2) * 0.16);
+        const sx = px + ca * rOut, sy = py + sa * rOut * 0.78;
+        const ex = px + ca * rIn,  ey = py + sa * rIn * 0.78;
+        const mx = (sx + ex) * 0.5 - sa * 2.2, my = (sy + ey) * 0.5 + ca * 1.8;
+        // Dark warm sepia-brown crease ink
+        sakugaCtx.strokeStyle = `rgba(44, 14, 14, ${0.68 * depth})`;
+        sakugaCtx.lineWidth = 1.35;
+        sakugaCtx.beginPath(); sakugaCtx.moveTo(sx, sy); sakugaCtx.quadraticCurveTo(mx, my, ex, ey); sakugaCtx.stroke();
+        // Paired raised peach ridge highlight beside each fold
+        sakugaCtx.strokeStyle = `rgba(255, 234, 218, ${0.42 * depth})`;
+        sakugaCtx.lineWidth = 0.95;
+        sakugaCtx.beginPath();
+        sakugaCtx.moveTo(sx - sa * 1.3, sy + ca * 1.1);
+        sakugaCtx.quadraticCurveTo(mx - sa * 1.3, my + ca * 1.1, ex - sa * 1.0, ey + ca * 0.8);
+        sakugaCtx.stroke();
+      }
+
+      // 3. Curved displaced muscle-wall overhang crease + warm-peach specular rim along upper & lower lip
+      sakugaCtx.strokeStyle = `rgba(38, 11, 12, ${0.72 * depth})`;
+      sakugaCtx.lineWidth = 1.65;
       sakugaCtx.beginPath();
-      sakugaCtx.arc(px, py + rad * 0.12, rad * 0.62, Math.PI * 1.18, Math.PI * 1.82);
+      sakugaCtx.arc(px, py + rad * 0.08, rad * 0.54, Math.PI * 1.14, Math.PI * 1.86);
       sakugaCtx.stroke();
+      sakugaCtx.strokeStyle = `rgba(255, 236, 222, ${0.46 * depth})`;
+      sakugaCtx.lineWidth = 1.25;
       sakugaCtx.beginPath();
-      sakugaCtx.arc(px, py - rad * 0.12, rad * 0.62, Math.PI * 0.18, Math.PI * 0.82);
+      sakugaCtx.arc(px, py + rad * 0.04, rad * 0.68, Math.PI * 1.18, Math.PI * 1.82);
       sakugaCtx.stroke();
 
-      // Subtle bunched-skin rim highlight just outside upper/lower fold
-      sakugaCtx.strokeStyle = `rgba(255, 232, 220, ${0.32 * depth})`;
-      sakugaCtx.lineWidth = 1.2;
-      sakugaCtx.beginPath();
-      sakugaCtx.arc(px, py + rad * 0.08, rad * 0.72, Math.PI * 1.22, Math.PI * 1.78);
-      sakugaCtx.stroke();
+      // 4. Tiny glistening sweat droplets clinging to stretched muscle slopes around the pocket
+      sakugaCtx.fillStyle = `rgba(255, 250, 246, ${0.78 * depth})`;
+      const drops = [[-0.58, -0.34, 1.3], [0.52, -0.28, 1.1], [0.36, 0.42, 1.2], [-0.40, 0.44, 1.0]];
+      for (const [dxr, dyr, dr] of drops) {
+        sakugaCtx.beginPath();
+        sakugaCtx.ellipse(px + dxr * rad, py + dyr * rad * 0.78, dr, dr * 1.35, dxr * 0.5, 0, Math.PI * 2);
+        sakugaCtx.fill();
+      }
+      sakugaCtx.restore();
     }
 
     for (const fl of opp.flushes) {
@@ -2050,35 +2471,41 @@ const RIG_META = __RIG_META_JSON__;
       }
     }
 
+    const _isIdleCel = (_bridgeKey === 'IDLE');
     for (const zk in opp.zoneDamage) {
       const dmg = opp.zoneDamage[zk];
       const z = ZONES[zk];
-      if (dmg < 18 || !z || z.isGuard) continue;
-      const px = z.u * SAK_W, py = z.v * SAK_H;
-      const rad = Math.max(z.ru * SAK_W, z.rv * SAK_H) * 0.85;
-      const st1 = Math.min(1, (dmg - 16) / 30);
-      const st2 = Math.max(0, Math.min(1, (dmg - 40) / 35));
-      const st3 = Math.max(0, Math.min(1, (dmg - 72) / 28));
-      const g = sakugaCtx.createRadialGradient(px, py, 2, px, py, rad);
-      if (st3 > 0.05) {
-        g.addColorStop(0, `rgba(74, 30, 108, ${0.40 * st3 + 0.14})`);
-        g.addColorStop(0.6, `rgba(148, 36, 86, ${0.26 * st2 + 0.10})`);
-        g.addColorStop(1, 'rgba(196, 152, 74, 0)');
-      } else if (st2 > 0.05) {
-        g.addColorStop(0, `rgba(155, 38, 86, ${0.34 * st2 + 0.12})`);
-        g.addColorStop(1, 'rgba(235, 76, 98, 0)');
-      } else {
-        g.addColorStop(0, `rgba(244, 72, 98, ${0.28 * st1})`);
-        g.addColorStop(1, 'rgba(244, 72, 98, 0)');
+      if (dmg < 12 || !z || z.isGuard) continue;
+      // Idle abdominal redness is already rendered skin-masked & breathing-synced behind foreground gloves!
+      if (_isIdleCel && z.isAb) continue;
+      const px = z.u * SAK_W;
+      const py = z.isAb ? Math.max(266, Math.min(307, z.v * SAK_H)) : (z.v * SAK_H);
+      const rad = Math.max(z.ru * SAK_W, z.rv * SAK_H) * 0.92;
+      const t = Math.min(1, (dmg - 10) / 72);
+      const rCol = Math.round(244 - 38 * t);
+      const gCol = Math.round(86 - 52 * t);
+      const bCol = Math.round(98 - 46 * t);
+      const alpha = 0.14 + 0.42 * Math.pow(t, 0.85);
+
+      sakugaCtx.save();
+      if (z.isAb) {
+        sakugaCtx.beginPath();
+        sakugaCtx.rect(78, 270, 100, 40);
+        sakugaCtx.clip();
       }
+      const g = sakugaCtx.createRadialGradient(px, py, 2, px, py, rad);
+      g.addColorStop(0, `rgba(${rCol}, ${gCol}, ${bCol}, ${alpha})`);
+      g.addColorStop(0.55, `rgba(${rCol}, ${gCol + 20}, ${bCol + 18}, ${alpha * 0.50})`);
+      g.addColorStop(1, `rgba(${rCol}, ${gCol + 30}, ${bCol + 28}, 0)`);
       sakugaCtx.fillStyle = g;
       sakugaCtx.beginPath(); sakugaCtx.arc(px, py, rad, 0, Math.PI * 2); sakugaCtx.fill();
+      sakugaCtx.restore();
     }
 
     if (opp.facePallor > 0.18) {
       const pg = sakugaCtx.createRadialGradient(SAK_W * 0.5, SAK_H * 0.39, 4, SAK_W * 0.5, SAK_H * 0.40, 42);
-      pg.addColorStop(0, `rgba(118, 166, 212, ${Math.min(0.40, opp.facePallor * 0.38)})`);
-      pg.addColorStop(1, 'rgba(118, 166, 212, 0)');
+      pg.addColorStop(0, `rgba(182, 210, 238, ${Math.min(0.16, opp.facePallor * 0.16)})`);
+      pg.addColorStop(1, 'rgba(182, 210, 238, 0)');
       sakugaCtx.fillStyle = pg;
       sakugaCtx.fillRect(0, 0, SAK_W, SAK_H * 0.55);
     }
@@ -2115,53 +2542,128 @@ const RIG_META = __RIG_META_JSON__;
       let rot = isLeft ? (isBlocking ? 0.18 : 0.12) : (isBlocking ? -0.18 : -0.12);
       let reach = 0, alpha = isBlocking ? 0.62 : 0.42, lodgeTremor = 0;
 
+      const isUppercut = isPunching && player.punchType === 'uppercut';
+      const tx = player.punchTarget[0], ty = player.punchTarget[1];
+      // Uppercut scoops deeply underneath target from bottom of screen so approach vector drives steeply bottom-to-top!
+      const upCtrlX = tx + (isLeft ? (player.punchHeavy ? -68 : -52) : (player.punchHeavy ? 68 : 52));
+      const upCtrlY = Math.max(player.punchHeavy ? 795 : 745, ty + (player.punchHeavy ? 230 : 165));
+
       const punchPosAt = (r) => {
-        let px = baseX + (player.punchTarget[0] - baseX) * r;
-        let py = baseY + (player.punchTarget[1] - baseY) * r;
-        if (player.punchType === 'uppercut') py += Math.sin(r * Math.PI) * 54;
+        if (player.punchType === 'uppercut') {
+          const inv = 1 - r;
+          const px = inv * inv * baseX + 2 * inv * r * upCtrlX + r * r * tx;
+          const py = inv * inv * baseY + 2 * inv * r * upCtrlY + r * r * ty;
+          return [px, py];
+        }
+        let px = baseX + (tx - baseX) * r;
+        let py = baseY + (ty - baseY) * r;
         if (player.punchType === 'hook_left') px -= Math.sin(r * Math.PI) * 66;
         if (player.punchType === 'hook_right') px += Math.sin(r * Math.PI) * 66;
         return [px, py];
       };
+      const punchTangentAt = (r) => {
+        if (player.punchType === 'uppercut') {
+          const vx = 2 * (1 - r) * (upCtrlX - baseX) + 2 * r * (tx - upCtrlX);
+          const vy = 2 * (1 - r) * (upCtrlY - baseY) + 2 * r * (ty - upCtrlY);
+          return [vx, vy];
+        }
+        let vx = tx - baseX;
+        let vy = ty - baseY;
+        if (player.punchType === 'hook_left') vx -= Math.cos(r * Math.PI) * Math.PI * 66;
+        if (player.punchType === 'hook_right') vx += Math.cos(r * Math.PI) * Math.PI * 66;
+        return [vx, vy];
+      };
 
+      const activePunchSprite = (isUppercut && imgs.player_glove_uppercut)
+        ? imgs.player_glove_uppercut
+        : (imgs.player_glove_punch || imgs.player_glove_guard);
+
+      let bury = 0;
       if (isPunching) {
         const u = player.punchProg;
-        // Explosive cannonball launch (ultra-snappy 0.18 outbound thrust so even light jabs visibly bury into target!)
-        const outbound = u < 0.18;
-        reach = outbound ? (1 - Math.pow(1 - u / 0.18, 3)) : Math.max(0, 1 - (u - 0.18) / 0.82);
+        const penP = hs.penetrationProgress();
+        // 3-Phase Physical Penetration:
+        //   0.00..0.18: Explosive outbound launch arriving at surface (reach: 0 -> 1)
+        //   0.18..0.34 (+ Hitstop freeze!): Deep burial INTO the muscle cavity (reach stays 1.0, bury: 0 -> 1!)
+        //   0.34..1.00: Smooth retraction back to guard (reach: 1 -> 0, bury releases 1 -> 0)
+        if (u < 0.18) {
+          reach = 1 - Math.pow(1 - u / 0.18, 3);
+          bury = 0;
+        } else if (u <= 0.34) {
+          reach = 1.0;
+          const bt = Math.min(1, (u - 0.18) / 0.12);
+          bury = 1 - Math.pow(1 - bt, 2);
+        } else {
+          const rt = (u - 0.34) / 0.66;
+          reach = Math.max(0, 1 - rt);
+          bury = Math.max(0, 1 - (u - 0.34) / 0.16);
+        }
+        // Drive burial live during Hitstop freeze so fist visibly sinks deep into the indented abdominal muscles!
+        if (penP >= 0 && u >= 0.17) {
+          const hsBury = 1 - Math.pow(1 - Math.min(1, penP * 1.45), 2);
+          bury = Math.max(bury, hsBury);
+        }
+
         [gx, gy] = punchPosAt(reach);
         // Dramatic 3D perspective foreshortening as fist rockets straight into target
-        sc = vScale * (1.28 - reach * 0.64);
-        // Exact trajectory rotation: glove top knuckle tip (-Y) points DEAD-ON along vector toward target!
-        const aimAng = Math.atan2(player.punchTarget[1] - baseY, player.punchTarget[0] - baseX);
+        sc = vScale * (1.28 - reach * (isUppercut ? 0.56 : 0.64));
+        // Exact trajectory rotation: knuckle crown (-Y) aligns along the instantaneous rising tangent!
+        const [tvx, tvy] = punchTangentAt(Math.max(0.18, reach));
+        const aimAng = Math.atan2(tvy, tvx);
         const targetRot = aimAng + Math.PI * 0.5;
         rot = rot + (targetRot - rot) * Math.min(1, reach * 1.45);
 
-        const penP = hs.penetrationProgress();
         const isSlowMoPen = player.punchInFlesh && sakuga.isInSlowMoClimax();
         const isLodging = player.punchInFlesh && (penP >= 0 || player.punchLodge > 0 || isSlowMoPen);
+        const heavyBuryMult = player.punchHeavy ? 1.0 : 0.72;
+
+        // Drive fist DIRECTLY INTO the target center past surface contact (never stopping outside OR sliding off-target!)
+        if (bury > 0.01) {
+          const effBury = bury * heavyBuryMult;
+          if (isUppercut) {
+            // Plunge squarely INTO lower abdomen / stomach / solar plexus / chin (stays dead-on target center!)
+            const digDist = (player.punchInFlesh ? 26 : 20) * effBury;
+            gy -= digDist;
+            gx += (isLeft ? 1 : -1) * (player.punchInFlesh ? 6 : 3) * effBury;
+            sc *= (1.0 - (player.punchInFlesh ? 0.15 : 0.09) * effBury);
+          } else if (player.punchInFlesh) {
+            gy -= 10 * effBury;
+            gx += (isLeft ? 1 : -1) * 18 * effBury;
+            sc *= (1.0 - 0.12 * effBury);
+          }
+        }
         if (isSlowMoPen) {
           const creepT = Math.min(1, Math.max(0, (sakuga.frameIdx - 1) / 2.5));
-          gy -= creepT * 8;
-          gx += (isLeft ? 1 : -1) * creepT * 6;
-          sc *= (1.0 - creepT * 0.05);
+          if (isUppercut) {
+            gy -= creepT * 10;
+            gx += (isLeft ? 1 : -1) * creepT * 2;
+            sc *= (1.0 - creepT * 0.05);
+          } else {
+            gy -= creepT * 6;
+            gx += (isLeft ? 1 : -1) * creepT * 6;
+            sc *= (1.0 - creepT * 0.04);
+          }
         }
-        if (isLodging) { alpha = player.punchHeavy ? 0.56 : 0.84; lodgeTremor = sakuga.isPeakTremor() ? 3.0 : 2.0; }
-        else alpha = 0.46 + reach * 0.38;
+        if (isLodging) { alpha = player.punchHeavy ? 0.48 : 0.52; lodgeTremor = sakuga.isPeakTremor() ? 3.2 : 2.0; }
+        else alpha = 0.42 + reach * 0.12;
 
-        // Cannonball launch speed-cone streaks & 3 trailing perspective ghost fists!
+        // Cannonball launch speed-cone streaks & 3 trailing perspective ghost fists along exact curve!
         if (u < 0.38 && reach > 0.10) {
-          const gSprite = imgs.player_glove_punch || imgs.player_glove_guard;
+          const gSprite = activePunchSprite;
           ctx.save();
-          ctx.globalAlpha = Math.max(0, (1 - u / 0.38) * 0.42);
-          ctx.strokeStyle = '#bae6fd';
-          ctx.lineWidth = 2.6;
+          ctx.globalAlpha = Math.max(0, (1 - u / 0.38) * 0.36);
+          ctx.strokeStyle = isUppercut ? '#fde047' : '#bae6fd';
+          ctx.lineWidth = isUppercut ? 3.0 : 2.6;
           for (let s = -1; s <= 1; s++) {
-            const [sx0, sy0] = punchPosAt(Math.max(0, reach - 0.52));
-            const [sx1, sy1] = punchPosAt(Math.max(0, reach - 0.06));
+            const r0 = Math.max(0, reach - 0.48);
+            const rM = Math.max(0, reach - 0.25);
+            const r1 = Math.max(0, reach - 0.05);
+            const [sx0, sy0] = punchPosAt(r0);
+            const [sxM, syM] = punchPosAt(rM);
+            const [sx1, sy1] = punchPosAt(r1);
             ctx.beginPath();
-            ctx.moveTo(sx0 + s * 22, sy0 + s * 14);
-            ctx.lineTo(sx1 + s * 7, sy1 + s * 4);
+            ctx.moveTo(sx0 + s * (isUppercut ? 24 : 22), sy0 + s * (isUppercut ? 8 : 14));
+            ctx.quadraticCurveTo(sxM + s * (isUppercut ? 16 : 14), syM + s * (isUppercut ? 5 : 9), sx1 + s * 7, sy1 + s * 4);
             ctx.stroke();
           }
           ctx.restore();
@@ -2171,12 +2673,14 @@ const RIG_META = __RIG_META_JSON__;
               const gr = Math.max(0, reach - k * 0.16);
               if (gr <= 0.02) continue;
               const [fx, fy] = punchPosAt(gr);
-              const gsc = vScale * (1.28 - gr * 0.64);
+              const [gvx, gvy] = punchTangentAt(Math.max(0.18, gr));
+              const gRot = isUppercut ? (Math.atan2(gvy, gvx) + Math.PI * 0.5) : rot;
+              const gsc = vScale * (1.28 - gr * (isUppercut ? 0.56 : 0.64));
               ctx.save();
-              ctx.translate(fx, fy); ctx.rotate(rot); ctx.scale(gsc, gsc);
+              ctx.translate(fx, fy); ctx.rotate(gRot); ctx.scale(gsc, gsc);
               if (!isLeft) ctx.scale(-1, 1);
-              ctx.globalAlpha = (0.24 - k * 0.055) * (1 - u / 0.42);
-              const dw = 190, dh = dw * (gSprite.height / gSprite.width);
+              ctx.globalAlpha = (0.18 - k * 0.042) * (1 - u / 0.42);
+              const dw = isUppercut ? 174 : 190, dh = dw * (gSprite.height / gSprite.width);
               ctx.drawImage(gSprite, -dw * 0.5, -dh * 0.14, dw, dh);
               ctx.restore();
             }
@@ -2185,7 +2689,7 @@ const RIG_META = __RIG_META_JSON__;
       } else if (isCharging) {
         const ch = Math.min(1, (player.leftHold - 0.10) / 0.5);
         gy += ch * 42; gx += (isLeft ? -22 : 22) * ch;
-        sc = vScale * (1.04 + ch * 0.16); alpha = 0.58 + ch * 0.24;
+        sc = vScale * (1.04 + ch * 0.16); alpha = 0.44 + ch * 0.12;
       }
 
       if (lodgeTremor > 0) { gx += (Math.random() - 0.5) * lodgeTremor * 2; gy += (Math.random() - 0.5) * lodgeTremor * 2; }
@@ -2195,21 +2699,77 @@ const RIG_META = __RIG_META_JSON__;
         const ch = Math.min(1, (player.leftHold - 0.15) / 0.45);
         const pulse = 1.0 + Math.sin(tNow * 18) * 0.08;
         const ag = ctx.createRadialGradient(0, -10, 20, 0, -10, 120 * pulse);
-        ag.addColorStop(0, `rgba(255, 209, 102, ${0.46 * ch})`);
+        ag.addColorStop(0, `rgba(255, 209, 102, ${0.42 * ch})`);
         ag.addColorStop(1, 'rgba(255, 130, 30, 0)');
         ctx.fillStyle = ag; ctx.beginPath(); ctx.arc(0, -10, 120 * pulse, 0, Math.PI * 2); ctx.fill();
       }
       ctx.globalAlpha = alpha;
-      const gIm = (isPunching && imgs.player_glove_punch) ? imgs.player_glove_punch : imgs.player_glove_guard;
+      const gIm = isPunching ? activePunchSprite : imgs.player_glove_guard;
       if (gIm) {
         ctx.save();
         if (!isLeft) ctx.scale(-1, 1);
-        const drawW = isPunching ? 190 : 226;
+        const drawW = isPunching ? (isUppercut ? 174 : 190) : 226;
         const drawH = drawW * (gIm.height / gIm.width);
-        // Anchor near FRONT KNUCKLE TIP (-0.14) when punching so front end hits target dead-on!
-        const pivotY = isPunching ? (-drawH * (0.48 - 0.34 * Math.min(1, reach * 1.4))) : (-drawH * 0.48);
-        if (alpha >= 0.65) { ctx.shadowColor = 'rgba(4, 6, 18, 0.45)'; ctx.shadowBlur = 12; }
-        ctx.drawImage(gIm, -drawW * 0.5, pivotY, drawW, drawH);
+        // Advance anchor into knuckle mass during burial so front knuckles sit squarely INSIDE the indented muscle!
+        const baseTip = isUppercut ? 0.16 : 0.14;
+        const buriedTip = isUppercut ? (player.punchInFlesh ? 0.30 : 0.22) : (player.punchInFlesh ? 0.26 : 0.18);
+        const tipAnchor = baseTip + (buriedTip - baseTip) * bury;
+        const pivotY = isPunching ? (-drawH * (0.48 - (0.48 - tipAnchor) * Math.min(1, reach * 1.4))) : (-drawH * 0.48);
+
+        // 3-Pass Visceral Abdominal Muscle-Indentation Wrap for ALL Body Punches (Ref: docs/references/ab_muscle_indent_ref.png)
+        // Balanced for semi-transparent attacking glove so the indented abdominal muscles show clearly THROUGH the fist!
+        const fleshSink = (player.punchInFlesh && bury > 0.04) ? (bury * (player.punchHeavy ? 1.0 : 0.72)) : 0;
+        if (fleshSink > 0.04) {
+          const crownY = pivotY + drawH * 0.16;
+          // PASS 1: Tight recessed warm-umber concave muscle pocket behind the buried knuckle crown
+          ctx.save();
+          ctx.globalAlpha = Math.min(0.62, 0.52 * fleshSink);
+          const cavG = ctx.createRadialGradient(0, crownY + 4, drawW * 0.12, 0, crownY + 6, drawW * 0.58);
+          cavG.addColorStop(0.00, 'rgba(24, 5, 8, 0.90)');
+          cavG.addColorStop(0.52, 'rgba(78, 24, 22, 0.58)');
+          cavG.addColorStop(0.82, 'rgba(138, 62, 50, 0.22)');
+          cavG.addColorStop(1.00, 'rgba(138, 62, 50, 0)');
+          ctx.fillStyle = cavG;
+          ctx.beginPath();
+          ctx.ellipse(0, crownY + 6, drawW * 0.58, drawW * 0.38, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          // PASS 2: Semi-transparent glove with subtle compression squash as knuckles drive into dense abdominal muscle
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.drawImage(gIm, -drawW * 0.5, pivotY, drawW, drawH * (1 - 0.08 * fleshSink));
+          ctx.restore();
+
+          // PASS 3: Translucent sculpted overhanging muscle lip & contact crease hugging the buried knuckle crown
+          ctx.save();
+          ctx.globalAlpha = Math.min(0.50, 0.42 * fleshSink);
+          const shadeG = ctx.createRadialGradient(0, pivotY + drawH * 0.05, drawW * 0.08, 0, pivotY + drawH * 0.14, drawW * 0.52);
+          shadeG.addColorStop(0.00, 'rgba(20, 4, 7, 0.88)');
+          shadeG.addColorStop(0.50, 'rgba(64, 20, 20, 0.54)');
+          shadeG.addColorStop(0.84, 'rgba(128, 52, 42, 0.18)');
+          shadeG.addColorStop(1.00, 'rgba(128, 52, 42, 0)');
+          ctx.fillStyle = shadeG;
+          ctx.beginPath();
+          ctx.ellipse(0, pivotY + drawH * 0.12, drawW * 0.52, drawW * 0.28, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = `rgba(30, 8, 9, ${0.78 * fleshSink})`;
+          ctx.lineWidth = 3.8;
+          ctx.beginPath();
+          ctx.arc(0, pivotY + drawH * 0.26, drawW * 0.42, Math.PI * 1.18, Math.PI * 1.82);
+          ctx.stroke();
+
+          ctx.strokeStyle = `rgba(255, 224, 202, ${0.44 * fleshSink})`;
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(0, pivotY + drawH * 0.22, drawW * 0.46, Math.PI * 1.22, Math.PI * 1.78);
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          ctx.drawImage(gIm, -drawW * 0.5, pivotY, drawW, drawH);
+        }
         ctx.restore();
       }
       ctx.restore();
@@ -2556,6 +3116,27 @@ const RIG_META = __RIG_META_JSON__;
         if (renderPureCelSakura()) {
           ctx.save();
           ctx.drawImage(sakugaCanvas, st.left, st.top, st.w, st.h);
+          if (_idleForearmOverlay.active && imgs.idle_layers) {
+            const sheet = imgs.idle_layers;
+            const fw = sheet.width / 3, fh = sheet.height;
+            const sx = st.w / SAK_W, sy = st.h / SAK_H;
+            ctx.save();
+            ctx.translate(st.left, st.top);
+            ctx.scale(sx, sy);
+            // Left forearm + red glove pinned directly at full stage resolution (zero double-bilinear blur!)
+            ctx.save();
+            ctx.translate(52 + _idleForearmOverlay.dxL, 260 + _idleForearmOverlay.elbowDyL);
+            ctx.rotate(_idleForearmOverlay.rotL);
+            ctx.drawImage(sheet, fw, 0, fw, fh, -52, -260, SAK_W, SAK_H);
+            ctx.restore();
+            // Right forearm + red glove pinned directly at full stage resolution
+            ctx.save();
+            ctx.translate(204 + _idleForearmOverlay.dxR, 260 + _idleForearmOverlay.elbowDyR);
+            ctx.rotate(_idleForearmOverlay.rotR);
+            ctx.drawImage(sheet, fw * 2, 0, fw, fh, -204, -260, SAK_W, SAK_H);
+            ctx.restore();
+            ctx.restore();
+          }
           if (opp.impactFlash > 0.06) {
             ctx.globalCompositeOperation = 'lighter';
             ctx.globalAlpha = opp.impactFlash * 0.20;

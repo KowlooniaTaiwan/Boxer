@@ -35,14 +35,18 @@ def build():
     sprites["arena_bg"] = img_to_webp_uri("assets/sprites/poses_2d/arena_2d_bg.jpg", max_dim=1280, quality=84, force_rgb=True)
     sprites["player_glove_guard"] = img_to_webp_uri("assets/sprites/poses_2d/player_glove_guard.png", max_dim=320, quality=88)
     sprites["player_glove_punch"] = img_to_webp_uri("assets/sprites/poses_2d/player_glove_punch.png", max_dim=320, quality=88)
+    sprites["player_glove_uppercut"] = img_to_webp_uri("assets/sprites/poses_2d/player_glove_uppercut.png", max_dim=320, quality=88)
 
     # 2. Pure Hand-Drawn Cel-Animation Sheets (100% Mode 1 — ZERO 2D Mesh Warping!)
     cel_sheets = {
         "idle8_loop":      ("assets/sprites/ab16_transparent/idle8_loop_sheet.png", 1024, 88),
+        "idle_layers":     ("assets/sprites/ab32_transparent/idle_layers_sheet.png", 768, 92),
+        "idle_breath":     ("assets/sprites/ab32_transparent/idle_breath_sheet.png", 1024, 92),
         "guard4_block":    ("assets/sprites/ab16_transparent/guard4_block_sheet.png", 1024, 86),
         "head16_hit":      ("assets/sprites/ab32_transparent/head16_hit_sheet.png", 1024, 86),
-        "head_light_hit":  ("assets/sprites/ab32_transparent/head_light_hit_sheet.png", 1024, 86),
-        "head_heavy_turn": ("assets/sprites/ab32_transparent/head_heavy_turn_sheet.png", 1024, 86),
+        "head_light_hit":    ("assets/sprites/ab32_transparent/head_light_hit_sheet.png", 1024, 86),
+        "head_heavy_turn":   ("assets/sprites/ab32_transparent/head_heavy_turn_sheet.png", 1024, 86),
+        "head_jaw_uppercut": ("assets/sprites/ab32_transparent/head_jaw_uppercut_sheet.png", 1024, 86),
         "kd16_clutch":     ("assets/sprites/ab32_transparent/kd16_clutch_sheet.png", 1408, 84),
         "kd_ab_flank":     ("assets/sprites/ab32_transparent/kd_ab_flank_sheet.png", 1024, 86),
         "kd_ab_solar":     ("assets/sprites/ab32_transparent/kd_ab_solar_sheet.png", 1024, 86),
@@ -63,11 +67,29 @@ def build():
         else:
             print(f"WARNING: missing {p}")
 
-    # 3. All 7 Transparent Chroma-Keyed 32-Frame Slow-Motion Abdominal Sheets (8x4, native 2048x1408 -> 224 razor-sharp frames!)
+    # 3. All 7 Transparent Abdominal Fatigue Sheets + 3 Unguarded Abdominal Shock Sheets
     for zk in ["solar", "liver", "stomach", "navel", "lower", "spleen", "oblique"]:
         p = f"assets/sprites/ab32_transparent/ab32_{zk}_sheet.png"
         if os.path.exists(p):
             sprites[f"ab32_{zk}"] = img_to_webp_uri(p, max_dim=2048, quality=82)
+        else:
+            print(f"WARNING: missing {p}")
+    for uk in ["center", "liver", "stomach"]:
+        p = f"assets/sprites/ab32_transparent/ab_unguarded_{uk}_sheet.png"
+        if os.path.exists(p):
+            sprites[f"ab_unguarded_{uk}"] = img_to_webp_uri(p, max_dim=1024, quality=86)
+        else:
+            print(f"WARNING: missing {p}")
+    for hk in ["center", "stomach"]:
+        p = f"assets/sprites/ab32_transparent/ab_heavy_gag_{hk}_sheet.png"
+        if os.path.exists(p):
+            sprites[f"ab_heavy_gag_{hk}"] = img_to_webp_uri(p, max_dim=1024, quality=86)
+        else:
+            print(f"WARNING: missing {p}")
+    for fk in ["liver", "spleen"]:
+        p = f"assets/sprites/ab32_transparent/ab_flank_{fk}_sheet.png"
+        if os.path.exists(p):
+            sprites[f"ab_flank_{fk}"] = img_to_webp_uri(p, max_dim=1024, quality=86)
         else:
             print(f"WARNING: missing {p}")
 
