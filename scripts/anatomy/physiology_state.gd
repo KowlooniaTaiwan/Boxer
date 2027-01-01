@@ -11,6 +11,11 @@ signal guard_broken()
 signal knockdown_started(kd_num: int, reason: String)
 signal knockdown_recovered(kd_num: int, new_hp: float)
 signal knocked_down(reason: String)
+signal subsystem_tier_changed(sub_id: String, new_tier: int, value: float)
+
+const SUBSYSTEM_IDS: Array[String] = [
+	"head", "chest", "solar_plexus", "liver", "stomach", "lower_gut", "arm_left", "arm_right"
+]
 
 const MAX_HP: float = 100.0
 const MAX_BREATH: float = 100.0
@@ -74,6 +79,19 @@ var tear_glint: float = 0.0
 var zone_damage: Dictionary = {}
 # Persistent 4-Organ Internal Trauma System (0..100, reflected directly in idle baseline expression!)
 var organ_trauma: Dictionary = { "diaphragm": 0.0, "stomach": 0.0, "liver": 0.0, "spleen_core": 0.0 }
+# 8-Subsystem Anatomical Damage System (0..100; Tier 1=40+ Impaired, Tier 2=75+ Critical)
+var subsystem_damage: Dictionary = {
+	"head": 0.0, "chest": 0.0, "solar_plexus": 0.0, "liver": 0.0,
+	"stomach": 0.0, "lower_gut": 0.0, "arm_left": 0.0, "arm_right": 0.0,
+}
+var subsystem_flash: Dictionary = {
+	"head": 0.0, "chest": 0.0, "solar_plexus": 0.0, "liver": 0.0,
+	"stomach": 0.0, "lower_gut": 0.0, "arm_left": 0.0, "arm_right": 0.0,
+}
+var subsystem_tier: Dictionary = {
+	"head": 0, "chest": 0, "solar_plexus": 0, "liver": 0,
+	"stomach": 0, "lower_gut": 0, "arm_left": 0, "arm_right": 0,
+}
 # Physiological Retching ("想吐") Condition System
 var retch_meter: float = 0.0
 var retch_timer: float = 0.0
@@ -118,6 +136,10 @@ func reset() -> void:
 	tear_glint = 0.0
 	zone_damage.clear()
 	organ_trauma = { "diaphragm": 0.0, "stomach": 0.0, "liver": 0.0, "spleen_core": 0.0 }
+	for sub_id in SUBSYSTEM_IDS:
+		subsystem_damage[sub_id] = 0.0
+		subsystem_flash[sub_id] = 0.0
+		subsystem_tier[sub_id] = 0
 	retch_meter = 0.0
 	retch_timer = 0.0
 	post_rise_vuln = 0.0
@@ -213,6 +235,87 @@ func get_zone_damage_stage(zone_id: int) -> int:
 		return 1
 	return 0
 
+static func map_zone_to_subsystem(zone_id: int) -> Dictionary:
+	match zone_id:
+		BodyZone.ZoneId.CHIN:
+			return { "primary": "head", "mult": 1.25 }
+		BodyZone.ZoneId.FACE_CENTER:
+			return { "primary": "head", "mult": 0.95 }
+		BodyZone.ZoneId.TEMPLE_LEFT, BodyZone.ZoneId.TEMPLE_RIGHT:
+			return { "primary": "head", "mult": 1.15 }
+		BodyZone.ZoneId.CHEST_STERNUM:
+			return { "primary": "chest", "mult": 1.05, "splash": "solar_plexus", "splash_mult": 0.30 }
+		BodyZone.ZoneId.CHEST_SOFT_R, BodyZone.ZoneId.CHEST_SOFT_L:
+			return { "primary": "chest", "mult": 0.95 }
+		BodyZone.ZoneId.UPPER_ABDOMEN:
+			return { "primary": "solar_plexus", "mult": 1.18, "splash": "chest", "splash_mult": 0.22 }
+		BodyZone.ZoneId.NAVEL_CENTER:
+			return { "primary": "solar_plexus", "mult": 0.85, "splash": "lower_gut", "splash_mult": 0.45 }
+		BodyZone.ZoneId.LIVER_FLANK:
+			return { "primary": "liver", "mult": 1.22, "splash": "solar_plexus", "splash_mult": 0.18 }
+		BodyZone.ZoneId.STOMACH:
+			return { "primary": "stomach", "mult": 1.20, "splash": "solar_plexus", "splash_mult": 0.20 }
+		BodyZone.ZoneId.SPLEEN_FLANK:
+			return { "primary": "stomach", "mult": 1.05, "splash": "lower_gut", "splash_mult": 0.22 }
+		BodyZone.ZoneId.LOWER_ABDOMEN:
+			return { "primary": "lower_gut", "mult": 1.15 }
+		BodyZone.ZoneId.OBLIQUE_LOW:
+			return { "primary": "lower_gut", "mult": 1.00, "splash": "stomach", "splash_mult": 0.25 }
+		BodyZone.ZoneId.GUARD_LEFT:
+			return { "primary": "arm_left", "mult": 0.82 }
+		BodyZone.ZoneId.SHOULDER_LEFT:
+			return { "primary": "arm_left", "mult": 0.92 }
+		BodyZone.ZoneId.GUARD_RIGHT:
+			return { "primary": "arm_right", "mult": 0.82 }
+		BodyZone.ZoneId.SHOULDER_RIGHT:
+			return { "primary": "arm_right", "mult": 0.92 }
+		_:
+			return { "primary": "solar_plexus", "mult": 1.0 }
+
+func apply_subsystem_damage(sub_id: String, amount: float) -> float:
+	if not subsystem_damage.has(sub_id) or amount <= 0.0:
+		return 0.0
+	var next_val := clampf(float(subsystem_damage[sub_id]) + amount, 0.0, 100.0)
+	subsystem_damage[sub_id] = next_val
+	subsystem_flash[sub_id] = 1.0
+	var prev_tier: int = int(subsystem_tier.get(sub_id, 0))
+	var next_tier: int = 2 if next_val >= 75.0 else (1 if next_val >= 40.0 else 0)
+	if next_tier > prev_tier:
+		subsystem_tier[sub_id] = next_tier
+		subsystem_tier_changed.emit(sub_id, next_tier, next_val)
+	return next_val
+
+func apply_zone_to_subsystems(zone_id: int, base_amount: float) -> void:
+	var mapping := map_zone_to_subsystem(zone_id)
+	apply_subsystem_damage(String(mapping["primary"]), base_amount * float(mapping["mult"]))
+	if mapping.has("splash"):
+		apply_subsystem_damage(String(mapping["splash"]), base_amount * float(mapping.get("splash_mult", 0.25)))
+
+func get_subsystem_modifiers() -> Dictionary:
+	var h := float(subsystem_damage.get("head", 0.0)) / 100.0
+	var ch := float(subsystem_damage.get("chest", 0.0)) / 100.0
+	var sp := float(subsystem_damage.get("solar_plexus", 0.0)) / 100.0
+	var lv := float(subsystem_damage.get("liver", 0.0)) / 100.0
+	var st := float(subsystem_damage.get("stomach", 0.0)) / 100.0
+	var lg := float(subsystem_damage.get("lower_gut", 0.0)) / 100.0
+	var al := float(subsystem_damage.get("arm_left", 0.0)) / 100.0
+	var ar := float(subsystem_damage.get("arm_right", 0.0)) / 100.0
+	var avg_dmg := (h + ch + sp + lv + st + lg + al + ar) / 8.0
+	return {
+		"focus_regen_mult": maxf(0.45, 1.0 - h * 0.45),
+		"stun_taken_mult": 1.0 + h * 0.40,
+		"brace_cap_mult": maxf(0.45, 1.0 - h * 0.22 - sp * 0.28),
+		"breath_regen_mult": maxf(0.38, 1.0 - ch * 0.30 - sp * 0.32),
+		"balance_regen_mult": maxf(0.40, 1.0 - lg * 0.55),
+		"guard_regen_mult": maxf(0.45, 1.0 - (al + ar) * 0.26),
+		"left_arm_mult": maxf(0.62, 1.0 - al * 0.34),
+		"right_arm_mult": maxf(0.62, 1.0 - ar * 0.34),
+		"liver_shock_mult": 1.0 + lv * 0.35,
+		"retch_mult": 1.0 + st * 0.45,
+		"cadence_mult": maxf(0.65, 1.0 - lg * 0.28),
+		"overall_integrity": roundi((1.0 - avg_dmg) * 100.0),
+	}
+
 func is_inhaling() -> bool:
 	return sin(breath_phase) > 0.35
 
@@ -280,18 +383,25 @@ func step(delta: float) -> void:
 	fast_pain = maxf(0.0, fast_pain - delta * 2.2)
 	visceral_pain = maxf(0.0, visceral_pain - delta * 0.32)
 
+	# Decay subsystem hit flashes and apply subsystem regen modifiers
+	for sub_id in SUBSYSTEM_IDS:
+		var fl := float(subsystem_flash.get(sub_id, 0.0))
+		if fl > 0.0:
+			subsystem_flash[sub_id] = maxf(0.0, fl - delta * 2.8)
+	var sub_mod := get_subsystem_modifiers()
+
 	# Tick timers
 	if breath_freeze_timer > 0.0:
 		breath_freeze_timer = maxf(0.0, breath_freeze_timer - delta)
 	else:
-		breath = minf(MAX_BREATH, breath + delta * 11.5)
+		breath = minf(MAX_BREATH, breath + delta * 11.5 * float(sub_mod["breath_regen_mult"]))
 
 	if winded_timer > 0.0:
 		winded_timer = maxf(0.0, winded_timer - delta)
 	if stagger_timer > 0.0:
 		stagger_timer = maxf(0.0, stagger_timer - delta)
 	else:
-		balance = minf(MAX_BALANCE, balance + delta * 13.0)
+		balance = minf(MAX_BALANCE, balance + delta * 13.0 * float(sub_mod["balance_regen_mult"]))
 
 	if dizzy_timer > 0.0:
 		dizzy_timer = maxf(0.0, dizzy_timer - delta)
@@ -303,7 +413,7 @@ func step(delta: float) -> void:
 		if guard_broken_timer == 0.0:
 			guard_integrity = 45.0
 	else:
-		guard_integrity = minf(MAX_GUARD, guard_integrity + delta * 8.0)
+		guard_integrity = minf(MAX_GUARD, guard_integrity + delta * 8.0 * float(sub_mod["guard_regen_mult"]))
 
 	if right_power_debuff_timer > 0.0:
 		right_power_debuff_timer = maxf(0.0, right_power_debuff_timer - delta)
@@ -365,8 +475,10 @@ func _trigger_knockdown(reason: String) -> void:
 
 func _erupt_liver_pain() -> void:
 	liver_pain_pending = false
-	var intensity := liver_pain_intensity
+	var sub_mod := get_subsystem_modifiers()
+	var intensity := liver_pain_intensity * float(sub_mod["liver_shock_mult"])
 	liver_pain_intensity = 0.0
+	apply_subsystem_damage("liver", 10.0 * intensity)
 	var burst_hp := 11.0 * intensity
 	hp = maxf(0.0, hp - burst_hp)
 	breath = maxf(0.0, breath - 28.0 * intensity)
@@ -387,6 +499,7 @@ func _erupt_stomach_cramp() -> void:
 	stomach_pain_pending = false
 	var intensity := stomach_pain_intensity
 	stomach_pain_intensity = 0.0
+	apply_subsystem_damage("stomach", 8.0 * intensity)
 	var burst_hp := 6.5 * intensity
 	hp = maxf(0.0, hp - burst_hp)
 	breath = maxf(0.0, breath - 18.0 * intensity)
@@ -400,16 +513,20 @@ func _erupt_stomach_cramp() -> void:
 
 func apply_hit(zone_id: int, is_heavy: bool, is_counter: bool, opponent_inhaling_attack: bool = false) -> Dictionary:
 	var info := BodyZone.get_info(zone_id)
+	var sub_mod := get_subsystem_modifiers()
 	var base_power := 12.0 if is_heavy else 6.5
 	var counter_mult := 1.45 if is_counter else 1.0
 	var vulnerable_mult := 1.0
 	if winded_timer > 0.0 or stagger_timer > 0.0 or dizzy_timer > 0.0 or guard_broken_timer > 0.0 or nausea_timer > 0.0:
 		vulnerable_mult = 1.25
 
+	var sub_base := (21.0 if is_heavy else 12.0) * counter_mult
+	apply_zone_to_subsystems(zone_id, sub_base)
+
 	var hp_dmg: float = base_power * float(info["hp_mult"]) * counter_mult * vulnerable_mult
 	var breath_dmg: float = float(info["breath_dmg"]) * (1.45 if is_heavy else 1.0) * counter_mult
 	var balance_dmg: float = float(info["balance_dmg"]) * (1.45 if is_heavy else 1.0) * counter_mult
-	var stun_dmg: float = float(info["stun_dmg"]) * (1.4 if is_heavy else 1.0) * counter_mult
+	var stun_dmg: float = float(info["stun_dmg"]) * (1.4 if is_heavy else 1.0) * counter_mult * float(sub_mod["stun_taken_mult"])
 	var guard_dmg: float = float(info["guard_dmg"]) * (1.6 if is_heavy else 1.0)
 
 	var special_callout: String = String(info["callout"])

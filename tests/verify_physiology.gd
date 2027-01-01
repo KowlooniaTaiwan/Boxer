@@ -345,6 +345,15 @@ func _process(_delta: float) -> bool:
 	var r_trig := phys.add_retch_pressure(60.0)
 	_assert_true(r_trig and phys.retch_timer > 1.2 and phys.face_pallor >= 0.90 and phys.cold_sweat >= 0.80, "Crossing 100 retch pressure triggers retching episode (timer=%.2fs, pallor=%.2f)" % [phys.retch_timer, phys.face_pallor])
 
+	# 25) 8-Subsystem Anatomical Damage System & Gameplay Penalties
+	phys.reset()
+	phys.apply_hit(BodyZone.ZoneId.LIVER_FLANK, true, false)
+	phys.apply_hit(BodyZone.ZoneId.LIVER_FLANK, true, false)
+	var sm := phys.get_subsystem_modifiers()
+	_assert_true(float(phys.subsystem_damage["liver"]) >= 40.0 and int(phys.subsystem_tier["liver"]) >= 1, "Repeated liver shots accumulate liver subsystem damage (%.1f%%, tier=%d)" % [float(phys.subsystem_damage["liver"]), int(phys.subsystem_tier["liver"])])
+	_assert_true(float(sm["liver_shock_mult"]) > 1.12 and int(sm["overall_integrity"]) < 100, "Liver subsystem impairment amplifies liver shock (%.2fx) and reduces integrity (%d%%)" % [float(sm["liver_shock_mult"]), int(sm["overall_integrity"])])
+	_assert_true(_arena.hud.opp_body_diagram != null and _arena.hud.player_body_diagram != null, "Bottom-left and bottom-right female body damage diagrams mounted in ArcadeHUD")
+
 	if _failures == 0:
 		print("=== ALL VERIFICATION CHECKS PASSED ===")
 		quit(0)

@@ -19,6 +19,8 @@ var combo_label: Label
 var debug_hint: Label
 var overlay_panel: PanelContainer
 var overlay_label: Label
+var opp_body_diagram: BodyDamageDiagram
+var player_body_diagram: BodyDamageDiagram
 
 var _callouts: Array[Dictionary] = []
 var _callout_layer: Control
@@ -67,6 +69,21 @@ func _build_ui() -> void:
 
 	player_hp_bar = _make_gauge(pl_box, "HP", Color(0.24, 0.82, 0.48), 100.0)
 	player_stamina_bar = _make_gauge(pl_box, "STAMINA 體力", Color(0.28, 0.72, 1.0), 100.0)
+
+	# Bottom-Left (Sakura) & Bottom-Right (Challenger) Female Human Body Subsystem Damage Diagrams
+	opp_body_diagram = BodyDamageDiagram.new()
+	opp_body_diagram.position = Vector2(18, 452)
+	opp_body_diagram.title_text = "SAKURA 櫻 · 部位損傷"
+	opp_body_diagram.accent_color = Color(1.0, 0.48, 0.66)
+	opp_body_diagram.hair_style = "twintails"
+	root.add_child(opp_body_diagram)
+
+	player_body_diagram = BodyDamageDiagram.new()
+	player_body_diagram.position = Vector2(1038, 452)
+	player_body_diagram.title_text = "CHALLENGER · 部位損傷"
+	player_body_diagram.accent_color = Color(0.42, 0.78, 1.0)
+	player_body_diagram.hair_style = "ponytail"
+	root.add_child(player_body_diagram)
 
 	# Top-Center: Live Hovered Anatomical Target Badge + Combo Counter
 	target_badge = Label.new()
@@ -159,6 +176,11 @@ func update_gauges(phys: PhysiologyState, player: PlayerForeground, combo: int) 
 
 	player_hp_bar.value = player.hp
 	player_stamina_bar.value = player.stamina
+
+	if opp_body_diagram != null:
+		opp_body_diagram.set_data(phys.subsystem_damage, phys.subsystem_flash)
+	if player_body_diagram != null:
+		player_body_diagram.set_data(player.subsystem_damage, player.subsystem_flash)
 
 	combo_label.text = ("%d HIT COMBO!" % combo) if combo >= 2 else ""
 
