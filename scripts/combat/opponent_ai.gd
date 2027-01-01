@@ -72,14 +72,8 @@ func is_inhaling_attack() -> bool:
 func _process(delta: float) -> void:
 	physiology.step(delta)
 	_update_ai(delta)
-	if rig.torso != null and rig.torso.phys != null:
-		rig.torso.phys.core_tension = physiology.get_core_tension(is_counter_window())
-		rig.torso.phys.diaphragm_spasm = clampf(physiology.diaphragm_spasm_timer, 0.0, 1.0)
-		rig.torso.phys.nausea_spasm = clampf(physiology.nausea_timer * 0.5, 0.0, 1.0)
-		var fp := physiology.get_face_physiology()
-		var tr_amp := float(fp["eye_tremor"]) * 0.008
-		var tr_vec := Vector2(sin(Time.get_ticks_msec() * 0.055), cos(Time.get_ticks_msec() * 0.071)) * tr_amp
-		rig.torso.set_face_physiology(float(fp["pallor"]), float(fp["flush"]), tr_vec)
+	var fp := physiology.get_face_physiology()
+	rig.set_face_physiology(float(fp["pallor"]), float(fp["flush"]))
 	rig.update_rig(
 		delta,
 		physiology.get_breath_expansion(),
@@ -88,16 +82,13 @@ func _process(delta: float) -> void:
 		physiology.lucidity
 	)
 
-func _on_stomach_cramp_erupted(intensity: float, _hp_dmg: float) -> void:
+func _on_stomach_cramp_erupted(_intensity: float, _hp_dmg: float) -> void:
 	state = AIState.STUNNED
 	state_timer = 1.25
 	rig.set_pose("stomach_cramp", 15.0)
 	rig.set_expression(BishoujoFace.Mood.AB_GAG_HEAVE)
-	if rig.shadow_ragdoll != null:
-		rig.shadow_ragdoll.trigger_visceral_shock(intensity * 0.65)
 	rig.set_shiver(0.65)
-	if rig.torso != null:
-		rig.torso.queue_abdominal_contraction(0.65, 0.0, 0.65, 0.68, 0.32, 0.0, 1.15)
+	rig.trigger_cutin("lean_gag", "ab_gag_heave", "STOMACH CRAMP! 胃部反胃絞痛!", 1.20)
 	callout_requested.emit("STOMACH CRAMP! 胃部反胃絞痛!", global_position + Vector2(36, 40), Color(0.62, 0.95, 0.25), true)
 
 func _update_ai(delta: float) -> void:
@@ -218,8 +209,7 @@ func receive_click_hit(global_click_pos: Vector2, is_heavy: bool) -> Dictionary:
 		is_snes_retaliation = false
 		if was_snes_retal:
 			snes_hit_streak = 0.0
-			if rig.shadow_ragdoll != null:
-				rig.shadow_ragdoll.willpower = maxf(0.0, rig.shadow_ragdoll.willpower - 22.0)
+			physiology.lucidity = maxf(0.0, physiology.lucidity - 18.0)
 			res["callout"] = "CROSS-COUNTER!! 雙重反擊截斷!"
 			res["is_counter"] = true
 
@@ -232,7 +222,7 @@ func receive_click_hit(global_click_pos: Vector2, is_heavy: bool) -> Dictionary:
 			_apply_reflexive_guard_shift(res["guard_shift"])
 
 		# SNES Super Punch-Out!! Hit-Reaction Counterattack (Combo Cap Snap-Back!)
-		var will_ok: bool = (rig.shadow_ragdoll == null) or (rig.shadow_ragdoll.willpower >= 28.0)
+		var will_ok: bool = physiology.lucidity >= 28.0
 		if not was_snes_retal and not physiology.is_ko and not physiology.liver_pain_pending and physiology.winded_timer <= 0.0 and physiology.dizzy_timer <= 0.0 and physiology.guard_broken_timer <= 0.0 and will_ok:
 			snes_hit_streak += 1.5 if is_heavy else 1.0
 			if snes_hit_streak >= 2.8:
@@ -259,7 +249,7 @@ func receive_click_hit(global_click_pos: Vector2, is_heavy: bool) -> Dictionary:
 		if state == AIState.IDLE:
 			state = AIState.HITSTUN
 			state_timer = 0.16
-		var will_ok_g: bool = (rig.shadow_ragdoll == null) or (rig.shadow_ragdoll.willpower >= 28.0)
+		var will_ok_g: bool = physiology.lucidity >= 28.0
 		if physiology.guard_broken_timer <= 0.0 and physiology.dizzy_timer <= 0.0 and will_ok_g:
 			snes_guard_hits += 1
 			if snes_guard_hits >= 2 and state != AIState.TELEGRAPH and state != AIState.STRIKE:
@@ -277,7 +267,7 @@ func receive_click_hit(global_click_pos: Vector2, is_heavy: bool) -> Dictionary:
 	return res
 
 func _apply_hit_expression(zone_id: int) -> void:
-	var high_will: bool = (rig.shadow_ragdoll == null or rig.shadow_ragdoll.willpower >= 55.0) and physiology.lucidity >= 55.0
+	var high_will: bool = physiology.lucidity >= 55.0
 	match zone_id:
 		BodyZone.ZoneId.UPPER_ABDOMEN:
 			if physiology.diaphragm_spasm_timer > 0.7:
@@ -316,7 +306,7 @@ func _apply_reflexive_guard_shift(shift: String) -> void:
 			current_guard_pose = "idle_balanced"
 			guard_shift_timer = 0.0
 
-func _on_liver_pain_erupted(intensity: float, _hp_dmg: float) -> void:
+func _on_liver_pain_erupted(_intensity: float, _hp_dmg: float) -> void:
 	if state == AIState.KO:
 		return
 	state = AIState.LIVER_AGONY
@@ -324,9 +314,7 @@ func _on_liver_pain_erupted(intensity: float, _hp_dmg: float) -> void:
 	rig.set_pose("liver_agony", 18.0)
 	rig.set_expression(BishoujoFace.Mood.LIVER_AGONY)
 	rig.set_shiver(1.0)
-	rig.torso.queue_abdominal_contraction(0.45, 1.0, 0.0, 0.55, 0.40, 0.0, 1.45)
-	if rig.shadow_ragdoll != null:
-		rig.shadow_ragdoll.trigger_visceral_shock(intensity)
+	rig.trigger_cutin("liver_f2", "ab_shock", "LIVER SHOT!! 延遲劇痛爆發!", 1.35)
 	callout_requested.emit("LIVER SHOT!! 延遲劇痛爆發!", global_position + Vector2(-90, -80), Color(1.0, 0.2, 0.25), true)
 
 func _on_winded_triggered() -> void:

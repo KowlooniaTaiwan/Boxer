@@ -1,0 +1,165 @@
+{
+  "base_size": [
+    864,
+    1152
+  ],
+  "twintail_l": {
+    "bbox": [
+      166,
+      106,
+      308,
+      418
+    ],
+    "norm_box": [
+      0.19212962962962962,
+      0.0920138888888889,
+      0.16435185185185186,
+      0.2708333333333333
+    ],
+    "pivot_norm": [
+      0.355,
+      0.118
+    ]
+  },
+  "twintail_r": {
+    "bbox": [
+      557,
+      104,
+      701,
+      419
+    ],
+    "norm_box": [
+      0.6446759259259259,
+      0.09027777777777778,
+      0.16666666666666666,
+      0.2734375
+    ],
+    "pivot_norm": [
+      0.645,
+      0.118
+    ]
+  },
+  "face_overlay_norm": [
+    0.378,
+    0.155,
+    0.244,
+    0.184
+  ],
+  "eyes_norm": {
+    "left": [
+      0.445,
+      0.228
+    ],
+    "right": [
+      0.555,
+      0.228
+    ],
+    "iris_r_norm": 0.021
+  },
+  "shoulders_norm": {
+    "rear": [
+      0.365,
+      0.388
+    ],
+    "lead": [
+      0.635,
+      0.388
+    ]
+  },
+  "arm_rear_pivot": [
+    0.22,
+    0.28
+  ],
+  "arm_lead_pivot": [
+    0.24,
+    0.22
+  ],
+  "arm_rear_scale": 0.335,
+  "arm_lead_scale": 0.365,
+  "ab10_transparent_sheets": {
+    "solar": "assets/sprites/ab10_transparent/ab10_tr_solar_sheet.png",
+    "liver": "assets/sprites/ab10_transparent/ab10_tr_liver_sheet.png",
+    "stomach": "assets/sprites/ab10_transparent/ab10_tr_stomach_sheet.png",
+    "navel": "assets/sprites/ab10_transparent/ab10_tr_navel_sheet.png",
+    "lower": "assets/sprites/ab10_transparent/ab10_tr_lower_sheet.png",
+    "spleen": "assets/sprites/ab10_transparent/ab10_tr_spleen_sheet.png",
+    "oblique": "assets/sprites/ab10_transparent/ab10_tr_oblique_sheet.png"
+  },
+  "master_guard": {
+    "size": [
+      864,
+      1152
+    ],
+    "glove_left_center": [
+      0.2835648148148148,
+      0.4192708333333333
+    ],
+    "glove_right_center": [
+      0.7141203703703703,
+      0.4192708333333333
+    ],
+    "glove_ratio_wh": [
+      1.0,
+      1.0
+    ],
+    "eyes": {
+      "left": [
+        0.4468,
+        0.2715
+      ],
+      "right": [
+        0.5548,
+        0.2715
+      ],
+      "iris_r_norm": 0.021
+    },
+    "face_overlay_norm": [
+      0.3788,
+      0.1935,
+      0.244,
+      0.184
+    ]
+  },
+  "slowmo_16f": {
+    "cell_size": [
+      256,
+      352
+    ],
+    "ab16_sheets": {
+      "solar": "assets/sprites/ab16_transparent/ab16_solar_sheet.png",
+      "liver": "assets/sprites/ab16_transparent/ab16_liver_sheet.png",
+      "stomach": "assets/sprites/ab16_transparent/ab16_stomach_sheet.png",
+      "navel": "assets/sprites/ab16_transparent/ab16_navel_sheet.png",
+      "lower": "assets/sprites/ab16_transparent/ab16_lower_sheet.png",
+      "spleen": "assets/sprites/ab16_transparent/ab16_spleen_sheet.png",
+      "oblique": "assets/sprites/ab16_transparent/ab16_oblique_sheet.png"
+    },
+    "head8_sheet": "assets/sprites/ab16_transparent/head8_hit_sheet.png",
+    "counter4_sheet": "assets/sprites/ab16_transparent/counter4_strike_sheet.png",
+    "idle8_sheet": "assets/sprites/ab16_transparent/idle8_loop_sheet.png",
+    "guard4_sheet": "assets/sprites/ab16_transparent/guard4_block_sheet.png"
+  },
+  "slowmo_32f": {
+    "cell_size": [
+      256,
+      352
+    ],
+    "ab32_sheets": {
+      "solar": "assets/sprites/ab32_transparent/ab32_solar_sheet.png",
+      "liver": "assets/sprites/ab32_transparent/ab32_liver_sheet.png",
+      "stomach": "assets/sprites/ab32_transparent/ab32_stomach_sheet.png",
+      "navel": "assets/sprites/ab32_transparent/ab32_navel_sheet.png",
+      "lower": "assets/sprites/ab32_transparent/ab32_lower_sheet.png",
+      "spleen": "assets/sprites/ab32_transparent/ab32_spleen_sheet.png",
+      "oblique": "assets/sprites/ab32_transparent/ab32_oblique_sheet.png"
+    },
+    "compact_guard": true,
+    "no_hit_stomach_clutch": true,
+    "motion_smoothed": true,
+    "head16_sheet": "assets/sprites/ab32_transparent/head16_hit_sheet.png",
+    "kd16_sheet": "assets/sprites/ab32_transparent/kd16_clutch_sheet.png",
+    "idle8_sheet": "assets/sprites/ab16_transparent/idle8_loop_sheet.png",
+    "guard4_sheet": "assets/sprites/ab16_transparent/guard4_block_sheet.png",
+    "counter4_sheet": "assets/sprites/ab16_transparent/counter4_strike_sheet.png"
+  }
+}
