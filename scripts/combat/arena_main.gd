@@ -264,26 +264,21 @@ func _update_camera_shake(delta: float) -> void:
 	camera.zoom = camera.zoom.lerp(Vector2(target_z, target_z), clampf(delta * 16.0, 0.0, 1.0))
 	_zoom_pulse = maxf(0.0, _zoom_pulse - delta * 4.2)
 
+var _arena_bg_tex: Texture2D = null
+
 func _draw() -> void:
-	# 1. Dramatic Arcade Arena Backdrop
-	draw_rect(Rect2(0, 0, 1280, 720), Color(0.08, 0.07, 0.14))
+	if _arena_bg_tex == null and ResourceLoader.exists("res://assets/sprites/poses_2d/arena_2d_bg.jpg"):
+		_arena_bg_tex = load("res://assets/sprites/poses_2d/arena_2d_bg.jpg")
 
-	var cone := PackedVector2Array([
-		Vector2(420, 0), Vector2(860, 0), Vector2(1060, 560), Vector2(220, 560)
-	])
-	draw_colored_polygon(cone, Color(0.95, 0.88, 1.0, 0.06))
-
-	draw_rect(Rect2(0, 340, 1280, 175), Color(0.05, 0.05, 0.10))
-	draw_rect(Rect2(130, 260, 28, 290), Color(0.85, 0.22, 0.30))
-	draw_rect(Rect2(1122, 260, 28, 290), Color(0.22, 0.48, 0.90))
-	for ry in [315.0, 380.0, 445.0]:
-		draw_line(Vector2(144, ry), Vector2(1136, ry), Color(0.92, 0.92, 0.96, 0.65), 6.0)
-
-	var mat := PackedVector2Array([
-		Vector2(110, 515), Vector2(1170, 515), Vector2(1280, 720), Vector2(0, 720)
-	])
-	draw_colored_polygon(mat, Color(0.18, 0.24, 0.38))
-	draw_line(Vector2(110, 515), Vector2(1170, 515), Color(0.96, 0.82, 0.30), 4.0)
+	# 1. Pure 2D Anime Boxing Arena Backdrop
+	if _arena_bg_tex != null:
+		draw_texture_rect(_arena_bg_tex, Rect2(0, 0, 1280, 720), false)
+	else:
+		draw_rect(Rect2(0, 0, 1280, 720), Color(0.08, 0.07, 0.14))
+		var mat := PackedVector2Array([
+			Vector2(110, 515), Vector2(1170, 515), Vector2(1280, 720), Vector2(0, 720)
+		])
+		draw_colored_polygon(mat, Color(0.18, 0.24, 0.38))
 
 	# 2. Sakuga Impact Frame backdrop dim & flash on Counter / Liver Eruption / KO!
 	if hitstop != null:
