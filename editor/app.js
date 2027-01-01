@@ -28,10 +28,10 @@ function download(d,name){
   a.download=d.character+'-'+name+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
 }
 $('save').onclick=()=>download(data,'calibration');
-$('template').onclick=()=>download({...data,character:'基礎拳手',iris:undefined,kind:'template',frames:{},ref:{clip:'base',index:0,pose:{...data.ref.pose,expression:undefined,face:undefined,source:undefined}}},'template');
+$('template').onclick=()=>download({...data,character:'基礎拳手',ko:undefined,iris:undefined,kind:'template',frames:{},ref:{clip:'base',index:0,pose:{...data.ref.pose,expression:undefined,face:undefined,source:undefined}}},'template');
 $('derive').onclick=()=>{
  const name=prompt('沿用目前母版並清空動作，請先匯出原角色。新拳手名稱：','新拳手')?.trim();
- if(name&&name.length<=40){change(()=>{data={...data,iris:blank().iris,character:name,frames:{},ref:{clip:'base',index:0,pose:{...clone(data.ref.pose),expression:0,face:undefined,source:undefined}}};model=true})}
+ if(name&&name.length<=40){change(()=>{data={...data,ko:undefined,iris:blank().iris,character:name,frames:{},ref:{clip:'base',index:0,pose:{...clone(data.ref.pose),expression:0,face:undefined,source:undefined}}};model=true})}
 };
 $('fighter').onchange=e=>{const v=e.target.value.trim();if(v)change(()=>data.character=v);else update()};
 $('iris').onchange=e=>change(()=>data.iris=e.target.value);

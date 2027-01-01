@@ -54,6 +54,12 @@ function validate(d){
   function validKey(id,i){check(clips.some(c=>c.id===id&&Number.isInteger(i)&&i>=0&&i<c.n))}
   if(d?.kind==='template'){d.iris=blank().iris;delete d.kind}
   check(/^#[0-9a-f]{6}$/i.test(d?.iris)&&d?.version===1&&typeof d.character==='string'&&d.character.trim().length>0&&d.character.length<=40&&JSON.stringify(d.joints)===JSON.stringify(names)&&JSON.stringify(d.size)==='[256,352]');
+  if(d.ko!==undefined){
+    const k=d.ko,integer=(v,a,b)=>Number.isInteger(v)&&v>=a&&v<=b;
+    check(k&&integer(k.style,0,2)&&[k.hair,k.iris].every(v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)));
+    check(Array.isArray(k.poses)&&k.poses.length===16);
+    for(const f of k.poses)check(f&&integer(f.eye,0,15)&&integer(f.mouth,0,15)&&integer(f.lip,0,5)&&integer(f.brow,-6,6)&&integer(f.asym,-4,4)&&integer(f.tilt,-5,5));
+  }
   if(d.ref.clip!=='base') validKey(d.ref.clip,d.ref.index);else check(d.ref.index===0);pose(d.ref.pose);
   check(d.frames&&Object.getPrototypeOf(d.frames)===Object.prototype);
   for(const [k,v] of Object.entries(d.frames)){

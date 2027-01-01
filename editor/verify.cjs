@@ -29,3 +29,26 @@ assert.equal(a.points[7][0],82);assert.equal(b.points[7][0],62);
 b.points[7]=b.points[10];assert.throws(()=>fitTo(b,a,measures[0]));
 round.frames['idle8_loop:0'].points[0][0]=Infinity;assert.throws(()=>validate(round));
 console.log('PASS: clips, 176 PNGs, bounds, alignment, interpolation and JSON round-trip');
+const ui=fs.readFileSync('ko-ui.js','utf8');
+const defaults=vm.runInNewContext(ui.slice(ui.indexOf('function koDefault'),ui.indexOf('let koDraft'))+';koNew()', {clutch:require('./clutch').clutch,data:blank()});
+const koProject=blank();koProject.ko=JSON.parse(JSON.stringify(defaults));
+assert.deepEqual(validate(JSON.parse(JSON.stringify(koProject))),koProject);
+assert.equal(koProject.ko.poses.length,16);
+assert.deepEqual(koProject.ko.poses.filter(f=>!f.lip).map(f=>f.mouth),[1,2,9]);
+koProject.ko.poses[9].lip=15;assert.throws(()=>validate(koProject));
+const textures=vm.runInNewContext(fs.readFileSync('ko-textures.js','utf8')+';koTextures');
+const zlib=require('node:zlib');
+for(const layer of ['eyes','iris','mouth']){
+ const raw=Buffer.from(textures[layer].split(',')[1],'base64');
+ assert(raw.equals(fs.readFileSync('ko-'+layer+'.png')));
+ const rgba=zlib.inflateSync(raw.subarray(41,41+raw.readUInt32BE(33)));
+ for(let n=0;n<16;n++){
+  let pixels=0;
+  for(let y=0;y<64;y++)for(let x=0;x<64;x++){
+   const k=(Math.floor(n/4)*64+y)*1025+1+(64*(n%4)+x)*4;
+   if(rgba[k+3])pixels++;
+  }
+  assert.equal(pixels>0,layer!=='iris'||n<4||n===14);
+ }
+}
+console.log('PASS: 16 KO settings, JSON validation, eye, iris and mouth layers');

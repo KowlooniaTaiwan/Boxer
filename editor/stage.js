@@ -5,7 +5,7 @@ function line(g,a,b,color,w){
 function oval(g,p,w,h,c){
  g.fillStyle=c;g.beginPath();g.ellipse(p[0],p[1],w,h,0,0,Math.PI*2);g.fill();
 }
-function mannequin(g,p){
+function mannequin(g,p,pose,look){
  const dim='#506783',light='#a9c1d3',ink='#152237';
  const s=Math.max(.2,Math.hypot(p[0][0]-p[2][0],p[0][1]-p[2][1])/93);
  g.save();g.lineCap='round';g.lineJoin='round';
@@ -17,6 +17,7 @@ function mannequin(g,p){
   line(g,p[i],p[i+1],dim,24*s);line(g,p[i+1],p[i+2],light,21*s);
   oval(g,p[i+2],17*s,21*s,'#435876');
  }
+ if(pose){koPaint(g,p,pose,look);g.restore();return}
  g.save();g.translate(p[1][0],p[1][1]);g.rotate(Math.atan2(p[2][1]-p[0][1],p[2][0]-p[0][0])-Math.PI/2);
  oval(g,[0,0],35*s,46*s,light);g.restore();
  const [open,brow,mouth]=readFace();
@@ -62,7 +63,8 @@ function draw(){
   if($('onion').checked&&index){ctx.globalAlpha=.32;sprite(ctx,clip,index-1,visible(data.frames[key(index-1)]||data.ref.pose))}
   ctx.globalAlpha=$('dummy').checked?.22:1;sprite(ctx,clip,index,f);ctx.globalAlpha=1;
  }
- if(model||$('dummy').checked)mannequin(ctx,p);
+ const rig=!model&&data.ko&&clip.id==='kd16_clutch'&&!$('overlay').checked;
+ if(model||$('dummy').checked)mannequin(ctx,p,rig?data.ko.poses[index]:null,rig?{...data.ko,iris:data.iris}:null);
  const source=libraryFaces[+$('source').value-1];
  if($('overlay').checked&&source?.id==='kd16_clutch'&&imgs.kd16_clutch?.naturalWidth)placeFace(ctx,imgs.kd16_clutch,source.frame,p);
  if(!model&&$('ghost').checked){
@@ -121,7 +123,7 @@ for(const c of clips){
  const im=imgs[c.id]=new Image();
  im.onload=()=>{
   if(im.naturalWidth!==1024||im.naturalHeight!==352*c.n/4)say('圖集尺寸不符 '+c.id);
-  if(c===clip)thumbnails();draw();
+  if(c===clip)thumbnails();draw();if(c.id==="kd16_clutch"&&typeof koRender==="function")koRender();
  };
  im.onerror=()=>say('無法載入 '+c.id);im.src=asset(c.url);
 }

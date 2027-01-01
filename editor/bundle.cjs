@@ -11,6 +11,6 @@ for(const folder of ['../assets/sprites/','../assets/sprites/live2d/'])
 const read=f=>fs.readFileSync(f,'utf8');
 const html=read('index.html').replace('<link rel="stylesheet" href="style.css">',()=>'<style>'+read('style.css')+'</style>')
  .replace(/<script src="([\w-]+\.js)"><\/script>/g,(_,f)=>'<script>\n'+read(f)+'\n</script>')
- .replace('<header>',()=>'<script>globalThis.bundledImages='+JSON.stringify(assets)+'</script>\n<header>');
+ .replace('<header>',()=>'<script>globalThis.openKoStudio='+process.argv.includes('--ko')+';globalThis.bundledImages='+JSON.stringify(assets)+'</script>\n<header>');
 fs.writeFileSync(out,html);
 console.log(Object.keys(assets).length,'embedded PNGs');
