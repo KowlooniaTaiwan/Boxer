@@ -870,127 +870,13 @@ const RIG_META = {"base_size":[864,1152],"twintail_l":{"bbox":[166,106,308,418],
     }
   }
 
-  // --- Full-Silhouette Hit Coverage: "touching her body ALWAYS lands on a zone" ---
-  // 1) Pixel-exact alpha masks of the body & arm sprites (lazily decoded once from the embedded WebP).
-  const alphaMasks = {};
-  const HIT_ALPHA_MIN = 40;
-  function getAlphaMask(key) {
-    if (alphaMasks[key]) return alphaMasks[key];
-    const m = imgMeta[key];
-    if (!m) return null;
-    try {
-      const c = document.createElement('canvas'); c.width = m.w; c.height = m.h;
-      const cx = c.getContext('2d', { willReadFrequently: true });
-      cx.drawImage(m.img, 0, 0);
-      const px = cx.getImageData(0, 0, m.w, m.h).data;
-      const a = new Uint8Array(m.w * m.h);
-      for (let i = 0; i < a.length; i++) a[i] = px[i * 4 + 3];
-      alphaMasks[key] = { w: m.w, h: m.h, a };
-    } catch (e) {
-      alphaMasks[key] = { w: 0, h: 0, a: null }; // fail-open: treat whole sprite rect as solid
-    }
-    return alphaMasks[key];
-  }
-  function maskAlpha(key, u, v) {
-    if (u < 0 || u >= 1 || v < 0 || v >= 1) return 0;
-    const m = getAlphaMask(key);
-    if (!m || !m.a) return 255;
-    return m.a[Math.floor(v * m.h) * m.w + Math.floor(u * m.w)];
-  }
-
-  // 2) Per-frame snapshots of the deformed arm meshes (exact triangles drawn on screen) + body affine frame.
-  let armHitMesh = { r: null, l: null };
-  let bodyHitFrame = null;
-  function snapshotArmMesh() {
-    const pos = new Float32Array(armDynPos);
-    let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
-    for (let i = 0; i < pos.length; i += 2) {
-      if (pos[i] < minX) minX = pos[i]; if (pos[i] > maxX) maxX = pos[i];
-      if (pos[i + 1] < minY) minY = pos[i + 1]; if (pos[i + 1] > maxY) maxY = pos[i + 1];
-    }
-    return { pos, minX, maxX, minY, maxY };
-  }
-  function armMeshHit(mesh, texKey, gx, gy) {
-    if (!mesh || gx < mesh.minX || gx > mesh.maxX || gy < mesh.minY || gy > mesh.maxY) return false;
-    const P = mesh.pos, UV = armBaseUVs;
-    for (let y = 0; y < AGY; y++) {
-      for (let x = 0; x < AGX; x++) {
-        const i0 = y * (AGX + 1) + x, i1 = i0 + 1, i2 = i0 + (AGX + 1), i3 = i2 + 1;
-        const tris = [[i0, i1, i2], [i1, i3, i2]];
-        for (const t of tris) {
-          const ax = P[t[0]*2], ay = P[t[0]*2+1], bx = P[t[1]*2], by = P[t[1]*2+1], cx = P[t[2]*2], cy = P[t[2]*2+1];
-          const d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
-          if (Math.abs(d) < 1e-6) continue;
-          const w1 = ((by - cy) * (gx - cx) + (cx - bx) * (gy - cy)) / d;
-          const w2 = ((cy - ay) * (gx - cx) + (ax - cx) * (gy - cy)) / d;
-          const w3 = 1 - w1 - w2;
-          if (w1 < 0 || w2 < 0 || w3 < 0) continue;
-          const u = w1 * UV[t[0]*2] + w2 * UV[t[1]*2] + w3 * UV[t[2]*2];
-          const v = w1 * UV[t[0]*2+1] + w2 * UV[t[1]*2+1] + w3 * UV[t[2]*2+1];
-          if (maskAlpha(texKey, u, v) > HIT_ALPHA_MIN) return true;
-        }
-      }
-    }
-    return false;
-  }
-  function screenToBodyUVExact(gx, gy) {
-    // Exact inverse of deformBodyUV's rigid rotate + translate frame (hair-tip sway ignored).
-    const f = bodyHitFrame;
-    if (!f) return null;
-    const det = f.ux * f.vy - f.vx * f.uy;
-    if (Math.abs(det) < 1e-6) return null;
-    const dx = gx - f.ox, dy = gy - f.oy;
-    return [(dx * f.vy - dy * f.vx) / det, 0.5 + (f.ux * dy - f.uy * dx) / det];
-  }
-
-  // 3) Anatomical fill map: every opaque body pixel outside the precise core ellipses is assigned a zone.
-  const HEAD_FILL  = ['FACE_CENTER', 'TEMPLE_RIGHT', 'TEMPLE_LEFT', 'CHIN'];
-  const UPPER_FILL = ['SHOULDER_RIGHT', 'SHOULDER_LEFT', 'CHIN', 'CHEST_STERNUM'];
-  const CHEST_FILL = ['CHEST_STERNUM', 'CHEST_SOFT_R', 'CHEST_SOFT_L', 'SHOULDER_RIGHT', 'SHOULDER_LEFT'];
-  function nearestZoneUV(u, v, keys) {
-    let best = keys[0], bestD = 1e9;
-    for (const k of keys) {
-      const z = ZONES[k];
-      const nx = (u - z.uv[0]) / z.ur[0], ny = (v - z.uv[1]) / z.ur[1];
-      const d = nx * nx + ny * ny;
-      if (d < bestD) { bestD = d; best = k; }
-    }
-    return best;
-  }
-  function fillBodyZone(u, v) {
-    if (v < 0.395) return nearestZoneUV(u, v, HEAD_FILL);                 // face / hair
-    if (v < 0.462) {                                                       // neck band
-      if (u >= 0.385 && u <= 0.575) return 'CHIN';                         // neck => chin
-      if (u < 0.29) return 'TEMPLE_RIGHT';                                 // twintail hair tips
-      if (u > 0.71) return 'TEMPLE_LEFT';
-      return nearestZoneUV(u, v, UPPER_FILL);
-    }
-    if (v < 0.668) return nearestZoneUV(u, v, CHEST_FILL);                 // chest / bra band
-    if (v >= 0.815) return 'LOWER_ABDOMEN';                                // belt & below => lower gut
-    // Abdomen grid (screen-left = her right side / liver)
-    if (u < 0.43)  return v < 0.795 ? 'LIVER_FLANK' : 'LOWER_ABDOMEN';
-    if (u < 0.545) return v < 0.72 ? 'UPPER_ABDOMEN' : (v < 0.785 ? 'NAVEL_CENTER' : 'LOWER_ABDOMEN');
-    if (u < 0.61)  return v < 0.775 ? 'STOMACH' : 'OBLIQUE_LOW';
-    return v < 0.78 ? 'SPLEEN_FLANK' : 'OBLIQUE_LOW';
-  }
-  function hbByZone(zone) {
-    for (const hb of liveHitboxes) if (hb.zone === zone) return hb;
-    return null;
-  }
-
   function queryHitbox(gx, gy) {
-    if (!liveHitboxes.length) return null;
     let best = null, bestPrio = -9999;
     for (const hb of liveHitboxes) {
       const nx = (gx - hb.x) / Math.max(1, hb.rx);
       const ny = (gy - hb.y) / Math.max(1, hb.ry);
       if (nx * nx + ny * ny <= 1.0 && hb.priority > bestPrio) { bestPrio = hb.priority; best = hb; }
     }
-    // Gloves & shoulder caps keep their dedicated zones.
-    if (best && ZONES[best.zone] && ZONES[best.zone].isGuard) return best;
-    // Arms are drawn in front of the body: any opaque arm pixel = guard block.
-    if (armMeshHit(armHitMesh.r, 'arm_r', gx, gy)) return hbByZone('GUARD_RIGHT');
-    if (armMeshHit(armHitMesh.l, 'arm_l', gx, gy)) return hbByZone('GUARD_LEFT');
     if (best) return best;
     let near = null, bestD2 = 1.65;
     for (const hb of liveHitboxes) {
