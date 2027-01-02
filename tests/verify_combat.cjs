@@ -97,7 +97,9 @@ vm.runInNewContext(code+`
   for(let i=0;i<60;i++)update(1/60);
   assert.equal(combo,1);
   console.log('PASS: original/flow 30/60/120 Hz, buffered jabs, overlap, expiry, toggle');
+  assert.deepEqual(Object.keys(portraitZones).sort(),Object.keys(ZONES).sort());
   for(const key in ZONES){
+    assert(portraitAnatomy[portraitMirrors[key]||key],key);
     for(const heavy of [false,true]){
       setup();const h={...liveHitboxes.find(h=>h.zone===key)}; if(key.startsWith('SHOULDER')) h.x+=(h.x<128?7:-7);
       assert.equal(queryHitbox(h.x,h.y).zone,key);
@@ -108,10 +110,14 @@ vm.runInNewContext(code+`
       assert(player.pendingImpact?.resolved||!player.punchActive,key);
       assert(Object.values(opp.subsystems.dmg).some(x=>x>0),key);
       assert(Number.isFinite(opp.hp)&&Number.isFinite(opp.focus));
+      assert.equal(portrait.last.key,key);
+      assert(portrait.damage(key)>0,key);
       drawHUD();
     }
   }
-  setup();applyPlayerPunch(128,192,false);assert.equal(player.punchType,'uppercut');
+  setup();assert.equal(portrait.last,null);
+  for(const key in ZONES)assert.equal(portrait.damage(key),0,key);
+  applyPlayerPunch(128,192,false);assert.equal(player.punchType,'uppercut');
   assert.equal(player.punchHeavy,false);
   assert.equal(resolveAnticipation({reacted:true},false,.5),'BRACED');
   assert.equal(resolveAnticipation({reacted:true},false,3),'BROKEN');

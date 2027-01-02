@@ -1096,6 +1096,7 @@ const RIG_META = {"base_size":[864,1152],"twintail_l":{"bbox":[166,106,308,418],
   }
 
   function resetMatch() {
+    portrait.last=null;
     flow.clear();
     hitFrame=null; contactTime=-10; presentationTime=0;
     Object.assign(opp,{focus:80, braceT:0, slackT:0, coreBrokenT:0, lastAntic:'', zoneHits:{}, subsystems:createSubsystemState()});
@@ -1787,6 +1788,7 @@ const RIG_META = {"base_size":[864,1152],"twintail_l":{"bbox":[166,106,308,418],
     const { gx, gy, g, zk, fatPow, wasHitstun } = imp;
     const z = ZONES[zk];
     if (!z) return;
+    portrait.hit(zk);
     contactTime=presentationTime; contactAimX=player.mouseX; contactAimY=player.mouseY;
     const arm=getSubsystemModifiers(player.subsystems);
     const force=g.useLeft?arm.leftArmMult:arm.rightArmMult;
@@ -3794,12 +3796,125 @@ const RIG_META = {"base_size":[864,1152],"twintail_l":{"bbox":[166,106,308,418],
     }
     ctx.restore();
   }
+  // The last idle cel has the widest guard. Coordinates are in its native 256 x 352 space.
+  const portraitZones = {
+    TEMPLE_RIGHT:[108,151,13,15], FACE_CENTER:[127,158,14,14], TEMPLE_LEFT:[146,151,13,15],
+    CHIN:[127,176,16,10], SHOULDER_RIGHT:[83,209,16,18], SHOULDER_LEFT:[173,209,16,18],
+    GUARD_RIGHT:[51,242,15,29], GUARD_LEFT:[205,242,15,29],
+    CHEST_SOFT_R:[104,231,22,22], CHEST_STERNUM:[128,231,14,25], CHEST_SOFT_L:[152,231,22,22],
+    UPPER_ABDOMEN:[127,267,20,12], LIVER_FLANK:[106,275,18,15], STOMACH:[141,275,16,14],
+    SPLEEN_FLANK:[156,279,10,15], NAVEL_CENTER:[123,291,17,11],
+    OBLIQUE_LOW:[151,296,16,11], LOWER_ABDOMEN:[126,302,26,9]
+  };
+  const portraitAnatomy = {
+    LIVER_FLANK:'M92 268 Q104 254 139 263 Q135 275 114 277 Q104 281 95 286 Z',
+    STOMACH:'M132 252 L138 252 Q136 263 145 261 C164 259 154 290 138 285 Q124 278 122 286 L118 281 Q125 273 135 275 Q137 266 132 252Z',
+    SPLEEN_FLANK:'M154 263 Q164 265 161 278 Q158 290 151 283 Q156 274 154 263Z',
+    UPPER_ABDOMEN:'M91 266 Q104 244 127 255 Q150 244 165 266 Q146 259 127 267 Q109 259 91 266Z',
+    NAVEL_CENTER:'M107 282 Q128 278 146 283 L145 297 Q116 304 110 294 Q106 289 136 291',
+    LOWER_ABDOMEN:'M101 292 Q110 306 128 300 Q146 307 155 292 M111 291 Q128 295 144 291',
+    OBLIQUE_LOW:'M162 281 L143 296 M164 288 L147 302 M166 295 L155 304',
+    CHIN:'M104 157 L109 171 Q126 193 144 171 L150 157 M115 169 Q127 173 139 169',
+    FACE_CENTER:'M120 144 L117 156 L110 161 M134 144 L137 156 L144 161 M127 149 L123 161 L131 161',
+    TEMPLE_RIGHT:'M103 159 Q94 138 112 129 M101 148 Q111 141 119 148 Q115 161 103 155',
+    SHOULDER_RIGHT:'M111 194 Q97 201 87 198 Q74 199 76 215 L66 237 M86 207 L74 239',
+    GUARD_RIGHT:'M42 259 L50 223 M51 261 L59 225 M43 263 Q49 271 55 263',
+    CHEST_STERNUM:'M124 204 L132 204 L130 246 L126 251Z M93 225 Q105 213 123 218 M133 218 Q151 213 163 225 M96 241 Q106 229 123 232 M133 232 Q150 229 160 241',
+    CHEST_SOFT_R:'M127 213 Q96 205 90 224 M126 226 Q97 218 88 235 M125 240 Q100 232 94 250 M124 252 Q108 244 103 257'
+  };
+  const portraitMirrors={GUARD_LEFT:'GUARD_RIGHT',SHOULDER_LEFT:'SHOULDER_RIGHT',
+    TEMPLE_LEFT:'TEMPLE_RIGHT',CHEST_SOFT_L:'CHEST_SOFT_R'};
+  const portrait = {
+    last:null, paths:{}, base:null, layer:null,
+    hit(key){ this.last={key,time:presentationTime}; },
+    damage(key){
+      const sub=opp.subsystems.dmg[ZONE_TO_SUBSYSTEM[key].primary] || 0;
+      const local=opp.zoneDamage[key] || 0;
+      return ZONES[key].isGuard && opp.zoneHits[key] ? Math.max(local,sub) : local;
+    },
+    prepare(){
+      if(this.base)return;
+      const make=()=>{const c=document.createElement('canvas'); c.width=256;c.height=352;return c;};
+      this.base=make();this.layer=make();
+      const im=imgs.idle8_loop, b=this.base.getContext('2d');
+      b.drawImage(im,im.width*.75,im.height*.5,im.width/4,im.height/2,0,0,256,352);
+      const fade=b.createLinearGradient(0,317,0,339);
+      fade.addColorStop(0,'#000');fade.addColorStop(1,'transparent');
+      b.globalCompositeOperation='destination-in';b.fillStyle=fade;b.fillRect(0,0,256,352);
+      for(const [key,path] of Object.entries(portraitAnatomy))this.paths[key]=new Path2D(path);
+    },
+    draw(bottom){
+      if(!imgs.idle8_loop)return;
+      this.prepare();
+      const g=this.layer.getContext('2d'), top=bottom-339, left=-6;
+      g.save();g.clearRect(0,0,256,352);g.drawImage(this.base,0,0);
+      g.globalCompositeOperation='source-atop';
+      let hover='',closest=1;
+      for(const [key,[x,y,rx,ry]] of Object.entries(portraitZones)){
+        const distance=((player.mouseX-left-x)/rx)**2+((player.mouseY-top-y)/ry)**2;
+        if(distance<closest){hover=key;closest=distance;}
+        const d=this.damage(key);
+        if(!d)continue;
+        const pulse=d>=75 ? .10*Math.sin(presentationTime*4) : 0;
+        g.save();g.translate(x,y);g.scale(rx*1.23,ry*1.23);
+        const stain=g.createRadialGradient(0,0,0,0,0,1);
+        stain.addColorStop(0,d>=80?'#851657':d>=55?'#ae1435':d>=35?'#ec2835':'#ff5446');
+        stain.addColorStop(.52,'rgba(244,33,54,.75)');
+        stain.addColorStop(1,'rgba(248,43,60,0)');
+        g.globalAlpha=Math.min(.94,.20+.70*d/100+pulse);
+        g.fillStyle=stain;g.fillRect(-1,-1,2,2);g.restore();
+      }
+      const age=this.last ? presentationTime-this.last.time : Infinity;
+      if(age<.95){
+        const key=this.last.key,[x,y,rx,ry]=portraitZones[key];
+        const t=Math.max(0,age/.95), a=1-smoothstep(.40,1,t);
+        const radius=Math.max(rx,ry)+12;
+        g.save();g.globalAlpha=a;
+        const light=g.createRadialGradient(x,y,0,x,y,radius*1.55);
+        light.addColorStop(0,'rgba(18,22,48,.94)');light.addColorStop(.58,'rgba(43,18,41,.68)');light.addColorStop(1,'rgba(35,8,27,0)');
+        g.fillStyle=light;g.fillRect(0,0,256,352);
+        const mirror=portraitMirrors[key],path=this.paths[mirror||key];
+        if(mirror){g.translate(256,0);g.scale(-1,1);}
+        if(['LIVER_FLANK','SPLEEN_FLANK','STOMACH','UPPER_ABDOMEN'].includes(key)){
+          g.fillStyle='rgba(255,62,82,.86)';g.fill(path);
+        }
+        g.strokeStyle='#fff0ca';g.lineWidth=2.2;g.lineCap='round';g.lineJoin='round';g.stroke(path);
+        g.restore();
+        const wave=Math.min(1,age/.40);
+        g.strokeStyle='#fff3c4';g.lineWidth=3;g.globalAlpha=1-wave;
+        g.beginPath();g.arc(x,y,4+wave*radius,0,Math.PI*2);g.stroke();
+      }
+      g.restore();
+      ctx.save();
+      ctx.shadowColor='rgba(2,4,16,.95)';ctx.shadowBlur=12;
+      ctx.drawImage(this.layer,left,top);
+      ctx.restore();
+      const key=hover || hoveredHB?.zone;
+      if(!portraitZones[key])return;
+      const [x,y,rx,ry]=portraitZones[key];
+      ctx.save();ctx.translate(left+x,top+y);
+      ctx.strokeStyle=hover?'#fff1c1':'rgba(255,234,192,.85)';ctx.lineWidth=2;
+      ctx.beginPath();ctx.ellipse(0,0,rx,ry,0,0,Math.PI*2);ctx.stroke();
+      if(hover){
+        const id=ZONE_TO_SUBSYSTEM[key].primary;
+        const label=ZONES[key].name.split(' /')[0]+' · '+Math.round(this.damage(key))+'%';
+        const detail=SUBSYSTEM_META[id].zh+'損傷 '+Math.round(opp.subsystems.dmg[id])+'%';
+        ctx.font='bold 16px sans-serif';ctx.textAlign='left';ctx.textBaseline='middle';
+        const width=Math.max(ctx.measureText(label).width,ctx.measureText(detail).width)+24;
+        ctx.translate(rx+9,-26);ctx.fillStyle='rgba(10,12,26,.94)';
+        ctx.beginPath();ctx.roundRect(0,0,width,54,8);ctx.fill();
+        ctx.fillStyle='#fff1d9';ctx.fillText(label,12,16);
+        ctx.fillStyle='#ff9da8';ctx.fillText(detail,12,38);
+      }
+      ctx.restore();
+    }
+  };
+
   function drawHUD() {
     // Bottom-Left (Sakura) & Bottom-Right (Challenger) front-facing damage maps
     const nowSec = performance.now() * 0.001;
     const panelY = opp.kdAnim ? 426 : 474;
-    const hoveredSubId = hoveredHB && ZONE_TO_SUBSYSTEM[hoveredHB.zone] ? ZONE_TO_SUBSYSTEM[hoveredHB.zone].primary : '';
-    drawTorsoPanel(14, panelY, 218, 232, opp.subsystems, '櫻 · 部位損傷', '#ff7aa8', hoveredSubId, nowSec);
+    portrait.draw(panelY+232);
     drawTorsoPanel(W - 14 - 218, panelY, 218, 232, player.subsystems, '玩家 · 部位損傷', '#6cc8ff', '', nowSec);
 
     ctx.save();
