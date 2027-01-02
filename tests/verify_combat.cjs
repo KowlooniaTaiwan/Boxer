@@ -61,6 +61,42 @@ vm.runInNewContext(code+`
     assert.equal(cel.flipX,!left);
     assert.equal(cel.idx,2);
   }
+  // Same input sequence across modes. Second jab during hitstop.
+  for(const fps of [30,60,120]) for(const enabled of [false,true]){
+    setup();flow.set(enabled);
+    const nose=liveHitboxes.find(h=>h.zone==='FACE_CENTER');
+    const jab=x=>applyPlayerPunch(x,nose.y,false,classifyGesture(x,nose.y,x,nose.y,.04));
+    jab(nose.x-9);
+    for(let i=0;i<fps&&!player.pendingImpact.resolved;i++)update(1/fps);
+    assert(hs.isFrozen());
+    const first=player.pendingImpact, hp=opp.hp;
+    jab(nose.x+9);
+    assert.equal(opp.hp,hp);
+    let overlap=false;
+    for(let i=0;i<fps;i++){
+      update(1/fps);
+      if(flow.returning)overlap=true;
+      if(player.pendingImpact && player.pendingImpact!==first && !player.pendingImpact.resolved){
+        assert.equal(player.punchLeft,false);
+        assert.equal(getActiveCelFrame().img,imgs.head_light_hit);
+        assert.equal(getActiveCelFrame().flipX,false);
+        assert(getActiveCelFrame().idx>=2);
+      }
+    }
+    assert.equal(overlap,enabled);
+    assert.equal(combo,enabled?2:1);
+    assert.equal(opp.hp<hp,enabled);
+    assert.equal(flow.queued,null);
+  }
+  setup();flow.set(true);
+  applyPlayerPunch(119,150,false);applyPlayerPunch(137,150,false);
+  assert(flow.queued);
+  flow.advance(.4);assert.equal(flow.queued,null);
+  applyPlayerPunch(137,150,false);assert(flow.queued);
+  flow.set(false);assert.equal(flow.queued,null);
+  for(let i=0;i<60;i++)update(1/60);
+  assert.equal(combo,1);
+  console.log('PASS: original/flow 30/60/120 Hz, buffered jabs, overlap, expiry, toggle');
   for(const key in ZONES){
     for(const heavy of [false,true]){
       setup();const h={...liveHitboxes.find(h=>h.zone===key)}; if(key.startsWith('SHOULDER')) h.x+=(h.x<128?7:-7);

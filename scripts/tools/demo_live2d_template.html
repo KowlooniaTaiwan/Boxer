@@ -32,6 +32,7 @@
         <span class="badge-unified px-2.5 py-0.5 rounded-md border font-bold tracking-wide">
           BOXER
         </span>
+        <button id="btnFlow" class="px-2 py-0.5 rounded-md border border-teal-700 bg-slate-900 text-teal-200 cursor-pointer" aria-pressed="false">手感：原版 (F)</button>
         <button id="btnPacing" class="px-2.5 py-0.5 rounded-md border border-amber-500/60 bg-amber-950/40 hover:bg-amber-900/50 text-amber-200 font-bold cursor-pointer transition">
           節奏：標準慢動作 (P)
         </button>
@@ -59,6 +60,7 @@
         </button>
       </div>
       <div class="text-slate-400 text-[10px]">
+        <span id="flowStats" style="display:inline-block;width:25em;color:#99f6e4;font-variant-numeric:tabular-nums;white-space:nowrap" title="最近半秒的平均幀間隔、最慢一幀，以及出拳指令到首幀繪製完成的時間，包含排隊等待"></span>
         左鍵輕點 · 右鍵重擊 · 下巴與頸部自動下勾拳 · 滑動勾拳 · 空白處或 A/D/S 閃避 · 空白鍵格擋
       </div>
     </div>
@@ -128,6 +130,48 @@ const RIG_META = __RIG_META_JSON__;
   const btnSound = document.getElementById('btnSound');
   const btnReset = document.getElementById('btnReset');
 
+  const flowBtn=document.getElementById('btnFlow'), flowStats=document.getElementById('flowStats');
+  const flow = {
+    on:false, queued:null, returning:null, inputAt:null, latency:null,
+    frames:0, elapsed:0, worst:0,
+    clear() {
+      this.queued=this.returning=this.inputAt=this.latency=null;
+      this.frames=this.elapsed=this.worst=0;
+      flowStats.textContent='— FPS · — ms/幀 · 最慢 — ms · 輸入至出拳 — ms';
+    },
+    set(on) {
+      this.clear();
+      hs.bufPunch=null; hs.bufTimer=0;
+      this.on=on;
+      flowBtn.textContent=on?'手感：流暢 (F)':'手感：原版 (F)';
+      flowBtn.setAttribute('aria-pressed',String(on));
+      flowBtn.style.backgroundColor=on?'#115e59':'#0f172a';
+    },
+    measure(ms) {
+      if(this.inputAt!==null && player.punchProg>0){
+        this.latency=Math.max(0,Math.round(performance.now()-this.inputAt));
+        this.inputAt=null;
+      }
+      if(ms<=0 || ms>1000)return;
+      this.frames++;this.elapsed+=ms;this.worst=Math.max(this.worst,ms);
+      if(this.elapsed<500)return;
+      const avg=this.elapsed/this.frames;
+      flowStats.textContent=Math.round(1000/avg)+' FPS · '+avg.toFixed(1)+' ms/幀 · 最慢 '+Math.round(this.worst)+' ms · 輸入至出拳 '+(this.latency??'—')+' ms　';
+      this.frames=this.elapsed=this.worst=0;
+    },
+    advance(dt) {
+      if(this.returning && (this.returning.punchProg+=dt/this.returning.punchDur)>=1)this.returning=null;
+      const q=this.queued;
+      if(!q)return;
+      if((q.ttl-=dt)<=0 || player.isKO || player.realignActive || opp.isKO || opp.isDownCounting || opp.kdAnim || opp.getupAnim){
+        this.queued=null;return;
+      }
+      if(hs.isFrozen() || (player.punchActive && (!player.pendingImpact?.resolved || player.punchLodge>0 ||
+          player.punchProg<(player.punchLeft === q.gesture.useLeft ? .85 : .54))))return;
+      this.queued=null;
+      applyPlayerPunch(q.gx,q.gy,q.isHeavy,q.gesture,q.at,true);
+    }
+  };
   // 3-Speed Slow-Motion Pacing Presets
   const PACING_ORDER = ['standard', 'cinema', 'double', 'arcade'];
   const PACING_SPECS = {
@@ -415,7 +459,9 @@ const RIG_META = __RIG_META_JSON__;
     reset() { this.freeze = 0; this.freezeMax = 0; this.ramp = 0; this.rampDur = 0; this.flash = 0; this.bufPunch = null; this.bufTimer = 0; },
     trigger(key) {
       const p = HS_PRESETS[key] || HS_PRESETS.light;
-      this.freeze = p.freeze * hitstopMult * activeGlove.hitstopMult; this.freezeMax = this.freeze;
+      const fast=flow.on && ({light:.030,heavy_head:.100,heavy_body:.110,counter:.150})[key];
+      const chain=fast && key==='light' ? Math.min(3,Math.max(0,combo-1)) : 0;
+      this.freeze = (fast || p.freeze) * (1-.06*chain) * hitstopMult * activeGlove.hitstopMult; this.freezeMax = this.freeze;
       this.ramp = p.rampDur * hitstopMult; this.rampDur = this.ramp;
       this.rampFrom = p.rampFrom; this.tremor = p.tremor;
       this.flash = p.flash; this.flashMax = Math.max(0.001, p.flash); this.flashCol = p.col;
@@ -437,7 +483,7 @@ const RIG_META = __RIG_META_JSON__;
       return [(Math.random() - 0.5) * 2 * s, (Math.random() - 0.5) * 2 * s];
     },
     flashAlpha() { return this.flash > 0 ? this.flash / this.flashMax : 0; },
-    buffer(gx, gy, isHeavy, gesture) { this.bufPunch = { gx, gy, isHeavy, gesture }; this.bufTimer = 0.26; },
+    buffer(gx, gy, isHeavy, gesture, at) { this.bufPunch = { gx, gy, isHeavy, gesture, at }; this.bufTimer = 0.26; },
     step(realDt) {
       if (this.freeze > 0) this.freeze = Math.max(0, this.freeze - realDt);
       else if (this.ramp > 0) this.ramp = Math.max(0, this.ramp - realDt);
@@ -1050,6 +1096,7 @@ const RIG_META = __RIG_META_JSON__;
   }
 
   function resetMatch() {
+    flow.clear();
     hitFrame=null; contactTime=-10; presentationTime=0;
     Object.assign(opp,{focus:80, braceT:0, slackT:0, coreBrokenT:0, lastAntic:'', zoneHits:{}, subsystems:createSubsystemState()});
     player.subsystems=createSubsystemState();
@@ -1617,18 +1664,18 @@ const RIG_META = __RIG_META_JSON__;
     return punchForce > braceCap ? 'BROKEN' : 'BRACED';
   }
 
-  function applyPlayerPunch(gx, gy, isHeavy, gesture = null) {
+  function applyPlayerPunch(gx, gy, isHeavy, gesture = null, at = performance.now(), replay = false) {
     if (player.isKO || player.realignActive || opp.isKO || opp.isDownCounting || opp.kdAnim || opp.getupAnim) return;
     const hb = queryHitbox(gx, gy);
     if (!hb) return;
 
-    if (hs.isFrozen()) { hs.buffer(gx, gy, isHeavy, gesture); return; }
-    if (player.punchActive) return;
+    if (!flow.on && hs.isFrozen()) { hs.buffer(gx, gy, isHeavy, gesture, at); return; }
+    if (!flow.on && player.punchActive) return;
 
     const wasHitstun = sakuga.isInHitstun();
     // F10+ Combo Cancel: Keep Hitstun frame locked during Stage 1 approach so combo chains NEVER flash back to calm idle!
     // Only reset non-Hitstun cancelable states (e.g., RECOVER or light jab).
-    if (sakuga.isCancelable() && !wasHitstun) {
+    if (!flow.on && sakuga.isCancelable() && !wasHitstun) {
       sakuga.reset();
     }
 
@@ -1674,6 +1721,19 @@ const RIG_META = __RIG_META_JSON__;
       g={...g, punchType:'uppercut', dirX:g.useLeft ? 0.14:-.14, dirY:-.99, chinLock:true};
       gx=hb.x; gy=hb.y;
     }
+    if(flow.on && !replay){
+      // Alternate only unambiguous centre taps. Preserve hooks and aimed left/right hits.
+      if(player.punchActive && Math.abs(gx-W/2)<8 && (hb.zone==='FACE_CENTER'||isCenterlineUppercut)
+          && !g.punchType.startsWith('hook')){
+        g.useLeft=!player.punchLeft;
+        if(g.dirX)g.dirX=(g.useLeft?1:-1)*Math.abs(g.dirX);
+      }
+      flow.queued=null;
+      if(player.punchActive || hs.isFrozen()){
+        flow.queued={gx,gy,isHeavy,gesture:g,at,ttl:.36};
+        return;
+      }
+    }
     const fat = Math.max(0, Math.min(1, (26 - player.stamina) / 26));
     const minCost = g.isHeavy ? 6 : 3;
     if (player.stamina < minCost) { spawnCallout('EXHAUSTED! 喘息恢復中...', '#93c5fd', false); return; }
@@ -1686,6 +1746,12 @@ const RIG_META = __RIG_META_JSON__;
 
     const fatPow = 1.0 - fat * 0.52;
     const fatSpd = 1.0 - fat * 0.45;
+    if(flow.on && player.punchActive && g.useLeft!==player.punchLeft){
+      // The outgoing glove finishes its own return without a second hit event.
+      const {punchLeft,punchTarget,punchType,punchHeavy,punchProg,punchDur}=player;
+      flow.returning={punchLeft,punchTarget,punchType,punchHeavy,punchProg,punchDur,punchActive:true};
+    }
+    flow.inputAt=at;
     player.punchActive = true;
     player.punchHeavy = g.isHeavy;
     player.punchType = g.punchType;
@@ -1693,7 +1759,7 @@ const RIG_META = __RIG_META_JSON__;
     player.punchLeft = g.useLeft;
     player.punchProg = 0;
     // Startup time is gesture-specific. The return uses the normal punch duration.
-    player.punchDur = ((g.isHeavy ? 0.42 : 0.29) / activeGlove.speedMult) / fatSpd;
+    player.punchDur = ((flow.on ? (g.isHeavy ? .36 : .24) : (g.isHeavy ? .42 : .29)) / activeGlove.speedMult) / fatSpd;
     player.punchFatigueSnap = fat;
     player.punchInFlesh = false;
     player.punchLodge = 0;
@@ -1710,7 +1776,7 @@ const RIG_META = __RIG_META_JSON__;
     const antic=rollAnticipation(hb.zone,g);
     const startup=punchStartupTime(g)/activeGlove.speedMult/fatSpd;
     beginAnticipation(antic,startup);
-    player.pendingImpact = { gx, gy, g, antic, startup, zk: hb.zone, fatPow, fatSpd, wasHitstun, resolved: false };
+    player.pendingImpact = { gx, gy, g, antic, startup, chain:flow.on && sakuga.active && ['head16','ab32'].includes(sakuga.kind), zk: hb.zone, fatPow, fatSpd, wasHitstun, resolved: false };
   }
 
   // --- Stage 2+ (CONTACT & HITSTOP -> PENETRATION SLOW-MO -> BRANCH A/B/C) ---
@@ -1806,7 +1872,7 @@ const RIG_META = __RIG_META_JSON__;
     combo++; comboTimer = 2.4;
 
     player.punchInFlesh = !!z.isAb;
-    player.punchLodge = z.isAb ? ((g.isHeavy || isCounter) ? 0.22 : 0.12) : 0;
+    player.punchLodge = z.isAb && flow.on ? ((g.isHeavy || isCounter) ? .115 : .065) : z.isAb ? ((g.isHeavy || isCounter) ? 0.22 : 0.12) : 0;
 
     opp.flushes.push({
       u: z.u, v: z.v, ru: z.ru, rv: z.rv,
@@ -1994,7 +2060,9 @@ const RIG_META = __RIG_META_JSON__;
   function update(realDt) {
     presentationTime+=realDt;
     hs.step(realDt);
-    sakuga.step(realDt);
+    flow.advance(realDt);
+    // Keep the previous reaction visible during the next approach.
+    if(!(player.pendingImpact?.chain && !player.pendingImpact.resolved && !opp.kdAnim && !opp.getupAnim))sakuga.step(realDt);
     cam.step(realDt);
     const ws = hs.worldScale();
     const dt = realDt * ws;
@@ -2012,7 +2080,7 @@ const RIG_META = __RIG_META_JSON__;
 
     if (!hs.isFrozen() && hs.bufPunch) {
       const bp = hs.bufPunch; hs.bufPunch = null;
-      applyPlayerPunch(bp.gx, bp.gy, bp.isHeavy, bp.gesture);
+      applyPlayerPunch(bp.gx, bp.gy, bp.isHeavy, bp.gesture, bp.at);
     }
 
     if (shake > 0) shake = Math.max(0, shake - realDt * 34);
@@ -2416,7 +2484,7 @@ const RIG_META = __RIG_META_JSON__;
     // 0. Stage 1 Hit Sequence — Pre-Impact Expression Lead (F1):
     // Fist is flying toward Sakura BEFORE physical contact -> her eyes/brows react first!
     // (Skip when already in Hitstun so chained combos stay stunned right into next punch's Stage 2 contact!)
-    if (player.punchActive && player.pendingImpact && !player.pendingImpact.resolved && player.punchProg >= 0.05 && !opp.kdAnim && !opp.getupAnim && !sakuga.isInHitstun()) {
+    if (player.punchActive && player.pendingImpact && !player.pendingImpact.resolved && !player.pendingImpact.chain && player.punchProg >= 0.05 && !opp.kdAnim && !opp.getupAnim && !sakuga.isInHitstun()) {
       const imp = player.pendingImpact;
       const z = ZONES[imp.zk];
       if (z && !z.isGuard) {
@@ -3286,7 +3354,9 @@ const RIG_META = __RIG_META_JSON__;
       // Wide first-person guard stance (248 / 1032) clears Sakura's elbows & white wrist tape cleanly!
       const baseX = (isLeft ? (isBlocking ? 455 : 248) : (isBlocking ? 825 : 1032)) + player.bodyOffX;
       const baseY = (isBlocking ? 470 : 608) + player.bodyOffY + Math.sin(tNow * 3.0 + (isLeft ? 0 : 1.7)) * 7.5;
-      const isPunching = player.punchActive && player.punchLeft === isLeft;
+      const returning=flow.returning?.punchLeft===isLeft && !(player.punchActive && player.punchLeft===isLeft);
+      const hand=returning?flow.returning:player;
+      const isPunching = hand.punchActive && hand.punchLeft === isLeft;
       const isCharging = !isPunching && player.leftDown && player.leftHold >= 0.10 && (player.dragStart[0] < 640) === isLeft;
       const vScale = activeGlove.visualScale || 1.0;
 
@@ -3295,14 +3365,14 @@ const RIG_META = __RIG_META_JSON__;
       let rot = isLeft ? (isBlocking ? 0.18 : 0.12) : (isBlocking ? -0.18 : -0.12);
       let reach = 0, alpha = isBlocking ? 0.62 : 0.42, lodgeTremor = 0;
 
-      const isUppercut = isPunching && player.punchType === 'uppercut';
-      const tx = player.punchTarget[0], ty = player.punchTarget[1];
+      const isUppercut = isPunching && hand.punchType === 'uppercut';
+      const tx = hand.punchTarget[0], ty = hand.punchTarget[1];
       // Uppercut scoops deeply underneath target from bottom of screen so approach vector drives steeply bottom-to-top!
-      const upCtrlX = tx + (isLeft ? (player.punchHeavy ? -68 : -52) : (player.punchHeavy ? 68 : 52));
-      const upCtrlY = Math.max(player.punchHeavy ? 795 : 745, ty + (player.punchHeavy ? 230 : 165));
+      const upCtrlX = tx + (isLeft ? (hand.punchHeavy ? -68 : -52) : (hand.punchHeavy ? 68 : 52));
+      const upCtrlY = Math.max(hand.punchHeavy ? 795 : 745, ty + (hand.punchHeavy ? 230 : 165));
 
       const punchPosAt = (r) => {
-        if (player.punchType === 'uppercut') {
+        if (hand.punchType === 'uppercut') {
           const inv = 1 - r;
           const px = inv * inv * baseX + 2 * inv * r * upCtrlX + r * r * tx;
           const py = inv * inv * baseY + 2 * inv * r * upCtrlY + r * r * ty;
@@ -3310,20 +3380,20 @@ const RIG_META = __RIG_META_JSON__;
         }
         let px = baseX + (tx - baseX) * r;
         let py = baseY + (ty - baseY) * r;
-        if (player.punchType === 'hook_left') px -= Math.sin(r * Math.PI) * 66;
-        if (player.punchType === 'hook_right') px += Math.sin(r * Math.PI) * 66;
+        if (hand.punchType === 'hook_left') px -= Math.sin(r * Math.PI) * 66;
+        if (hand.punchType === 'hook_right') px += Math.sin(r * Math.PI) * 66;
         return [px, py];
       };
       const punchTangentAt = (r) => {
-        if (player.punchType === 'uppercut') {
+        if (hand.punchType === 'uppercut') {
           const vx = 2 * (1 - r) * (upCtrlX - baseX) + 2 * r * (tx - upCtrlX);
           const vy = 2 * (1 - r) * (upCtrlY - baseY) + 2 * r * (ty - upCtrlY);
           return [vx, vy];
         }
         let vx = tx - baseX;
         let vy = ty - baseY;
-        if (player.punchType === 'hook_left') vx -= Math.cos(r * Math.PI) * Math.PI * 66;
-        if (player.punchType === 'hook_right') vx += Math.cos(r * Math.PI) * Math.PI * 66;
+        if (hand.punchType === 'hook_left') vx -= Math.cos(r * Math.PI) * Math.PI * 66;
+        if (hand.punchType === 'hook_right') vx += Math.cos(r * Math.PI) * Math.PI * 66;
         return [vx, vy];
       };
 
@@ -3333,8 +3403,8 @@ const RIG_META = __RIG_META_JSON__;
 
       let bury = 0;
       if (isPunching) {
-        const u = player.punchProg;
-        const penP = hs.penetrationProgress();
+        const u = hand.punchProg;
+        const penP = returning ? -1 : hs.penetrationProgress();
         // 3-Phase Physical Penetration:
         //   0.00..0.18: Explosive outbound launch arriving at surface (reach: 0 -> 1)
         //   0.18..0.34 (+ Hitstop freeze!): Deep burial INTO the muscle cavity (reach stays 1.0, bury: 0 -> 1!)
@@ -3366,20 +3436,20 @@ const RIG_META = __RIG_META_JSON__;
         const targetRot = aimAng + Math.PI * 0.5;
         rot = rot + (targetRot - rot) * Math.min(1, reach * 1.45);
 
-        const isSlowMoPen = player.punchInFlesh && sakuga.isInSlowMoClimax();
-        const isLodging = player.punchInFlesh && (penP >= 0 || player.punchLodge > 0 || isSlowMoPen);
-        const heavyBuryMult = player.punchHeavy ? 1.0 : 0.72;
+        const isSlowMoPen = hand.punchInFlesh && sakuga.isInSlowMoClimax();
+        const isLodging = hand.punchInFlesh && (penP >= 0 || hand.punchLodge > 0 || isSlowMoPen);
+        const heavyBuryMult = hand.punchHeavy ? 1.0 : 0.72;
 
         // Drive fist DIRECTLY INTO the target center past surface contact (never stopping outside OR sliding off-target!)
         if (bury > 0.01) {
           const effBury = bury * heavyBuryMult;
           if (isUppercut) {
             // Plunge squarely INTO lower abdomen / stomach / solar plexus / chin (stays dead-on target center!)
-            const digDist = (player.punchInFlesh ? 26 : 20) * effBury;
+            const digDist = (hand.punchInFlesh ? 26 : 20) * effBury;
             gy -= digDist;
-            gx += (isLeft ? 1 : -1) * (player.punchInFlesh ? 6 : 3) * effBury;
-            sc *= (1.0 - (player.punchInFlesh ? 0.15 : 0.09) * effBury);
-          } else if (player.punchInFlesh) {
+            gx += (isLeft ? 1 : -1) * (hand.punchInFlesh ? 6 : 3) * effBury;
+            sc *= (1.0 - (hand.punchInFlesh ? 0.15 : 0.09) * effBury);
+          } else if (hand.punchInFlesh) {
             gy -= 10 * effBury;
             gx += (isLeft ? 1 : -1) * 18 * effBury;
             sc *= (1.0 - 0.12 * effBury);
@@ -3397,11 +3467,11 @@ const RIG_META = __RIG_META_JSON__;
             sc *= (1.0 - creepT * 0.04);
           }
         }
-        if (isLodging) { alpha = player.punchHeavy ? 0.48 : 0.52; lodgeTremor = sakuga.isPeakTremor() ? 3.2 : 2.0; }
+        if (isLodging) { alpha = hand.punchHeavy ? 0.48 : 0.52; lodgeTremor = sakuga.isPeakTremor() ? 3.2 : 2.0; }
         else alpha = 0.42 + reach * 0.12;
 
         // Cannonball launch speed-cone streaks & 3 trailing perspective ghost fists!
-        const headContact=player.pendingImpact?.resolved && ZONES[player.pendingImpact.zk]?.isHead;
+        const headContact=hand.pendingImpact?.resolved && ZONES[hand.pendingImpact.zk]?.isHead;
         if(headContact) alpha *= .17+.83*smoothstep(.055,.19,presentationTime-contactTime);
         if (!headContact && u < 0.38 && reach > 0.10) {
           const gSprite = activePunchSprite;
@@ -3467,13 +3537,13 @@ const RIG_META = __RIG_META_JSON__;
         const drawH = drawW * (gIm.height / gIm.width);
         // Advance anchor into knuckle mass during burial so front knuckles sit squarely INSIDE the indented muscle!
         const baseTip = isUppercut ? 0.16 : 0.14;
-        const buriedTip = isUppercut ? (player.punchInFlesh ? 0.30 : 0.22) : (player.punchInFlesh ? 0.26 : 0.18);
+        const buriedTip = isUppercut ? (hand.punchInFlesh ? 0.30 : 0.22) : (hand.punchInFlesh ? 0.26 : 0.18);
         const tipAnchor = baseTip + (buriedTip - baseTip) * bury;
         const pivotY = isPunching ? (-drawH * (0.48 - (0.48 - tipAnchor) * Math.min(1, reach * 1.4))) : (-drawH * 0.48);
 
         // 3-Pass Visceral Abdominal Muscle-Indentation Wrap for ALL Body Punches (Ref: docs/references/ab_muscle_indent_ref.png)
         // Balanced for semi-transparent attacking glove so the indented abdominal muscles show clearly THROUGH the fist!
-        const fleshSink = (player.punchInFlesh && bury > 0.04) ? (bury * (player.punchHeavy ? 1.0 : 0.72)) : 0;
+        const fleshSink = (hand.punchInFlesh && bury > 0.04) ? (bury * (hand.punchHeavy ? 1.0 : 0.72)) : 0;
         if (fleshSink > 0.04) {
           const crownY = pivotY + drawH * 0.16;
           // PASS 1: Tight recessed warm-umber concave muscle pocket behind the buried knuckle crown
@@ -4319,7 +4389,7 @@ const RIG_META = __RIG_META_JSON__;
     player.mouseX = x; player.mouseY = y;
     if (e.button === 2) {
       const hb = queryHitbox(x, y);
-      if (hb) applyPlayerPunch(x, y, true, { punchType: 'straight', isHeavy: true, target: [x, y], dirX: x < 640 ? 0.3 : -0.3, dirY: -0.15, power: 1.28, speed: 1.04, useLeft: x < 640 });
+      if (hb) applyPlayerPunch(x, y, true, { punchType: 'straight', isHeavy: true, target: [x, y], dirX: x < 640 ? 0.3 : -0.3, dirY: -0.15, power: 1.28, speed: 1.04, useLeft: x < 640 }, e.timeStamp);
       return;
     }
     if (e.button === 0) {
@@ -4336,7 +4406,7 @@ const RIG_META = __RIG_META_JSON__;
       const [x, y] = getCanvasPos(e);
       const g = classifyGesture(player.dragStart[0], player.dragStart[1], x, y, player.leftHold);
       player.leftDown = false; player.leftHold = 0;
-      applyPlayerPunch(g.target[0], g.target[1], g.isHeavy, g);
+      applyPlayerPunch(g.target[0], g.target[1], g.isHeavy, g, e.timeStamp);
     }
   });
 
@@ -4351,6 +4421,7 @@ const RIG_META = __RIG_META_JSON__;
   window.addEventListener('keydown', (e) => {
     const k = e.key.toLowerCase();
     if (k === 'k') bonesBtn.click();
+    if (k === 'f' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) flow.set(!flow.on);
     if (k === 'p') cyclePacing();
     if (k === 'a' || e.key === 'ArrowLeft')  { player.defState = 'DODGE_LEFT';  player.defTimer = 0.38; }
     if (k === 'd' || e.key === 'ArrowRight') { player.defState = 'DODGE_RIGHT'; player.defTimer = 0.38; }
@@ -4377,6 +4448,9 @@ const RIG_META = __RIG_META_JSON__;
   }
   setCameraLock(fixedCamera);
   btnCamera.onclick=()=>setCameraLock(!fixedCamera);
+  flow.set(new URLSearchParams(location.search).get('flow')==='1');
+  flowBtn.addEventListener('click',()=>flow.set(!flow.on));
+  window.addEventListener('blur',()=>{flow.queued=null;hs.bufPunch=null;player.leftDown=false;});
   btnPacing.addEventListener('click', cyclePacing);
   if (new URLSearchParams(location.search).get('practice')==='free'){
     aiMode='free';aiEnabled=false;btnMode.textContent=AI_MODE_LABELS.free;
@@ -4401,12 +4475,14 @@ const RIG_META = __RIG_META_JSON__;
   __SIZE_INSPECTOR_JS__
   function frame(now) {
     const dt = Math.min(0.05, (now - lastT) / 1000);
+    const interval=now-lastT;
     lastT = now;
     if (!sizeInspector.pause()) {
       update(dt);
       updateLunge(dt);
       render();
       sizeInspector.hud();
+      flow.measure(interval);
     }
     requestAnimationFrame(frame);
   }
